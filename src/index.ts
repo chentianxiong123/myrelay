@@ -1,5 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
+import { cleanupExpiredStores } from "./session.ts";
 
 /**
  * zen-bridge 入口。
@@ -11,11 +12,20 @@ const cfg = loadConfig();
 const server = createServer(cfg);
 
 const rt = typeof Bun !== "undefined" ? `bun/${Bun.version}` : `node/${process.version}`;
-console.log(`[${new Date().toISOString().slice(11, 19)}] zen-bridge listening on ${cfg.bind}:${cfg.port} providers=[${Object.keys(cfg.providers).join(",")}] runtime=${rt}`);
+console.log(
+  `[${new Date().toISOString().slice(11, 19)}] zen-bridge listening on ${cfg.bind}:${cfg.port} ` +
+    `providers=[${Object.keys(cfg.providers).join(",")}] ` +
+    `strategy=${cfg.strategy} stickyLimit=${cfg.stickyLimit} runtime=${rt}`,
+);
+
+// session 缓存定期清过期条目（照 9router sessionManager 的 cleanup 定时器）
+const cleanup = setInterval(() => cleanupExpiredStores(cfg.sessionTtlMs), 300_000);
+if (typeof cleanup.unref === "function") cleanup.unref();
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     console.log(`\n[${new Date().toISOString().slice(11, 19)}] ${sig}, closing`);
+    clearInterval(cleanup);
     server.stop(true);
     process.exit(0);
   });

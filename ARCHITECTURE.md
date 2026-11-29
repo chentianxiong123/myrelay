@@ -108,6 +108,61 @@ Python 版是在"伪装成 Bun"，TS 版是"本来就是 Bun"。
 
 ---
 
+## 六·五、黏性路由与复用（照 9router 移植）
+
+9router 其实是**两套独立的黏性机制**，作用层面不同，别混。
+
+### 机制 A：模型轮换（`rotation.ts` ← `combo.js`）
+
+**全局按 combo 名计数**，跟会话无关。
+
+```
+stickyLimit = N 表示"同一模型连续服务 N 个请求，然后前进到下一个"
+
+N=1 → 每请求都换（纯 round-robin）
+N=3 → 同一模型扛 3 个请求再轮换
+```
+
+状态机（`getRotatedModels`）：
+
+```
+currentIndex = state.index % models.length
+nextUseCount = state.consecutiveUseCount + 1
+
+nextUseCount >= stickyLimit ?  index 前进一格，计数清零
+                              :  index 原地不动，计数 +1
+```
+
+**已修正的一个误传**：`normalizeStickyLimit` 的函数级默认是 **1**，不是 3。
+3 是 settings 层填进来的值。之前记录成"默认 3"是错的。
+
+### 机制 B：会话身份解析（`session.ts` ← `sessionManager.js`）
+
+**按会话**，决定"这个请求属于哪个会话"，从而决定复用哪个 session。
+4 级优先级（`resolveSessionIdentity`）：
+
+| 级 | 来源 | 何时命中 |
+|---|---|---|
+| ① | 客户端自带 session | Claude Code header、Antigravity envelope、`x-session-id` 等 |
+| ② | 累积 assistant 文本哈希 | `sha16(scope:connectionId:前50字)`，**首条 user prompt 相同但 assistant 不同就不撞车** |
+| ③ | `workspaceId` | 账号级兜底 |
+| ④ | 按连接 | `connectionId` → 进程生命周期内稳定 |
+
+**A 管"流量往哪分"，B 管"这个请求算谁的会话"。**
+上游按 session 计额度时，B 才是真正保住额度的那一个。
+
+### 与 zen-bridge 的对应
+
+```
+rotation.ts      机制 A（模型轮换）
+session.ts       机制 B（身份解析 + 铸造）
+providers/zen.ts StableZenSessions：身份决定 key，mintSession 产生 value
+```
+
+验证：同会话连发 3 次 → 日志三次 `sess=connection`，全部 200。
+
+---
+
 ## 七、已知限制
 
 1. **system prompt 是标题生成器**（`wire_meta.json` 抓的是标题请求）。

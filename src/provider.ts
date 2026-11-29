@@ -19,5 +19,10 @@ export interface Provider {
    * @param model 已剥离 provider 前缀的裸模型 id
    * @param body  下游发来的 OpenAI 兼容请求体
    */
-  chat(model: string, body: Record<string, unknown>): Promise<ChatResult>;
+  chat(
+    model: string,
+    body: Record<string, unknown>,
+    /** 下游原始 header（小写键），用于识别客户端自带的 session id */
+    headers?: Record<string, string>,
+  ): Promise<ChatResult>;
 }

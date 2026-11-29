@@ -25,6 +25,12 @@ export interface AppConfig {
   token: string;
   /** 默认 provider 名 */
   default: string;
+  /** "fallback" | "round-robin" */
+  strategy: string;
+  /** 同一模型连续服务几个请求后前进；1 = 纯 round-robin */
+  stickyLimit: number;
+  /** session 缓存 TTL（毫秒） */
+  sessionTtlMs: number;
   providers: Record<string, ProviderConfig>;
 }
 
@@ -51,6 +57,9 @@ export function loadConfig(): AppConfig {
     port: raw.port ?? 8787,
     token: raw.token ?? "",
     default: raw.default ?? Object.keys(raw.providers ?? {}).at(0) ?? "",
+    strategy: raw.strategy ?? "fallback",
+    stickyLimit: raw.stickyLimit ?? 1,
+    sessionTtlMs: raw.sessionTtlMs ?? 3600_000,
     providers: raw.providers ?? {},
   };
 }

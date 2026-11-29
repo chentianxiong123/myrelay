@@ -3,6 +3,9 @@
   "port": 8787,
   "token": "change-me-if-exposed",
   "default": "zen",
+  "strategy": "fallback",
+  "stickyLimit": 1,
+  "sessionTtlMs": 3600000,
   "providers": {
     "zen": {
       "kind": "zen",

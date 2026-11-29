@@ -1,7 +1,6 @@
-import { loadJson, projectRoot } from "../config.ts";
-import { join } from "node:path";
+import { loadJson } from "../config.ts";
 import type { ChatResult, Provider } from "../provider.ts";
-import { Sessions } from "../session.ts";
+import { mintSession, resolveSessionIdentity } from "../session.ts";
 import type { ProviderConfig } from "../config.ts";
 
 const DEFAULT_MODELS = [
@@ -18,6 +17,48 @@ const DEFAULT_MODELS = [
   "seaglass-alpha-free",
 ];
 
+interface StableEntry {
+  sid: string;
+  ts: number;
+}
+
+/**
+ * 按会话身份稳定复用 zen session。
+ *
+ * 身份由 resolveSessionIdentity 的 4 级优先级决定；session 由 mintSession 铸造。
+ * 上游非 200 时丢弃该身份的 session，下次重铸。
+ */
+class StableZenSessions {
+  private d = new Map<string, StableEntry>();
+
+  constructor(private ttlMs = 3600_000, private max = 1000) {}
+
+  /**
+   * 取 session。返回 [sid, 铸造来源]。
+   * 铸出来的 id 仍是 OpenCode 的 ses_ 形状——只有形状合法，上游才认。
+   */
+  get(
+    body: Record<string, any>,
+    headers?: Record<string, string>,
+  ): [string, string] {
+    const identity = resolveSessionIdentity({ headers, body, ttlMs: this.ttlMs });
+    const key = identity.sessionId;
+
+    const rec = this.d.get(key);
+    if (rec && Date.now() - rec.ts < this.ttlMs) return [rec.sid, identity.source];
+
+    const sid = mintSession();
+    this.d.set(key, { sid, ts: Date.now() });
+    if (this.d.size > this.max) this.d.delete(this.d.keys().next().value!);
+    return [sid, identity.source];
+  }
+
+  drop(body: Record<string, any>, headers?: Record<string, string>): void {
+    const identity = resolveSessionIdentity({ headers, body, ttlMs: this.ttlMs });
+    this.d.delete(identity.sessionId);
+  }
+}
+
 /**
  * OpenCode Zen 免费层。
  *
@@ -33,14 +74,13 @@ export class ZenProvider implements Provider {
   private modelsList: string[];
   private ua: string;
   private upstream: string;
-  private sessions = new Sessions();
+  private sessions = new StableZenSessions();
 
   constructor(private cfg: ProviderConfig) {
     const tpl = loadJson<{ h: Record<string, string>; b: string }>(
       cfg.template ?? "wire_meta.json",
       { h: {}, b: "{}" },
     );
-    // 模板里的 body 可能是字符串（抓包原样）也可能是对象
     this.baseBody = typeof tpl.b === "string" ? JSON.parse(tpl.b) : tpl.b;
     this.system = this.baseBody.messages?.[0]?.content ?? "";
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
@@ -68,9 +108,13 @@ export class ZenProvider implements Provider {
     return b;
   }
 
-  async chat(model: string, body: Record<string, any>): Promise<ChatResult> {
-    const sid = this.sessions.get(body.messages);
-    const headers: Record<string, string> = {
+  async chat(
+    model: string,
+    body: Record<string, any>,
+    headers?: Record<string, string>,
+  ): Promise<ChatResult> {
+    const [sid, source] = this.sessions.get(body, headers);
+    const h: Record<string, string> = {
       "content-type": "application/json",
       authorization: "Bearer public",
       "user-agent": this.ua,
@@ -86,9 +130,8 @@ export class ZenProvider implements Provider {
     try {
       resp = await fetch(`${this.upstream}/chat/completions`, {
         method: "POST",
-        headers,
+        headers: h,
         body: JSON.stringify(this.wireBody(model, body)),
-        // Bun: 不需要 duplex，POST body 是字符串
       });
     } catch (e) {
       log("zen", model, "fetch-error", String(e).slice(0, 120));
@@ -96,23 +139,18 @@ export class ZenProvider implements Provider {
     }
 
     const ms = Date.now() - t0;
-    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
+    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`, `sess=${source}`);
 
-    if (resp.status !== 200) this.sessions.drop(body.messages);
+    if (resp.status !== 200) this.sessions.drop(body, headers);
 
-    const h: Record<string, string> = {};
+    const out: Record<string, string> = {};
     const ct = resp.headers.get("content-type");
-    if (ct) h["content-type"] = ct;
+    if (ct) out["content-type"] = ct;
 
-    return { status: resp.status, body: resp.body, headers: h };
+    return { status: resp.status, body: resp.body, headers: out };
   }
 }
 
 function log(...a: unknown[]): void {
   console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
-}
-
-// 供 openai.ts 等复用模板路径解析
-export function templatePath(name: string): string {
-  return join(projectRoot(), name);
 }

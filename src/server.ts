@@ -9,7 +9,7 @@ export function buildRouter(cfg: AppConfig): Router {
   for (const [name, pcfg] of Object.entries(cfg.providers)) {
     providers.set(name, pcfg.kind === "zen" ? new ZenProvider(pcfg) : new OpenAIProvider(pcfg as ProviderConfig));
   }
-  return new Router(providers, cfg.default);
+  return new Router(providers, cfg.default, cfg.strategy ?? "fallback", cfg.stickyLimit ?? 1);
 }
 
 function json(status: number, obj: unknown): Response {
@@ -60,7 +60,13 @@ export function createServer(cfg: AppConfig) {
         const resolved = router.resolve(String(body.model ?? ""));
         if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
 
-        const result = await resolved.provider.chat(resolved.model, body);
+        // 小写键的原始 header：客户端自带的 session id 要靠它识别
+        const rawHeaders: Record<string, string> = {};
+        req.headers.forEach((v, k) => {
+          rawHeaders[k] = v;
+        });
+
+        const result = await resolved.provider.chat(resolved.model, body, rawHeaders);
 
         if (result.status === 200 && result.body) {
           const headers: Record<string, string> = { ...(result.headers ?? {}) };

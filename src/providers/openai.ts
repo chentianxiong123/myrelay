@@ -21,7 +21,11 @@ export class OpenAIProvider implements Provider {
     return this.modelsList;
   }
 
-  async chat(model: string, body: Record<string, any>): Promise<ChatResult> {
+  async chat(
+    model: string,
+    body: Record<string, any>,
+    _headers?: Record<string, string>,
+  ): Promise<ChatResult> {
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.key) headers.authorization = `Bearer ${this.key}`;
 
