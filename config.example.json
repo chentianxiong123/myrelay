@@ -1,0 +1,33 @@
+{
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "token": "change-me-if-exposed",
+  "default": "zen",
+  "providers": {
+    "zen": {
+      "kind": "zen",
+      "template": "wire_meta.json",
+      "upstream": "https://opencode.ai/inference/openai/v1",
+      "user_agent": "opencode/latest/2.2.3/cli",
+      "models": ["big-pickle", "deepseek-v4.1-flash-free"]
+    },
+    "groq": {
+      "kind": "openai",
+      "base_url": "https://api.groq.com/openai/v1",
+      "api_key": "YOUR_KEY",
+      "models": ["llama-3.3-70b-versatile"]
+    },
+    "nvidia": {
+      "kind": "openai",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key": "YOUR_KEY",
+      "models": ["deepseek-ai/deepseek-v3.1"]
+    },
+    "local": {
+      "kind": "openai",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "api_key": "ollama",
+      "models": ["qwen3:8b"]
+    }
+  }
+}

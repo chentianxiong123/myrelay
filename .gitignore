@@ -1,0 +1,16 @@
+# 环境 / 依赖
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+
+# 运行日志
+*.log
+bridge.log
+
+# 本机实际配置（含 bind/token 等），仓库里只留 example
+config.json
+
+# 本机抓包产物
+wire_meta.local.json
