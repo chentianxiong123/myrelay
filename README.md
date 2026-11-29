@@ -1,5 +1,8 @@
 # Zen 免费层指纹直连实测（2026-11-28）
 
+> **本文是 Python PoC 的实测报告**，属于推导过程。
+> 生产实现已在 `src/`（TypeScript + Bun），两版结构对照见 **[ARCHITECTURE.md](./ARCHITECTURE.md)**。
+
 ## 结论
 
 **测通了。不一定必须是 Bun 本体，但 TLS ClientHello 必须是 Bun 那一套 cipher list。**
