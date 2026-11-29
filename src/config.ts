@@ -14,6 +14,8 @@ export interface ProviderConfig {
   api_key?: string;
   /** zen: 伪造的 User-Agent */
   user_agent?: string;
+  /** zen: 追加 read/shell fingerprint tools（默认 false，抓包路径带 tools 会 429） */
+  fingerprint_tools?: boolean;
   /** 该 provider 暴露的模型列表 */
   models?: string[];
 }

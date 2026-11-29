@@ -231,6 +231,42 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 
 ---
 
+## 六·七、对齐 9router 的补齐项（`opencode.ts`）
+
+照 `opencode.js` + `opencodeFingerprint.js` 补齐，逐项实测：
+
+| 项 | 补齐前 | 补齐后 | 实测 |
+|---|---|---|---|
+| session 头（affinity / session-id / accept） | 缺 3 个 | ✅ 全带 | 无害，200 |
+| UA 治理（合法透传/否则固定） | 写死 | ✅ | 无害，200 |
+| 端点分流（responses/messages/chat） | 全走 chat | ✅ | 兼容两种 base |
+| reasoning_content 注入 | 无 | ✅ | kimi/deepseek |
+| 工具名避让 + 响应还原 | 无 | ✅ | 单测通过 |
+| read/shell 逐字工具 | 无 | 代码有，**默认关** | ⚠ 见下 |
+
+**关键发现：read/shell tools 在我的抓包路径上会 429。**
+
+二分实测（抓包原样头/body 做基线）：
+```
+① 基线（无 tools）              → 200
+② 只加 read/shell tools         → 429
+③ 只加 3 个额外头               → 200
+④ 只换 UA→2.0.26                → 200
+```
+
+**两条路径行为相反**：
+- 我的 `/inference/openai/v1`：带非空 tools → 429（连简化定义也 429，与内容无关）
+- 9router `/inference/v1`：缺 tools → 403
+
+所以 tools 代码保留（含避让/还原全套），但 `fingerprint_tools` 配置默认 false。
+留 true 通道给未来切到 9router 端点时用。
+
+**另一发现：hy4 是思考模型，内容在 `reasoning_content` 字段。**
+`max_tokens=200` 时思考用掉 867 token 还没输出正文 → 看起来是空回答；
+给 800 就正常出完整俳句。接 new-api 时要保证 max_tokens 足够大。
+
+---
+
 ## 七、已知限制
 
 1. ~~**system prompt 是标题生成器**~~ —— **已解决**（见下）。

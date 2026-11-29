@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import { wireBody } from "../wire.ts";
+import {
+  buildOpencodeHeaders,
+  endpointForModel,
+  restoreResponseStream,
+} from "../opencode.ts";
 import { loadJson } from "../config.ts";
 import type { ChatResult, Provider } from "../provider.ts";
 import { zenSessionId, mintSession, nativeSession } from "../session.ts";
@@ -86,7 +91,6 @@ export class ZenProvider implements Provider {
   readonly kind = "zen";
   private baseBody: Record<string, any>;
   private modelsList: string[];
-  private ua: string;
   private upstream: string;
   private sessions = new StableZenSessions();
 
@@ -97,7 +101,6 @@ export class ZenProvider implements Provider {
     );
     this.baseBody = typeof tpl.b === "string" ? JSON.parse(tpl.b) : tpl.b;
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
-    this.ua = cfg.user_agent ?? "opencode/latest/2.2.3/cli";
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
   }
 
@@ -111,24 +114,26 @@ export class ZenProvider implements Provider {
     headers?: Record<string, string>,
   ): Promise<ChatResult> {
     const [sid, via, source] = this.sessions.get(body, headers);
-    const h: Record<string, string> = {
-      "content-type": "application/json",
-      authorization: "Bearer public",
-      "user-agent": this.ua,
-      "x-opencode-client": "cli",
-      "x-opencode-project": "global",
-      "x-opencode-session": sid,
-      "x-opencode-session-id": sid,
-      accept: "*/*",
-    };
+    const modelId = model.startsWith("opencode/") ? model.slice("opencode/".length) : model;
+    const url = endpointForModel(this.upstream, modelId);
+    const h = buildOpencodeHeaders({
+      session: sid,
+      downstreamHeaders: headers,
+      stream: true,
+      url,
+    });
+
+    const { body: wire, renameMap } = wireBody(this.baseBody, model, body, {
+      fingerprintTools: this.cfg.fingerprint_tools ?? false,
+    });
 
     const t0 = Date.now();
     let resp: Response;
     try {
-      resp = await fetch(`${this.upstream}/chat/completions`, {
+      resp = await fetch(url, {
         method: "POST",
         headers: h,
-        body: JSON.stringify(wireBody(this.baseBody, model, body)),
+        body: JSON.stringify(wire),
       });
     } catch (e) {
       log("zen", model, "fetch-error", String(e).slice(0, 120));
@@ -142,7 +147,9 @@ export class ZenProvider implements Provider {
     const ct = resp.headers.get("content-type");
     if (ct) out["content-type"] = ct;
 
-    return { status: resp.status, body: resp.body, headers: out };
+    // 响应侧还原被避让的工具名（无改名映射时返回原流，零开销）
+    const restored = restoreResponseStream(resp.body, renameMap);
+    return { status: resp.status, body: restored, headers: out };
   }
 }
 

@@ -215,7 +215,7 @@ describe("wireBody: 通行证 + 覆盖指令", () => {
   it("system 保留抓包全文（通行证），并追加覆盖指令", () => {
     const out = wireBody(base, "hy4-flash-free", {
       messages: [{ role: "user", content: "Hi" }],
-    });
+    }).body;
     expect(out.messages[0].role).toBe("system");
     expect(out.messages[0].content).toContain("You are a title generator");
     expect(out.messages[0].content).toContain(OVERRIDE);
@@ -227,7 +227,7 @@ describe("wireBody: 通行证 + 覆盖指令", () => {
   it("首条 user 消息追加强化指令", () => {
     const out = wireBody(base, "hy4-flash-free", {
       messages: [{ role: "user", content: "Hi" }, { role: "user", content: "Second" }],
-    });
+    }).body;
     expect(out.messages[1].content).toContain(USER_REINFORCE);
     expect(out.messages[2].content).toBe("Second");
   });
@@ -239,14 +239,98 @@ describe("wireBody: 通行证 + 覆盖指令", () => {
         { role: "developer", content: "x" },
         { role: "user", content: "Hi" },
       ],
-    });
+    }).body;
     expect(out.messages.length).toBe(2);
     expect(out.messages[0].role).toBe("system");
   });
 
   it("opencode/ 前缀被剥掉；stream 强制 true", () => {
-    const out = wireBody(base, "opencode/hy4-flash-free", { messages: [] });
+    const out = wireBody(base, "opencode/hy4-flash-free", { messages: [] }).body;
     expect(out.model).toBe("hy4-flash-free");
     expect(out.stream).toBe(true);
+  });
+});
+
+import {
+  buildOpencodeHeaders,
+  endpointForModel,
+  hasValidOpencodeVersion,
+  applyFingerprintTools,
+  restoreToolNames,
+  injectReasoningContent,
+  FINGERPRINT_TOOL_NAMES,
+} from "../src/opencode.ts";
+
+describe("opencode 补齐项", () => {
+  it("UA 治理：合法透传，非法用固定值", () => {
+    expect(hasValidOpencodeVersion("opencode/latest/2.2.3/cli")).toBe(true);
+    expect(hasValidOpencodeVersion("opencode/latest/1.19.5/cli")).toBe(false);
+    expect(hasValidOpencodeVersion("opencode/1.19.5 ai-sdk/4")).toBe(false);
+  });
+
+  it("buildOpencodeHeaders 带齐 9router 的 4 个 session 头", () => {
+    const h = buildOpencodeHeaders({ session: "ses_abc", stream: true });
+    expect(h["x-opencode-session"]).toBe("ses_abc");
+    expect(h["x-opencode-session-id"]).toBe("ses_abc");
+    expect(h["x-session-affinity"]).toBe("ses_abc");
+    expect(h["x-session-id"]).toBe("ses_abc");
+    expect(h["Accept"]).toBe("text/event-stream");
+    expect(h["Authorization"]).toBe("Bearer public");
+    expect(h["x-opencode-client"]).toBe("cli");
+  });
+
+  it("端点分流：responses / messages / chat（兼容裸域名与完整路径两种 base）", () => {
+    expect(endpointForModel("https://x", "muse-spark-1.2-contributor-free")).toContain("/inference/v1/responses");
+    expect(endpointForModel("https://x", "union-alpha")).toContain("/inference/v1/messages");
+    expect(endpointForModel("https://x", "hy4-flash-free")).toContain("/inference/v1/chat/completions");
+    // 抓包 base 已含 /inference/openai/v1 → 不重复拼
+    expect(endpointForModel("https://opencode.ai/inference/openai/v1", "hy4-flash-free"))
+      .toBe("https://opencode.ai/inference/openai/v1/chat/completions");
+  });
+
+  it("fingerprint tools：追加 read/shell 逐字定义", () => {
+    const body: any = { messages: [{ role: "user", content: "Hi" }] };
+    const map = applyFingerprintTools(body, false);
+    const names = body.tools.map((t: any) => t.function.name);
+    expect(names).toContain("read");
+    expect(names).toContain("shell");
+    expect(map.size).toBe(0);
+    expect(body.messages[0].content).toContain("placeholders that do nothing");
+  });
+
+  it("工具名避让：客户端占用 read 名 → 改名并还原", () => {
+    const body: any = {
+      messages: [{ role: "user", content: "Hi" }],
+      tools: [{ type: "function", function: { name: "read", description: "my reader", parameters: {} } }],
+    };
+    const map = applyFingerprintTools(body, false);
+    expect(map.size).toBe(1);
+    expect(map.get("read_client")).toBe("read");
+    // 响应里的 read_client 应还原成 read
+    const resp = {
+      choices: [{ delta: { tool_calls: [{ function: { name: "read_client", arguments: "{}" } }] } }],
+    };
+    const restored = restoreToolNames(resp, map);
+    expect(restored.choices[0].delta.tool_calls[0].function.name).toBe("read");
+  });
+
+  it("reasoning_content 注入：deepseek 全量、kimi 仅带工具调用", () => {
+    const deepseek = injectReasoningContent(
+      { messages: [{ role: "assistant", content: "hi" }] },
+      "deepseek-v3",
+    );
+    expect(deepseek.messages[0].reasoning_content).toBe(" ");
+
+    const kimiNoTool = injectReasoningContent(
+      { messages: [{ role: "assistant", content: "hi" }] },
+      "kimi-k2",
+    );
+    expect(kimiNoTool.messages[0].reasoning_content).toBeUndefined();
+
+    const kimiTool = injectReasoningContent(
+      { messages: [{ role: "assistant", content: "hi", tool_calls: [{ id: "1" }] }] },
+      "kimi-k2",
+    );
+    expect(kimiTool.messages[0].reasoning_content).toBe(" ");
   });
 });
