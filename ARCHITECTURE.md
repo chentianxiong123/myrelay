@@ -140,13 +140,13 @@ nextUseCount >= stickyLimit ?  index 前进一格，计数清零
 
 **按会话**，决定"这个请求属于哪个会话"，从而决定复用哪个 session。
 
-9router 原版 4 级 + zen-bridge 补 1 级：
+9router 原版 4 级 + myrelay 补 1 级：
 
 | 级 | 来源 | 何时命中 |
 |---|---|---|
 | ① | 客户端自带 session | Claude Code header、Antigravity envelope、`x-session-id` 等 |
 | ② | 累积 assistant 文本哈希 | `sha16(scope:connectionId:前50字)`，≥50 字符才生效 |
-| ②·补 | **首条 user 消息**（zen-bridge 加） | 无 assistant 文本时；≥16 字符才生效 |
+| ②·补 | **首条 user 消息**（myrelay 加） | 无 assistant 文本时；≥16 字符才生效 |
 | ③ | `workspaceId` | 账号级兜底 |
 | ④ | 按连接 | `identityKey(headers)` → 进程生命周期内稳定 |
 
@@ -179,7 +179,7 @@ assistant 文本），全落到 per-connection —— **实测 3 个不同会话
 
 9router 踩不到，因为它的上游（Claude Code、Codex）总会补上更高级别。
 
-### 与 zen-bridge 的对应
+### 与 myrelay 的对应
 
 ```
 rotation.ts       机制 A（模型轮换）
