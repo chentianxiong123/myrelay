@@ -1,0 +1,17 @@
+{
+  "name": "zen-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAI-compatible reverse proxy for OpenCode Zen free tier. TS + Bun runtime: Bun's native TLS ClientHello is the fingerprint that passes.",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.0"
+  }
+}
