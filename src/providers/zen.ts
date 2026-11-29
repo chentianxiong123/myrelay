@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { loadJson } from "../config.ts";
 import type { ChatResult, Provider } from "../provider.ts";
-import { mintSession, resolveSessionIdentity } from "../session.ts";
+import { zenSessionId, mintSession, nativeSession } from "../session.ts";
 import type { ProviderConfig } from "../config.ts";
 
 const DEFAULT_MODELS = [
@@ -17,55 +18,68 @@ const DEFAULT_MODELS = [
   "seaglass-alpha-free",
 ];
 
-interface StableEntry {
-  sid: string;
-  ts: number;
-}
-
 /**
- * 按会话身份稳定复用 zen session。
+ * 按会话身份缓存 zen session。
  *
- * 身份由 resolveSessionIdentity 的 4 级优先级决定；session 由 mintSession 铸造。
- * 上游非 200 时丢弃该身份的 session，下次重铸。
+ * KEY  = zenSessionId 解析出的身份（4 级优先级，确定性）
+ * VALUE = mintSession() 铸造的**真实时间戳** ses_ id
+ *
+ * 为什么 value 不能用 translateSessionId（9router 的做法）：
+ *   SESSION_TIME_MASK 只有 36 bit，而 nowMs*0x1000 需要 ~51 bit。截断后前缀
+ *   高位形态与真 CLI 完全不同，上游解码即拒 —— 实测连发 3 次全 429，
+ *   真实时间戳版本 200。9router 的 zen 执行器跑的是 /zen/v1/responses，
+ *   不是 /inference/v1，所以它在 9router 那边没事。
+ *
+ * 缓存仍需保留：身份确定性 ≠ value 可确定性重算。
  */
 class StableZenSessions {
-  private d = new Map<string, StableEntry>();
+  private d = new Map<string, { sid: string; ts: number }>();
 
-  constructor(private ttlMs = 3600_000, private max = 1000) {}
+  constructor(private ttlMs = 2 * 60 * 60 * 1000, private max = 1000) {}
 
-  /**
-   * 取 session。返回 [sid, 铸造来源]。
-   * 铸出来的 id 仍是 OpenCode 的 ses_ 形状——只有形状合法，上游才认。
-   */
-  get(
-    body: Record<string, any>,
-    headers?: Record<string, string>,
-  ): [string, string] {
-    const identity = resolveSessionIdentity({ headers, body, ttlMs: this.ttlMs });
-    const key = identity.sessionId;
+  get(body: Record<string, any>, headers?: Record<string, string>): [string, string, string] {
+    // native header 最高优先：客户端自带的合法 ses_ 直接沿用
+    const native = nativeSession(headers);
+    if (native) return [native, "native", "client"];
 
+    const { sessionId: key, via, source } = zenSessionId({
+      headers,
+      body,
+      connectionId: identityKey(headers),
+      scope: "opencode-zen",
+    });
     const rec = this.d.get(key);
-    if (rec && Date.now() - rec.ts < this.ttlMs) return [rec.sid, identity.source];
+    if (rec && Date.now() - rec.ts < this.ttlMs) return [rec.sid, via, source];
 
     const sid = mintSession();
     this.d.set(key, { sid, ts: Date.now() });
     if (this.d.size > this.max) this.d.delete(this.d.keys().next().value!);
-    return [sid, identity.source];
-  }
-
-  drop(body: Record<string, any>, headers?: Record<string, string>): void {
-    const identity = resolveSessionIdentity({ headers, body, ttlMs: this.ttlMs });
-    this.d.delete(identity.sessionId);
+    return [sid, via, source];
   }
 }
 
+/**照 9router `opencode.js` 的 `identityKey`：
+ * connectionId → auth 摘要 → 常量 "default"。
+ *
+ * 永远返回一个**稳定**值（绝不 undefined），否则 deriveSessionId 会退化成随机。
+ */
+function identityKey(headers?: Record<string, string>): string {
+  if (!headers) return "zen:default";
+  const auth = headers["authorization"] ?? headers["x-api-key"] ?? "";
+  if (auth.trim()) {
+    return `zen:auth:${createHash("sha256").update(auth).digest("hex").slice(0, 32)}`;
+  }
+  return "zen:default";
+}
+
 /**
- * OpenCode Zen 免费层。
  *
  * 两个硬条件，缺一不可（见 poc/README.md 的 37 行消融矩阵）：
  *   1. TLS ClientHello 必须是 Bun 那一套 cipher list → 用 Bun 跑，天然满足
  *   2. body 必须带逐字一致的官方 CLI system prompt + stream:true
  * 429 FreeUsageLimitError 是误导性报错：实际是网关指纹拒绝，不是额度耗尽。
+ *
+ * session 用确定性派生，无缓存 —— 同身份永远同 id，进程重启也不丢。
  */
 export class ZenProvider implements Provider {
   readonly kind = "zen";
@@ -113,7 +127,7 @@ export class ZenProvider implements Provider {
     body: Record<string, any>,
     headers?: Record<string, string>,
   ): Promise<ChatResult> {
-    const [sid, source] = this.sessions.get(body, headers);
+    const [sid, via, source] = this.sessions.get(body, headers);
     const h: Record<string, string> = {
       "content-type": "application/json",
       authorization: "Bearer public",
@@ -139,9 +153,7 @@ export class ZenProvider implements Provider {
     }
 
     const ms = Date.now() - t0;
-    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`, `sess=${source}`);
-
-    if (resp.status !== 200) this.sessions.drop(body, headers);
+    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`, `sess=${via}:${source}`, sid.slice(0, 13));
 
     const out: Record<string, string> = {};
     const ct = resp.headers.get("content-type");

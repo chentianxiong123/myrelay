@@ -1,6 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
-import { cleanupExpiredStores } from "./session.ts";
+import { cleanupExpiredStores, SESSION_TTL_MS, SESSION_CLEANUP_INTERVAL_MS } from "./session.ts";
 
 /**
  * zen-bridge 入口。
@@ -18,8 +18,11 @@ console.log(
     `strategy=${cfg.strategy} stickyLimit=${cfg.stickyLimit} runtime=${rt}`,
 );
 
-// session 缓存定期清过期条目（照 9router sessionManager 的 cleanup 定时器）
-const cleanup = setInterval(() => cleanupExpiredStores(cfg.sessionTtlMs), 300_000);
+// session 缓存定期清过期条目（照 9router：TTL 2h，清理周期 30min）
+const cleanup = setInterval(
+  () => cleanupExpiredStores(cfg.sessionTtlMs || SESSION_TTL_MS),
+  cfg.sessionTtlMs ? SESSION_CLEANUP_INTERVAL_MS : SESSION_CLEANUP_INTERVAL_MS,
+);
 if (typeof cleanup.unref === "function") cleanup.unref();
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

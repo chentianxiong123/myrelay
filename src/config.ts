@@ -59,7 +59,7 @@ export function loadConfig(): AppConfig {
     default: raw.default ?? Object.keys(raw.providers ?? {}).at(0) ?? "",
     strategy: raw.strategy ?? "fallback",
     stickyLimit: raw.stickyLimit ?? 1,
-    sessionTtlMs: raw.sessionTtlMs ?? 3600_000,
+    sessionTtlMs: raw.sessionTtlMs ?? 2 * 60 * 60 * 1000,
     providers: raw.providers ?? {},
   };
 }

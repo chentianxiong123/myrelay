@@ -4,6 +4,10 @@ import {
   mintSession,
   resolveSessionIdentity,
   clearSessionStores,
+  translateSessionId,
+  zenSessionId,
+  OPENCODE_SESSION_RE,
+  SESSION_TTL_MS,
 } from "../src/session.ts";
 
 beforeEach(() => {
@@ -96,6 +100,34 @@ describe("session: 4 级身份优先级", () => {
     expect(a.sessionId).not.toBe(b.sessionId);
   });
 
+  it("②·补 首条 user 消息（无 assistant）→ 不同会话必须区分", () => {
+    const mk = (p: string) => resolveSessionIdentity({ body: { messages: [{ role: "user", content: p }] } });
+    const cats = mk("Tell me everything about domestic cats and their history.");
+    const dogs = mk("Tell me everything about domestic dogs and their history.");
+    expect(cats.source).toBe("user");
+    expect(cats.sessionId).not.toBe(dogs.sessionId);
+  });
+
+  it("②·补 同一条首句 → 同一 session（复用）", () => {
+    const p = "Tell me everything about domestic cats and their history.";
+    const a = resolveSessionIdentity({ body: { messages: [{ role: "user", content: p }] } });
+    const b = resolveSessionIdentity({ body: { messages: [{ role: "user", content: p }] } });
+    expect(a.sessionId).toBe(b.sessionId);
+  });
+
+  it("②·补 超短 prompt（<16 字）→ 不区分，落回 per-connection", () => {
+    const a = resolveSessionIdentity({
+      body: { messages: [{ role: "user", content: "Reply OK." }] },
+      connectionId: "conn-1",
+    });
+    const b = resolveSessionIdentity({
+      body: { messages: [{ role: "user", content: "Reply NO." }] },
+      connectionId: "conn-1",
+    });
+    expect(a.source).toBe("connection");
+    expect(a.sessionId).toBe(b.sessionId);
+  });
+
   it("③ workspaceId 兜底", () => {
     const r = resolveSessionIdentity({ body: {}, workspaceId: "ws-9" });
     expect(r.source).toBe("workspace");
@@ -113,5 +145,64 @@ describe("session: 4 级身份优先级", () => {
     const a = resolveSessionIdentity({ body: {}, connectionId: "c1" });
     const b = resolveSessionIdentity({ body: {}, connectionId: "c2" });
     expect(a.sessionId).not.toBe(b.sessionId);
+  });
+});
+
+describe("translateSessionId: 9router 忠实记录（形状合法，但 /inference/v1 实测拒绝）", () => {
+  it("已是合法 ses_ 形状 → 原样返回", () => {
+    const s = mintSession();
+    expect(translateSessionId(s, "claude-code")).toBe(s);
+  });
+
+  it("输出恒为合法 ses_ 形状（形状合法 ≠ 端点接受）", () => {
+    for (const id of ["claude:abc", "xyz", "", "randomUUID123"]) {
+      expect(OPENCODE_SESSION_RE.test(translateSessionId(id, "generic"))).toBe(true);
+    }
+  });
+
+  it("确定性：同输入 → 同输出（但正因此无法承载真实时间戳，故被端点拒绝）", () => {
+    const a = translateSessionId("claude:abc-123", "claude-code");
+    const b = translateSessionId("claude:abc-123", "claude-code");
+    expect(a).toBe(b);
+  });
+
+  it("clientTool 不同 → 输出不同（进 SHA-256 的盐）", () => {
+    const a = translateSessionId("claude:abc-123", "claude-code");
+    const b = translateSessionId("claude:abc-123", "codex");
+    expect(a).not.toBe(b);
+  });
+
+  it("身份不同 → 输出不同", () => {
+    const a = translateSessionId("identity-1", "generic");
+    const b = translateSessionId("identity-2", "generic");
+    expect(a).not.toBe(b);
+  });
+});
+
+describe("zenSessionId: 完整链路", () => {
+  it("客户端自带合法 ses_ header → 直接用（via=native）", () => {
+    const s = mintSession();
+    const r = zenSessionId({ headers: { "x-opencode-session": s }, body: {} });
+    expect(r.via).toBe("native");
+    expect(r.sessionId).toBe(s);
+  });
+
+  it("无 header → 派生（via=derived）且可重复", () => {
+    const a = zenSessionId({ headers: {}, body: { messages: [{ role: "user", content: "hi" }] } });
+    const b = zenSessionId({ headers: {}, body: { messages: [{ role: "user", content: "hi" }] } });
+    expect(a.via).toBe("derived");
+    expect(a.sessionId).toBe(b.sessionId);
+    expect(OPENCODE_SESSION_RE.test(a.sessionId)).toBe(true);
+  });
+
+  it("客户端自带非法 ses_ 形状 → 忽略，走派生", () => {
+    const r = zenSessionId({ headers: { "x-opencode-session": "not-a-session" }, body: {} });
+    expect(r.via).toBe("derived");
+  });
+});
+
+describe("TTL 常量对齐 9router", () => {
+  it("sessionTtlMs = 2 小时", () => {
+    expect(SESSION_TTL_MS).toBe(2 * 60 * 60 * 1000);
   });
 });
