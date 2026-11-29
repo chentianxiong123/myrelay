@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { wireBody } from "../wire.ts";
 import { loadJson } from "../config.ts";
 import type { ChatResult, Provider } from "../provider.ts";
 import { zenSessionId, mintSession, nativeSession } from "../session.ts";
@@ -84,7 +85,6 @@ function identityKey(headers?: Record<string, string>): string {
 export class ZenProvider implements Provider {
   readonly kind = "zen";
   private baseBody: Record<string, any>;
-  private system: string;
   private modelsList: string[];
   private ua: string;
   private upstream: string;
@@ -96,7 +96,6 @@ export class ZenProvider implements Provider {
       { h: {}, b: "{}" },
     );
     this.baseBody = typeof tpl.b === "string" ? JSON.parse(tpl.b) : tpl.b;
-    this.system = this.baseBody.messages?.[0]?.content ?? "";
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.ua = cfg.user_agent ?? "opencode/latest/2.2.3/cli";
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
@@ -104,22 +103,6 @@ export class ZenProvider implements Provider {
 
   models(): string[] {
     return this.modelsList;
-  }
-
-  /** 用官方抓包 body 为骨架，只替换 model / stream / max_tokens / messages。 */
-  private wireBody(model: string, body: Record<string, any>): Record<string, any> {
-    const b: Record<string, any> = structuredClone(this.baseBody);
-    b.model = model.startsWith("opencode/") ? model.slice("opencode/".length) : model;
-    b.stream = true;
-    b.max_tokens = body.max_tokens ?? b.max_tokens ?? 32000;
-
-    const msgs: Record<string, any>[] = [{ role: "system", content: this.system }];
-    for (const m of (body.messages ?? []) as Record<string, any>[]) {
-      if (m.role === "system" || m.role === "developer") continue;
-      msgs.push(m);
-    }
-    b.messages = msgs;
-    return b;
   }
 
   async chat(
@@ -145,7 +128,7 @@ export class ZenProvider implements Provider {
       resp = await fetch(`${this.upstream}/chat/completions`, {
         method: "POST",
         headers: h,
-        body: JSON.stringify(this.wireBody(model, body)),
+        body: JSON.stringify(wireBody(this.baseBody, model, body)),
       });
     } catch (e) {
       log("zen", model, "fetch-error", String(e).slice(0, 120));

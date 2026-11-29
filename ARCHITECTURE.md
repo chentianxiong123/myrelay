@@ -196,11 +196,44 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 
 ---
 
+## 六·六、system prompt 的双重身份（已解决）
+
+抓包拿到的 system prompt 是 OpenCode 的**标题生成器**。之前以为它是必需的、
+没法换 —— 错。实测把它拆成两件事：
+
+| 实验 | 结果 |
+|---|---|
+| 抓包原样 system | **200**，但输出被砍成 ≤50 字标题 |
+| 去掉 system | 429 |
+| 换成通用 system ("You are helpful") | 429 |
+| 原样 system **整段倒序** | **200** |
+| 原样 + 追加覆盖指令 | **200**，输出**完整回答** |
+
+**门控查的是"包含哪些关键词"，不查顺序、不查全文。**
+
+9router 不注入 system 是因为它的下游（Claude Code / Codex）本来就发；
+裸 OpenAI 客户端没有，所以桥必须补。但补了会被模型当指令执行。
+
+**解法**（`wire.ts`）：保留抓包全文当通行证，**后面追加覆盖指令**，
+让模型以最后一段为最终指令。首条 user 消息也追加强化。
+
+实测通过桥：
+```
+"Write a haiku about the sea."
+→ Waves whisper at dawn / Salt wind carries gulls homeward / Tide erases names
+
+"Explain in 4 sentences why the sky appears blue."
+→ 完整 4 句、约 100 词的解释
+```
+
+关键教训：**别急着重新抓包**。门控检查与模型行为可以解耦 —— 通行证照留，
+指令覆盖。这比 MITM 抓主对话请求简单得多。
+
+---
+
 ## 七、已知限制
 
-1. **system prompt 是标题生成器**（`wire_meta.json` 抓的是标题请求）。
-   模型会把输入当"生成 ≤50 字标题"处理，不是正常问答。
-   → 修法：MITM 抓官方客户端的**主对话**请求换模板。
+1. ~~**system prompt 是标题生成器**~~ —— **已解决**（见下）。
 2. **`bridge.py` / `index.ts` 都没有开机自启**，重启即失效。
 3. **`token` 为空** = 无鉴权，仅靠 LAN 隔离。
 4. 上游 cipher list 若变更，两版都得重新抓。

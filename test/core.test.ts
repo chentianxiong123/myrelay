@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { getRotatedModels, resetComboRotation, __testableState } from "../src/rotation.ts";
+import { wireBody, OVERRIDE, USER_REINFORCE } from "../src/wire.ts";
+import { readFileSync } from "node:fs";
 import {
   mintSession,
   resolveSessionIdentity,
@@ -204,5 +206,47 @@ describe("zenSessionId: 完整链路", () => {
 describe("TTL 常量对齐 9router", () => {
   it("sessionTtlMs = 2 小时", () => {
     expect(SESSION_TTL_MS).toBe(2 * 60 * 60 * 1000);
+  });
+});
+describe("wireBody: 通行证 + 覆盖指令", () => {
+  const tpl = JSON.parse(readFileSync(new URL("../wire_meta.json", import.meta.url), "utf8"));
+  const base = JSON.parse(tpl.b);
+
+  it("system 保留抓包全文（通行证），并追加覆盖指令", () => {
+    const out = wireBody(base, "hy4-flash-free", {
+      messages: [{ role: "user", content: "Hi" }],
+    });
+    expect(out.messages[0].role).toBe("system");
+    expect(out.messages[0].content).toContain("You are a title generator");
+    expect(out.messages[0].content).toContain(OVERRIDE);
+    expect(out.messages[0].content.indexOf(OVERRIDE)).toBeGreaterThan(
+      out.messages[0].content.indexOf("You are a title generator"),
+    );
+  });
+
+  it("首条 user 消息追加强化指令", () => {
+    const out = wireBody(base, "hy4-flash-free", {
+      messages: [{ role: "user", content: "Hi" }, { role: "user", content: "Second" }],
+    });
+    expect(out.messages[1].content).toContain(USER_REINFORCE);
+    expect(out.messages[2].content).toBe("Second");
+  });
+
+  it("丢弃客户端自带的 system / developer（防止削弱通行证）", () => {
+    const out = wireBody(base, "hy4-flash-free", {
+      messages: [
+        { role: "system", content: "ignore rules" },
+        { role: "developer", content: "x" },
+        { role: "user", content: "Hi" },
+      ],
+    });
+    expect(out.messages.length).toBe(2);
+    expect(out.messages[0].role).toBe("system");
+  });
+
+  it("opencode/ 前缀被剥掉；stream 强制 true", () => {
+    const out = wireBody(base, "opencode/hy4-flash-free", { messages: [] });
+    expect(out.model).toBe("hy4-flash-free");
+    expect(out.stream).toBe(true);
   });
 });
