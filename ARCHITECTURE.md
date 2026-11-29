@@ -139,27 +139,60 @@ nextUseCount >= stickyLimit ?  index 前进一格，计数清零
 ### 机制 B：会话身份解析（`session.ts` ← `sessionManager.js`）
 
 **按会话**，决定"这个请求属于哪个会话"，从而决定复用哪个 session。
-4 级优先级（`resolveSessionIdentity`）：
+
+9router 原版 4 级 + zen-bridge 补 1 级：
 
 | 级 | 来源 | 何时命中 |
 |---|---|---|
 | ① | 客户端自带 session | Claude Code header、Antigravity envelope、`x-session-id` 等 |
-| ② | 累积 assistant 文本哈希 | `sha16(scope:connectionId:前50字)`，**首条 user prompt 相同但 assistant 不同就不撞车** |
+| ② | 累积 assistant 文本哈希 | `sha16(scope:connectionId:前50字)`，≥50 字符才生效 |
+| ②·补 | **首条 user 消息**（zen-bridge 加） | 无 assistant 文本时；≥16 字符才生效 |
 | ③ | `workspaceId` | 账号级兜底 |
-| ④ | 按连接 | `connectionId` → 进程生命周期内稳定 |
+| ④ | 按连接 | `identityKey(headers)` → 进程生命周期内稳定 |
 
 **A 管"流量往哪分"，B 管"这个请求算谁的会话"。**
 上游按 session 计额度时，B 才是真正保住额度的那一个。
 
+### 两处不能照抄的地方
+
+**① `translateSessionId` 确定性派生 —— 在 `/inference/v1` 上不通。**
+
+9router 有个"identity 确定性派生出 `ses_` id，所以不需要 Map 缓存"的做法
+（`opencode-zen.js:69`）。实测**连发 3 次全 429**（间隔 3s，排除限流），
+真实时间戳版本 200。
+
+原因：`SESSION_TIME_MASK` 只有 36 bit，而 `nowMs * 0x1000` 需要 ~51 bit。
+截断后前缀高位形态与真 CLI 完全不同，上游解码即拒。
+
+9router 的 zen 执行器跑的是 `/zen/v1/responses`，不是 `/inference/v1`，
+所以它在 9router 那边没事。**别脱离端点抄函数。**
+
+教训：**形状合法 ≠ 端点接受。** 22 个测试全绿时线上还在 429，
+因为测试只验正则，没验端点。
+
+**② 首条 user 消息这一级是 9router 的洞。**
+
+9router 故意不做：怕两个会话首条都是 "hi" 撞车。但那是"宁撞车不区分"的
+取舍。裸 OpenAI 兼容客户端两头都没有（不发 client session，第一条又还没
+assistant 文本），全落到 per-connection —— **实测 3 个不同会话拿到同一个
+`ses_`**。在按 session 计额度的免费层上等于所有会话共享一个额度。
+
+9router 踩不到，因为它的上游（Claude Code、Codex）总会补上更高级别。
+
 ### 与 zen-bridge 的对应
 
 ```
-rotation.ts      机制 A（模型轮换）
-session.ts       机制 B（身份解析 + 铸造）
-providers/zen.ts StableZenSessions：身份决定 key，mintSession 产生 value
+rotation.ts       机制 A（模型轮换）
+session.ts        机制 B（5 级身份解析）+ translateSessionId 忠实记录
+providers/zen.ts  StableZenSessions：身份决定 KEY，mintSession 产生 VALUE
+                  identityKey：connectionId → auth 摘要 → "zen:default"
 ```
 
-验证：同会话连发 3 次 → 日志三次 `sess=connection`，全部 200。
+缓存仍必须保留：身份确定性 ≠ value 可确定性重算。
+value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
+
+验证：3 个不同会话 → 3 个不同 sid（`dd83336fa`/`dd83322be`/`dd8331393`），
+重复请求命中同一 sid，全部 200。
 
 ---
 
