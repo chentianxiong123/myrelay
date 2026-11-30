@@ -91,7 +91,7 @@ export function createServer(cfg: AppConfig) {
           const gw = router.status();
           const instances = cfg.instances.map(i => ({
             ...i,
-            apiKey: i.apiKey ? `${i.apiKey.slice(0, 6)}...` : "",
+            apiKey: i.apiKey ?? "",
             health: gw.health[i.id] ?? null,
           }));
           return json(200, { templates, instances, models: router.modelList(), stickyCount: Object.keys(gw.sticky).length });
@@ -120,7 +120,8 @@ export function createServer(cfg: AppConfig) {
           const target = inst ?? Object.values(raw.providers ?? {}).find((p: any) => true);
           if (!target) return json(404, { error: `unknown instance: ${id}` });
           if (body.proxy !== undefined) target.proxy = String(body.proxy);
-          if (body.apiKey !== undefined && !String(body.apiKey).includes("...")) {
+          if (body.apiKey !== undefined) {
+            // 传空串 = 清空密钥（用户明确留空）
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
