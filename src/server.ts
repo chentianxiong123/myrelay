@@ -141,6 +141,11 @@ export function createServer(cfg: AppConfig) {
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
+          if (body.disabledModels !== undefined) {
+            target.disabledModels = Array.isArray(body.disabledModels)
+              ? body.disabledModels.map((m: any) => String(m)).filter(Boolean)
+              : [];
+          }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) {

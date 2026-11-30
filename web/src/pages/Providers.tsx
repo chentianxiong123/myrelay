@@ -11,7 +11,7 @@ export default function Providers() {
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
   const [msg, setMsg] = useState('')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
-  const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true })
+  const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true, disabledModels: [] as string[] })
   const [showKey, setShowKey] = useState(false)
   const [adding, setAdding] = useState<string | null>(null)
   const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '' })
@@ -21,7 +21,7 @@ export default function Providers() {
 
   const open = (i: InstanceInfo) => {
     setSelected(i)
-    setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled })
+    setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled, disabledModels: i.disabledModels ?? [] })
     setShowKey(true)
   }
   const save = async () => {
@@ -123,7 +123,7 @@ export default function Providers() {
 
       {selected && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setSelected(null)}>
-          <div className="bg-gray-900 border border-gray-700 rounded-lg p-6 w-full max-w-lg" onClick={e => e.stopPropagation()}>
+          <div className="bg-gray-900 border border-gray-700 rounded-lg p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <h2 className="text-lg font-bold mb-1">{selected.name || selected.id}</h2>
             <div className="text-xs text-gray-500 font-mono mb-4">{selected.template} · {selected.id}</div>
             <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
@@ -139,6 +139,28 @@ export default function Providers() {
               <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded text-gray-300">
                 {showKey ? '隐藏' : '显示'}
               </button>
+            </div>
+            {/* 模型筛选：该实例开放哪些模型 */}
+            <div className="mb-5">
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs text-gray-400">开放模型</label>
+                <span className="text-xs text-gray-500">
+                  已开放 {(cfg?.templates.find(t => t.name === selected.template)?.models ?? []).filter(m => !draft.disabledModels.includes(m)).length}
+                  / {(cfg?.templates.find(t => t.name === selected.template)?.models ?? []).length}
+                </span>
+              </div>
+              <div className="border border-gray-700 rounded-lg max-h-56 overflow-y-auto divide-y divide-gray-800">
+                {(cfg?.templates.find(t => t.name === selected.template)?.models ?? []).map(m => {
+                  const on = !draft.disabledModels.includes(m);
+                  return (
+                    <label key={m} className="flex items-center justify-between px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-800/50">
+                      <span className="font-mono text-emerald-300">{m}</span>
+                      <input type="checkbox" checked={on}
+                        onChange={e => setDraft(d => ({ ...d, disabledModels: e.target.checked ? d.disabledModels.filter(x => x !== m) : [...d.disabledModels, m] }))} />
+                    </label>
+                  );
+                })}
+              </div>
             </div>
             <div className="flex gap-2 justify-end">
               <button onClick={() => setSelected(null)} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm">取消</button>
