@@ -55,14 +55,11 @@ export class Router {
 
   /** 为一个会话选一个实例（Gateway 的黏性/健康在此生效） */
   pick(model: string, session: string): Resolved | null {
+    // 禁用模型不对外暴露（9router 式 disabledModels）
+    if (this.cfg.disabledModels.includes(model)) return null;
     const found = this.templateFor(model);
     if (!found) return null;
-    // 实例的 models 是该实例的服务范围（空=继承模板全部）。按模型过滤候选。
-    const instances = this.cfg.instances.filter(i => {
-      if (i.template !== found.name) return false;
-      if (!i.models || i.models.length === 0) return true;
-      return i.models.includes(found.bare);
-    });
+    const instances = this.cfg.instances.filter(i => i.template === found.name);
     const instance = this.gateway.select(session, instances);
     if (!instance) return null;
     return { template: found.tpl, instance, model: found.bare, publicId: model };
@@ -83,6 +80,7 @@ export class Router {
     for (const [name, tpl] of this.templates) {
       const hasDefault = name === this.cfg.default;
       for (const m of tpl.models()) {
+        if (this.cfg.disabledModels.includes(m)) continue; // 禁用的模型不列出
         const full = `${name}/${m}`;
         if (!seen.has(full)) { out.push({ id: full, object: "model", owned_by: name }); seen.add(full); }
         if (hasDefault && !seen.has(m)) { out.push({ id: m, object: "model", owned_by: name }); seen.add(m); }

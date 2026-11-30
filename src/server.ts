@@ -94,7 +94,17 @@ export function createServer(cfg: AppConfig) {
             apiKey: i.apiKey ?? "",
             health: gw.health[i.id] ?? null,
           }));
-          return json(200, { templates, instances, models: router.modelList(), stickyCount: Object.keys(gw.sticky).length });
+          // 模型页要看到全部模型（含禁用），用模板原始列表 + 启用状态
+          const allModels = [...new Set(Object.values(cfg.templates).flatMap(t => t.models ?? []))];
+          const modelStates = allModels.map(id => ({
+            id, enabled: !cfg.disabledModels.includes(id),
+          }));
+          return json(200, {
+            templates, instances,
+            models: router.modelList(),       // /v1/models（已过滤禁用）
+            modelStates,                       // 面板用（全部 + 启用状态）
+            stickyCount: Object.keys(gw.sticky).length,
+          });
         }
         return json(404, { error: "not found" });
       }
@@ -125,11 +135,6 @@ export function createServer(cfg: AppConfig) {
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
-          if (body.models !== undefined) {
-            target.models = Array.isArray(body.models)
-              ? body.models.map((m: any) => String(m)).filter(Boolean)
-              : String(body.models).split(",").map((s: string) => s.trim()).filter(Boolean);
-          }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) {
@@ -152,7 +157,7 @@ export function createServer(cfg: AppConfig) {
             id, template, name: String(body.name ?? id),
             enabled: body.enabled !== false,
             proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
-            models: Array.isArray(body.models) ? body.models.map((m: any) => String(m)).filter(Boolean) : [],
+
           });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, id, note: "需重启服务生效" });
@@ -171,6 +176,22 @@ export function createServer(cfg: AppConfig) {
           if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
+      if (req.method === "POST" && path === "/api/models/toggle") {
+        // 启用/禁用模型（9router disabledModels）。传 id + enabled。
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const id = String(body.id ?? "");
+          const disabled = new Set<string>(Array.isArray(raw.disabledModels) ? raw.disabledModels : []);
+          if (body.enabled === false) disabled.add(id); else disabled.delete(id);
+          raw.disabledModels = [...disabled];
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, disabledModels: raw.disabledModels });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 

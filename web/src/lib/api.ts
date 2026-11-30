@@ -23,10 +23,12 @@ export const api = {
   getTrend: () => fetchJSON<TrendPoint[]>('/api/stats/trend'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
-  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean; models?: string[] }) =>
+  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean }) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
-  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string; models?: string[] }) =>
+  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string }) =>
     postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
+  toggleModel: (id: string, enabled: boolean) =>
+    postJSON<{ ok: boolean; disabledModels: string[] }>('/api/models/toggle', { id, enabled }),
   deleteInstance: (id: string) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
   testProxy: (proxyUrl: string) =>

@@ -28,8 +28,6 @@ export interface InstanceConfig {
   proxy?: string;
   /** 该实例的 key（opencode 免费层留空 = Bearer public） */
   apiKey?: string;
-  /** 该实例服务哪些模型（空 = 继承模板的全部模型） */
-  models?: string[];
 }
 
 export interface AppConfig {
@@ -43,6 +41,8 @@ export interface AppConfig {
   strategy: "sticky" | "round-robin";
   /** 实例失败冷却时长（毫秒） */
   cooldownMs: number;
+  /** 禁用的模型（9router 式 disabledModels）：不对外暴露、请求返回 404 */
+  disabledModels: string[];
   templates: Record<string, TemplateConfig>;
   instances: InstanceConfig[];
 }
@@ -101,6 +101,7 @@ export function loadConfig(): AppConfig {
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
+    disabledModels: Array.isArray(raw.disabledModels) ? raw.disabledModels : [],
     templates,
     instances,
   };
