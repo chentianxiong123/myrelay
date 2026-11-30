@@ -10,7 +10,7 @@ export interface ProviderConfig {
   upstream?: string;
   /** openai: 上游 base_url */
   base_url?: string;
-  /** openai: api key */
+  /** openai: api key；zen: 覆盖默认 Bearer public，用自己的 Zen key */
   api_key?: string;
   /** zen: 伪造的 User-Agent */
   user_agent?: string;

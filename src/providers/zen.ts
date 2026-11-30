@@ -1,13 +1,13 @@
-import { createHash } from "node:crypto";
-import { wireBody } from "../wire.ts";
 import {
-  buildOpencodeHeaders,
-  endpointForModel,
-  restoreResponseStream,
-} from "../opencode.ts";
+  buildChatBody,
+  buildRequestHeaders,
+  createIdentityFromSeed,
+  createIdentity,
+  ToolRenames,
+} from "../opencode-cli/request.ts";
+import { restoreResponseStream } from "../opencode.ts";
 import { loadJson } from "../config.ts";
 import type { ChatResult, Provider } from "../provider.ts";
-import { zenSessionId, mintSession, nativeSession } from "../session.ts";
 import type { ProviderConfig } from "../config.ts";
 
 const DEFAULT_MODELS = [
@@ -25,83 +25,30 @@ const DEFAULT_MODELS = [
 ];
 
 /**
- * 按会话身份缓存 zen session。
+ * Zen provider —— 对齐 coferkim/Opencode-Relay 的官方 CLI 指纹构造。
  *
- * KEY  = zenSessionId 解析出的身份（4 级优先级，确定性）
- * VALUE = mintSession() 铸造的**真实时间戳** ses_ id
+ * 核心（见 docs/OPENCODE-429-排查记录.md）：
+ *   buildChatBody  = <env> system 块 + 13 官方工具 + 客户端工具改名/NBSP + 历史引用重命名
+ *   buildRequestHeaders = 4 session header 同值 + 40hex project + trace + 无 x-opencode-request
+ *   身份种子 = 客户端 session / 首条 user / 连接 —— 映射到 canonicalSessionID（最近时间戳）
  *
- * 为什么 value 不能用 translateSessionId（9router 的做法）：
- *   SESSION_TIME_MASK 只有 36 bit，而 nowMs*0x1000 需要 ~51 bit。截断后前缀
- *   高位形态与真 CLI 完全不同，上游解码即拒 —— 实测连发 3 次全 429，
- *   真实时间戳版本 200。9router 的 zen 执行器跑的是 /zen/v1/responses，
- *   不是 /inference/v1，所以它在 9router 那边没事。
- *
- * 缓存仍需保留：身份确定性 ≠ value 可确定性重算。
- */
-class StableZenSessions {
-  private d = new Map<string, { sid: string; ts: number }>();
-
-  constructor(private ttlMs = 2 * 60 * 60 * 1000, private max = 1000) {}
-
-  get(body: Record<string, any>, headers?: Record<string, string>): [string, string, string] {
-    // native header 最高优先：客户端自带的合法 ses_ 直接沿用
-    const native = nativeSession(headers);
-    if (native) return [native, "native", "client"];
-
-    const { sessionId: key, via, source } = zenSessionId({
-      headers,
-      body,
-      connectionId: identityKey(headers),
-      scope: "opencode-zen",
-    });
-    const rec = this.d.get(key);
-    if (rec && Date.now() - rec.ts < this.ttlMs) return [rec.sid, via, source];
-
-    const sid = mintSession();
-    this.d.set(key, { sid, ts: Date.now() });
-    if (this.d.size > this.max) this.d.delete(this.d.keys().next().value!);
-    return [sid, via, source];
-  }
-}
-
-/**照 9router `opencode.js` 的 `identityKey`：
- * connectionId → auth 摘要 → 常量 "default"。
- *
- * 永远返回一个**稳定**值（绝不 undefined），否则 deriveSessionId 会退化成随机。
- */
-function identityKey(headers?: Record<string, string>): string {
-  if (!headers) return "zen:default";
-  const auth = headers["authorization"] ?? headers["x-api-key"] ?? "";
-  if (auth.trim()) {
-    return `zen:auth:${createHash("sha256").update(auth).digest("hex").slice(0, 32)}`;
-  }
-  return "zen:default";
-}
-
-/**
- *
- * 两个硬条件，缺一不可（见 poc/README.md 的 37 行消融矩阵）：
- *   1. TLS ClientHello 必须是 Bun 那一套 cipher list → 用 Bun 跑，天然满足
- *   2. body 必须带逐字一致的官方 CLI system prompt + stream:true
- * 429 FreeUsageLimitError 是误导性报错：实际是网关指纹拒绝，不是额度耗尽。
- *
- * session 用确定性派生，无缓存 —— 同身份永远同 id，进程重启也不丢。
+ * 免费层用 Bearer public 即可，不需要 key；配了 api_key 则覆盖（付费模型用）。
  */
 export class ZenProvider implements Provider {
   readonly kind = "zen";
-  private baseBody: Record<string, any>;
   private modelsList: string[];
   private upstream: string;
-  private sessions = new StableZenSessions();
+  private client: string;
+  private version: string;
 
   constructor(private cfg: ProviderConfig) {
-    const tpl = loadJson<{ h: Record<string, string>; b: string }>(
-      cfg.template ?? "wire_meta.json",
-      { h: {}, b: "{}" },
-    );
-    this.baseBody = typeof tpl.b === "string" ? JSON.parse(tpl.b) : tpl.b;
+    // 兼容旧配置：template/wire_meta 不再需要（新逻辑自带官方 env 块）
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
+    const ua = cfg.user_agent ?? "opencode/latest/2.1.1/cli";
+    const m = ua.match(/opencode\/[^/]+\/([^/]+)\/([^/]+)/);
+    this.version = m?.[1] ?? "2.1.1";
+    this.client = m?.[2] ?? "cli";
   }
 
   models(): string[] {
@@ -113,27 +60,41 @@ export class ZenProvider implements Provider {
     body: Record<string, any>,
     headers?: Record<string, string>,
   ): Promise<ChatResult> {
-    const [sid, via, source] = this.sessions.get(body, headers);
     const modelId = model.startsWith("opencode/") ? model.slice("opencode/".length) : model;
-    const url = endpointForModel(this.upstream, modelId);
-    const h = buildOpencodeHeaders({
-      session: sid,
-      downstreamHeaders: headers,
-      stream: true,
-      url,
+    const request: Record<string, any> = { ...body, model: modelId };
+
+    // 身份种子：优先客户端 session header，其次首条 user 文本，最后连接级默认
+    const h = (headers ?? {}) as Record<string, string>;
+    const lower: Record<string, string> = {};
+    for (const [k, v] of Object.entries(h)) lower[k.toLowerCase()] = v;
+    const seed =
+      lower["x-session-id"] ||
+      lower["x-opencode-session"] ||
+      (Array.isArray(body.messages)
+        ? (body.messages.find((x: any) => x?.role === "user")?.content as string) || ""
+        : "") ||
+      "myrelay:default";
+
+    const identity = createIdentityFromSeed(String(seed), {
+      client: this.client,
+      version: this.version,
     });
 
-    const { body: wire, renameMap } = wireBody(this.baseBody, model, body, {
-      fingerprintTools: this.cfg.fingerprint_tools ?? false,
+    const built = buildChatBody(request as any);
+    const wireHeaders = buildRequestHeaders({
+      apiKey: this.cfg.api_key || "public",
+      identity,
+      json: true,
     });
 
+    const url = `${this.upstream}/chat/completions`;
     const t0 = Date.now();
     let resp: Response;
     try {
       resp = await fetch(url, {
         method: "POST",
-        headers: h,
-        body: JSON.stringify(wire),
+        headers: wireHeaders,
+        body: JSON.stringify(built.body),
       });
     } catch (e) {
       log("zen", model, "fetch-error", String(e).slice(0, 120));
@@ -141,14 +102,17 @@ export class ZenProvider implements Provider {
     }
 
     const ms = Date.now() - t0;
-    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`, `sess=${via}:${source}`, sid.slice(0, 13));
+    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`, identity.sessionID.slice(0, 13));
 
     const out: Record<string, string> = {};
     const ct = resp.headers.get("content-type");
     if (ct) out["content-type"] = ct;
 
-    // 响应侧还原被避让的工具名（无改名映射时返回原流，零开销）
-    const restored = restoreResponseStream(resp.body, renameMap);
+    // ToolRenames 用 resolve() 做“wire 名 -> 客户端原名”的还原（含 mcp_ 前缀与官方别名）。
+    // 我们的 restoreResponseStream 用 map.get()，这里包装一层适配。
+    const renameView = new Map<string, string>();
+    for (const wire of built.toolNames.keys()) renameView.set(wire, built.toolNames.resolve(wire));
+    const restored = restoreResponseStream(resp.body, renameView);
     return { status: resp.status, body: restored, headers: out };
   }
 }

@@ -224,12 +224,14 @@ describe("wireBody: 通行证 + 覆盖指令", () => {
     );
   });
 
-  it("首条 user 消息追加强化指令", () => {
+  it("多条 user 重整成单条并追加强化指令", () => {
     const out = wireBody(base, "hy4-flash-free", {
       messages: [{ role: "user", content: "Hi" }, { role: "user", content: "Second" }],
     }).body;
+    expect(out.messages.length).toBe(2); // system + 单条 user
     expect(out.messages[1].content).toContain(USER_REINFORCE);
-    expect(out.messages[2].content).toBe("Second");
+    expect(out.messages[1].content).toContain("Hi");
+    expect(out.messages[1].content).toContain("Second");
   });
 
   it("丢弃客户端自带的 system / developer（防止削弱通行证）", () => {
@@ -332,5 +334,82 @@ describe("opencode 补齐项", () => {
       "kimi-k2",
     );
     expect(kimiTool.messages[0].reasoning_content).toBe(" ");
+  });
+});
+
+import { flattenConversation } from "../src/wire.ts";
+describe("wire: 多轮重整成单条 user", () => {
+  it("保留 user/assistant/tool 全部角色与文本", () => {
+    const s = flattenConversation([
+      { role: "user", content: "我有一只猫" },
+      { role: "assistant", content: "它叫什么？" },
+      { role: "user", content: "叫咪咪，它多少钱？" },
+    ]);
+    expect(s).toContain("[user] 我有一只猫");
+    expect(s).toContain("[assistant] 它叫什么？");
+    expect(s).toContain("叫咪咪，它多少钱？");
+  });
+  it("多轮对话 wireBody 只产出 system + 一条 user", () => {
+    const base = JSON.parse(readFileSync("wire_meta.json", "utf8")).b;
+    const body: any = { messages: [
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "Hello!" },
+      { role: "user", content: "它多少钱？" },
+    ]};
+    const out = wireBody(JSON.parse(base), "hy4-flash-free", body, {}).body;
+    expect(out.messages.length).toBe(2);
+    expect(out.messages[0].role).toBe("system");
+    expect(out.messages[1].role).toBe("user");
+    expect(out.messages[1].content).toContain("它多少钱？");
+    expect(out.messages[1].content).toContain("Hello!");
+  });
+});
+
+import { buildChatBody as cliBuildChatBody, buildRequestHeaders as cliBuildHeaders, createIdentityFromSeed as cliIdentity } from "../src/opencode-cli/request.ts";
+import { officialToolset } from "../src/opencode-cli/assets.ts";
+describe("opencode-cli 移植模块", () => {
+  it("13 个官方工具集，每个 strict:false", () => {
+    const tools = officialToolset();
+    expect(tools.length).toBe(13);
+    expect(tools.every((t: any) => t.function.strict === false)).toBe(true);
+  });
+  it("buildChatBody 注入 <env> 系统块 + 原生多轮不砍", () => {
+    const out = cliBuildChatBody({
+      model: "hy4-flash-free",
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "Hello!" },
+        { role: "user", content: "again" },
+      ],
+    } as any).body as any;
+    expect(out.messages.length).toBe(4); // 注入 system + 原生 3 条，不砍
+    expect(out.messages[0].role).toBe("system");
+    expect(out.messages[0].content).toContain("<env>");
+    expect(out.messages[2].content).toBe("Hello!"); // assistant 历史原样保留
+    expect((out.tools as any[]).length).toBe(13);
+  });
+  it("客户端工具改名 mcp_ 且历史引用同步", () => {
+    const out = cliBuildChatBody({
+      model: "hy4-flash-free",
+      messages: [
+        { role: "assistant", content: "", tool_calls: [{ id: "1", function: { name: "get_weather", arguments: "{}" } }] },
+        { role: "user", content: "hi" },
+      ],
+      tools: [{ type: "function", function: { name: "get_weather", description: "get weather", parameters: {} } }],
+    } as any).body as any;
+    const clientTool = (out.tools as any[]).find((t: any) => t.function.name.startsWith("mcp_"));
+    expect(clientTool).toBeTruthy();
+    const assistantMsg = out.messages.find((m: any) => Array.isArray(m.tool_calls));
+    expect(assistantMsg.tool_calls[0].function.name).toBe(clientTool.function.name);
+    expect(clientTool.function.description).toContain("\u00a0"); // NBSP
+  });
+  it("header：4 session 同值 + 40hex project + 无 x-opencode-request", () => {
+    const id = cliIdentity("test-seed", { client: "cli", version: "2.1.1" });
+    const h = cliBuildHeaders({ apiKey: "public", identity: id, json: true });
+    expect(h["x-opencode-session"]).toBe(h["x-session-id"]);
+    expect(h["x-opencode-project"]).toMatch(/^[0-9a-f]{40}$/);
+    expect(h["x-opencode-request"]).toBeUndefined();
+    expect(h["traceparent"]).toMatch(/^00-/);
+    expect(h["b3"]).toBeTruthy();
   });
 });

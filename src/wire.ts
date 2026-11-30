@@ -48,6 +48,37 @@ export interface WireOptions {
   fingerprintTools?: boolean;
 }
 
+/**
+ * 把多轮对话重整成一条 user 文本（保留上下文，同时满足上游"单条 user"形状）。
+ * 每条消息带角色标签，assistant 的 reasoning/tool_calls 也一并序列化。
+ */
+export function flattenConversation(messages: Record<string, any>[]): string {
+  const parts: string[] = [];
+  for (const m of messages ?? []) {
+    if (m.role === "system" || m.role === "developer") continue;
+    let text: string;
+    if (typeof m.content === "string") {
+      text = m.content;
+    } else if (Array.isArray(m.content)) {
+      text = m.content
+        .map((c: any) => (c?.type === "text" ? c.text : c?.text ?? JSON.stringify(c)))
+        .filter(Boolean)
+        .join("\n");
+    } else {
+      text = "";
+    }
+    const calls = Array.isArray(m.tool_calls) && m.tool_calls.length
+      ? "\n[tool_calls] " + JSON.stringify(m.tool_calls)
+      : "";
+    if (m.role === "tool") {
+      parts.push(`[tool result]${text ? " " + text : ""}${calls}`);
+    } else {
+      parts.push(`[${m.role}]${text ? " " + text : ""}${calls}`);
+    }
+  }
+  return parts.join("\n\n");
+}
+
 export function wireBody(
   base: Record<string, any>,
   model: string,
@@ -65,21 +96,26 @@ export function wireBody(
   const merged: Record<string, any>[] = [{ role: "system", content: `${gate}${OVERRIDE}` }];
 
   const users = (body.messages ?? []) as Record<string, any>[];
-  let firstUser = true;
-  for (const m of users) {
-    if (m.role === "system" || m.role === "developer") continue;
-    if (m.role === "user" && firstUser) {
-      firstUser = false;
-      merged.push({
-        role: "user",
-        content:
-          typeof m.content === "string"
-            ? `${m.content}${USER_REINFORCE}`
-            : [...(Array.isArray(m.content) ? m.content : []), { type: "text", text: USER_REINFORCE }],
-      });
-    } else {
-      merged.push(m);
-    }
+  // 上游抓包模板的形状是 system + 单条 user。带 assistant 历史会被 429
+  // FreeUsageLimitError（实测：单轮 200，带 assistant 必 429，与 key/session 无关）。
+  // 所以把整个多轮对话重整成一条 user（保留上下文），而不是丢掉历史。
+  const nonSystem = users.filter((m) => m.role !== "system" && m.role !== "developer");
+  const lastUser = [...nonSystem].reverse().find((m) => m.role === "user") ?? null;
+  if (nonSystem.length <= 1 && lastUser) {
+    // 纯单轮：保持原样（只加强化），不引入序列化噪音
+    merged.push({
+      role: "user",
+      content:
+        typeof lastUser.content === "string"
+          ? `${lastUser.content}${USER_REINFORCE}`
+          : [...(Array.isArray(lastUser.content) ? lastUser.content : []), { type: "text", text: USER_REINFORCE }],
+    });
+  } else if (nonSystem.length > 1) {
+    // 多轮：全部序列化进一条 user，上下文不丢
+    merged.push({
+      role: "user",
+      content: `${flattenConversation(nonSystem)}${USER_REINFORCE}`,
+    });
   }
   b.messages = merged;
 
