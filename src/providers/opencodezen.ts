@@ -5,7 +5,7 @@ import {
 } from "../opencode-cli/request.ts";
 import { restoreResponseStream } from "../opencode.ts";
 import { netFetch } from "../net.ts";
-import { recordRequest } from "../stats.ts";
+import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 
@@ -81,8 +81,9 @@ export class OpencodeZenTemplate implements Template {
       resp = result.response;
       via = result.via;
     } catch (e) {
-      log(instance.id, model, "fetch-error", String(e).slice(0, 120));
-      recordRequest({ model: modelId, route: instance.id, status: 502, durationMs: Date.now() - t0 });
+      const err = String(e).slice(0, 120);
+      log(instance.id, model, "fetch-error", err);
+      record(502, instance.id, modelId, err);
       return { status: 502, body: null };
     }
 
@@ -98,7 +99,7 @@ export class OpencodeZenTemplate implements Template {
     const renameView = new Map<string, string>();
     for (const wire of built.toolNames.keys()) renameView.set(wire, built.toolNames.resolve(wire));
 
-    recordRequest({ model: modelId, route: instance.id, status: resp.status, durationMs: ms });
+    record(resp.status, instance.id, modelId);
     return {
       status: resp.status,
       body: restoreResponseStream(resp.body, renameView),

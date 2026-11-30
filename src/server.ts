@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getLogs, getSummary, getRouteStats, clearLogs } from "./stats.ts";
+import { getOverview, getTrend } from "./monitor.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   return new Router(cfg);
@@ -57,13 +57,9 @@ export function createServer(cfg: AppConfig) {
         if (path === "/health" || path === "/__health") {
           return json(200, { status: "ok", templates: [...router.templates.keys()], instances: cfg.instances.length });
         }
-        // ---- 面板 API ----
-        if (path === "/api/stats/summary") return json(200, getSummary());
-        if (path === "/api/stats/routes") return json(200, getRouteStats());
-        if (path === "/api/logs") {
-          const limit = Number(url.searchParams.get("limit") ?? 100);
-          return json(200, getLogs(limit));
-        }
+        // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
+        if (path === "/api/stats/summary") return json(200, getOverview());
+        if (path === "/api/stats/trend") return json(200, getTrend());
         if (path === "/api/config") {
           const templates = Object.entries(cfg.templates).map(([name, t]) => ({
             name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
@@ -87,10 +83,6 @@ export function createServer(cfg: AppConfig) {
         return json(200, r);
       }
 
-      if (req.method === "POST" && path === "/api/logs/clear") {
-        clearLogs();
-        return json(200, { ok: true });
-      }
       if (req.method === "POST" && path === "/api/instance/update") {
         // 更新某个实例的 proxy / apiKey / enabled（写 config.json，需重启生效）
         let body: any;
