@@ -23,9 +23,9 @@ export const api = {
   getTrend: () => fetchJSON<TrendPoint[]>('/api/stats/trend'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
-  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean }) =>
+  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean; models?: string[] }) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
-  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string }) =>
+  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string; models?: string[] }) =>
     postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
   deleteInstance: (id: string) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
