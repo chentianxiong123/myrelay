@@ -2,22 +2,32 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export interface ProviderConfig {
-  kind: "zen" | "openai";
-  /** zen: 抓包模板文件名（含官方 system prompt） */
-  template?: string;
-  /** zen: 上游 base，如 https://opencode.ai/inference/openai/v1 */
+/**
+ * 模板 = 一种供应商的"怎么转发"逻辑（opencodezen 自带 CLI 指纹）。
+ * 同一模板可以开多个实例，每个实例有自己的代理 / 密钥。
+ */
+export interface TemplateConfig {
+  /** 模板类型：目前 opencodezen；未来 workbuddy / qoder */
+  type: "opencodezen" | "openai";
+  /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
   upstream?: string;
-  /** openai: 上游 base_url */
-  base_url?: string;
-  /** openai: api key；zen: 覆盖默认 Bearer public，用自己的 Zen key */
-  api_key?: string;
-  /** zen: 伪造的 User-Agent */
+  /** 伪造的 User-Agent（opencodezen 用） */
   user_agent?: string;
-  /** 该 provider 暴露的模型列表 */
+  /** 该模板暴露的模型列表 */
   models?: string[];
-  /** 该 provider 自己的出口代理（空=直连；http/socks5，支持 ipv6） */
+}
+
+/** 实例 = 模板的一次具体实现（想开几个开几个） */
+export interface InstanceConfig {
+  id: string;
+  /** 引用的模板名 */
+  template: string;
+  name?: string;
+  enabled?: boolean;
+  /** 该实例的出口代理（空=直连；http/socks5，支持 ipv6） */
   proxy?: string;
+  /** 该实例的 key（opencode 免费层留空 = Bearer public） */
+  apiKey?: string;
 }
 
 export interface AppConfig {
@@ -25,15 +35,14 @@ export interface AppConfig {
   port: number;
   /** 空 = 无鉴权（仅靠 LAN 隔离） */
   token: string;
-  /** 默认 provider 名 */
+  /** 默认模板名（裸模型名走它） */
   default: string;
-  /** "fallback" | "round-robin" */
+  /** 选路策略：round-robin / sticky / random */
   strategy: string;
-  /** 同一模型连续服务几个请求后前进；1 = 纯 round-robin */
-  stickyLimit: number;
-  /** session 缓存 TTL（毫秒） */
-  sessionTtlMs: number;
-  providers: Record<string, ProviderConfig>;
+  /** 实例失败冷却时长（毫秒） */
+  cooldownMs: number;
+  templates: Record<string, TemplateConfig>;
+  instances: InstanceConfig[];
 }
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -53,15 +62,44 @@ export function loadJson<T>(name: string, fallback: T): T {
 
 /** 读 config.json，缺失字段用默认值兜底。 */
 export function loadConfig(): AppConfig {
-  const raw = loadJson<Partial<AppConfig>>("config.json", {});
+  const raw = loadJson<any>("config.json", {});
+
+  // 兼容旧格式 providers：转成 templates + instances
+  let templates: Record<string, TemplateConfig> = raw.templates ?? {};
+  let instances: InstanceConfig[] = raw.instances ?? [];
+  if (!templates || Object.keys(templates).length === 0) {
+    for (const [name, p] of Object.entries<any>(raw.providers ?? {})) {
+      templates[name] = {
+        type: name === "zen" || name === "opencodezen" ? "opencodezen" : "openai",
+        upstream: p.upstream ?? p.base_url,
+        user_agent: p.user_agent,
+        models: p.models,
+      };
+      if (instances.length === 0) {
+        instances.push({
+          id: `${name}-default`, template: name, name, enabled: true,
+          proxy: p.proxy, apiKey: p.api_key,
+        });
+      }
+    }
+  }
+
+  const defaultName = raw.default ?? Object.keys(templates)[0] ?? "";
+  // 若某个模板没有任何实例，补一个默认实例
+  for (const [name] of Object.entries(templates)) {
+    if (!instances.some(i => i.template === name)) {
+      instances.push({ id: `${name}-default`, template: name, name, enabled: true });
+    }
+  }
+
   return {
     bind: raw.bind ?? "127.0.0.1",
     port: raw.port ?? 8787,
     token: raw.token ?? "",
-    default: raw.default ?? Object.keys(raw.providers ?? {}).at(0) ?? "",
-    strategy: raw.strategy ?? "fallback",
-    stickyLimit: raw.stickyLimit ?? 1,
-    sessionTtlMs: raw.sessionTtlMs ?? 2 * 60 * 60 * 1000,
-    providers: raw.providers ?? {},
+    default: defaultName,
+    strategy: raw.strategy ?? "sticky",
+    cooldownMs: raw.cooldownMs ?? 30000,
+    templates,
+    instances,
   };
 }

@@ -23,8 +23,8 @@ export const api = {
   getRouteStats: () => fetchJSON<RouteStat[]>('/api/stats/routes'),
   getLogs: (limit = 100) => fetchJSON<RequestLog[]>(`/api/logs?limit=${limit}`),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
-  updateProvider: (name: string, fields: { proxy?: string; apiKey?: string }) =>
-    postJSON<{ ok: boolean; note: string }>('/api/provider/update', { name, ...fields }),
+  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean }) =>
+    postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
   testProxy: (proxyUrl: string) =>
     postJSON<{ ok: boolean; status?: number; error?: string }>('/api/proxy/test', { proxyUrl }),
   clearLogs: () => postJSON<{ ok: boolean }>('/api/logs/clear', {}),
