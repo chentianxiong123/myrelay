@@ -23,7 +23,7 @@ export const api = {
   getBlocks: () => fetchJSON<StatusBlock[]>('/api/stats/blocks'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
-  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean }) =>
+  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean; disabledModels?: string[] }) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
   addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string }) =>
     postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
