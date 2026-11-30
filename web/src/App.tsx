@@ -1,18 +1,18 @@
 import { useState, useEffect } from 'react'
 import { LayoutDashboard, Server, ScrollText, Settings, Activity, Boxes } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
-import Upstreams from './pages/Upstreams'
+import Providers from './pages/Providers'
 import Models from './pages/Models'
 import Logs from './pages/Logs'
 import SettingsPage from './pages/Settings'
 import { api } from './lib/api'
 
-type Page = 'dashboard' | 'models' | 'upstreams' | 'logs' | 'settings'
+type Page = 'dashboard' | 'models' | 'providers' | 'logs' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'models', label: '模型', icon: Boxes },
-  { id: 'upstreams', label: '上游', icon: Server },
+  { id: 'providers', label: '供应商', icon: Server },
   { id: 'logs', label: '请求日志', icon: ScrollText },
   { id: 'settings', label: '设置', icon: Settings },
 ]
@@ -34,7 +34,7 @@ export default function App() {
             <Activity className="w-6 h-6 text-emerald-400" />
             myrelay
           </div>
-          <div className="text-xs text-gray-500 mt-1">通用反代网关 · 每个上游独立</div>
+          <div className="text-xs text-gray-500 mt-1">通用反代网关 · 每个供应商独立</div>
         </div>
         <nav className="p-3 space-y-1 flex-1">
           {NAV.map(item => {
@@ -60,7 +60,7 @@ export default function App() {
       <main className="flex-1 p-6 overflow-auto">
         {page === 'dashboard' && <Dashboard />}
         {page === 'models' && <Models />}
-        {page === 'upstreams' && <Upstreams />}
+        {page === 'providers' && <Providers />}
         {page === 'logs' && <Logs />}
         {page === 'settings' && <SettingsPage />}
       </main>
