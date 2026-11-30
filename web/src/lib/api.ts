@@ -25,6 +25,12 @@ export const api = {
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean }) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
+  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string }) =>
+    postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
+  deleteInstance: (id: string) =>
+    postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
+  setRouting: (fields: { strategy?: string; cooldownMs?: number }) =>
+    postJSON<{ ok: boolean; note: string }>('/api/routing/set', fields),
   testProxy: (proxyUrl: string) =>
     postJSON<{ ok: boolean; status?: number; error?: string }>('/api/proxy/test', { proxyUrl }),
 }

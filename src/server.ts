@@ -94,7 +94,11 @@ export function createServer(cfg: AppConfig) {
             apiKey: i.apiKey ? `${i.apiKey.slice(0, 6)}...` : "",
             health: gw.health[i.id] ?? null,
           }));
-          return json(200, { templates, instances, models: router.modelList(), stickyCount: Object.keys(gw.sticky).length });
+          return json(200, {
+            templates, instances, models: router.modelList(),
+            strategy: cfg.strategy, cooldownMs: cfg.cooldownMs,
+            stickyCount: Object.keys(gw.sticky).length,
+          });
         }
         return json(404, { error: "not found" });
       }
@@ -129,6 +133,55 @@ export function createServer(cfg: AppConfig) {
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
+      }
+
+      if (req.method === "POST" && path === "/api/instance/add") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const template = String(body.template ?? Object.keys(raw.templates ?? {})[0] ?? "");
+          if (!raw.templates?.[template]) return json(400, { error: `unknown template: ${template}` });
+          const id = String(body.id ?? `${template}-${Date.now().toString(36)}`).trim();
+          if ((raw.instances ?? []).some((i: any) => i.id === id)) return json(400, { error: `duplicate id: ${id}` });
+          raw.instances = raw.instances ?? [];
+          raw.instances.push({
+            id, template, name: String(body.name ?? id),
+            enabled: body.enabled !== false,
+            proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
+          });
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, id, note: "需重启服务生效" });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
+      if (req.method === "POST" && path === "/api/instance/delete") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const id = String(body.id ?? "");
+          const before = (raw.instances ?? []).length;
+          raw.instances = (raw.instances ?? []).filter((i: any) => i.id !== id);
+          if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, note: "需重启服务生效" });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
+      if (req.method === "POST" && path === "/api/routing/set") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          if (body.strategy !== undefined) raw.strategy = String(body.strategy);
+          if (body.cooldownMs !== undefined) raw.cooldownMs = Number(body.cooldownMs);
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, note: "需重启服务生效" });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
       if (req.method === "POST" && (path === "/v1/chat/completions" || path === "/chat/completions")) {

@@ -44,5 +44,7 @@ export interface ConfigResponse {
   templates: TemplateInfo[];
   instances: InstanceInfo[];
   models: Array<{ id: string; object: string; owned_by: string }>;
+  strategy: string;
+  cooldownMs: number;
   stickyCount: number;
 }
