@@ -1,6 +1,6 @@
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
-import { recordRequest } from "../stats.ts";
+import { record } from "../monitor.ts";
 
 /** 通用 OpenAI 兼容模板 —— 普通转发，不需要特殊 TLS 指纹。 */
 export class OpenAITemplate implements Template {
@@ -29,10 +29,10 @@ export class OpenAITemplate implements Template {
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
       if (ct) h["content-type"] = ct;
-      recordRequest({ model, route: instance.id, status: resp.status, durationMs: ms });
+      record(resp.status, instance.id, model);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {
-      recordRequest({ model, route: instance.id, status: 502, durationMs: Date.now() - t0 });
+      record(502, instance.id, model, String(e).slice(0, 120));
       return { status: 502, body: null };
     }
   }

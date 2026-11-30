@@ -1,19 +1,17 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Server, ScrollText, Settings, Activity, Boxes } from 'lucide-react'
+import { LayoutDashboard, Server, Settings, Activity, Boxes } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import Providers from './pages/Providers'
 import Models from './pages/Models'
-import Logs from './pages/Logs'
 import SettingsPage from './pages/Settings'
 import { api } from './lib/api'
 
-type Page = 'dashboard' | 'models' | 'providers' | 'logs' | 'settings'
+type Page = 'dashboard' | 'models' | 'providers' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'models', label: '模型', icon: Boxes },
   { id: 'providers', label: '供应商', icon: Server },
-  { id: 'logs', label: '请求日志', icon: ScrollText },
   { id: 'settings', label: '设置', icon: Settings },
 ]
 
@@ -61,7 +59,6 @@ export default function App() {
         {page === 'dashboard' && <Dashboard />}
         {page === 'models' && <Models />}
         {page === 'providers' && <Providers />}
-        {page === 'logs' && <Logs />}
         {page === 'settings' && <SettingsPage />}
       </main>
     </div>
