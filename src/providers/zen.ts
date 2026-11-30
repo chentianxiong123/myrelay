@@ -2,39 +2,29 @@ import {
   buildChatBody,
   buildRequestHeaders,
   createIdentityFromSeed,
-  createIdentity,
   ToolRenames,
 } from "../opencode-cli/request.ts";
 import { restoreResponseStream } from "../opencode.ts";
+import { netFetch } from "../net.ts";
 import { recordRequest } from "../stats.ts";
-import { loadJson } from "../config.ts";
-import { selectRoute, fetchViaRoute, markRouteFailed, type RouteConfig } from "../proxy.ts";
 import type { ChatResult, Provider } from "../provider.ts";
 import type { ProviderConfig } from "../config.ts";
 
 const DEFAULT_MODELS = [
-  "big-pickle",
-  "mimo-v2.6-flash-free",
-  "deepseek-v4.1-flash-free",
-  "iceman-free",
-  "beam-free",
-  "flint-40b-free",
-  "nemotron-3.5-super-vl-free",
-  "jev-1.13-free",
-  "nemotron-3.5-lightning-free",
-  "hy4-flash-free",
-  "seaglass-alpha-free",
+  "big-pickle", "mimo-v2.6-flash-free", "deepseek-v4.1-flash-free",
+  "iceman-free", "beam-free", "flint-40b-free",
+  "nemotron-3.5-super-vl-free", "jev-1.13-free", "nemotron-3.5-lightning-free",
+  "hy4-flash-free", "seaglass-alpha-free",
 ];
 
 /**
- * Zen provider —— 对齐 coferkim/Opencode-Relay 的官方 CLI 指纹构造。
+ * OpenCode provider —— 完全自包含，想反代 opencode 就用它。
  *
- * 核心（见 docs/OPENCODE-429-排查记录.md）：
- *   buildChatBody  = <env> system 块 + 13 官方工具 + 客户端工具改名/NBSP + 历史引用重命名
- *   buildRequestHeaders = 4 session header 同值 + 40hex project + trace + 无 x-opencode-request
- *   身份种子 = 客户端 session / 首条 user / 连接 —— 映射到 canonicalSessionID（最近时间戳）
+ * 自带：CLI 指纹构造（<env> system + 13 官方工具 + 工具改名）、
+ *       session 身份派生、TLS 指纹代理（net.ts 的 wreq-js）。
+ * 不依赖任何全局路由/选池抽象。未来加 workbuddy/qoder 就另起一个独立文件。
  *
- * 免费层用 Bearer public 即可，不需要 key；配了 api_key 则覆盖（付费模型用）。
+ * 免费层 Bearer public 即可；cfg.api_key 覆盖（付费模型）；cfg.proxy 是它自己的出口代理。
  */
 export class ZenProvider implements Provider {
   readonly kind = "zen";
@@ -42,20 +32,19 @@ export class ZenProvider implements Provider {
   private upstream: string;
   private client: string;
   private version: string;
+  private proxy: string;
 
-  constructor(private cfg: ProviderConfig, private proxyConfig?: RouteConfig) {
-    // 兼容旧配置：template/wire_meta 不再需要（新逻辑自带官方 env 块）
+  constructor(private cfg: ProviderConfig) {
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
     const ua = cfg.user_agent ?? "opencode/latest/2.1.1/cli";
     const m = ua.match(/opencode\/[^/]+\/([^/]+)\/([^/]+)/);
     this.version = m?.[1] ?? "2.1.1";
     this.client = m?.[2] ?? "cli";
+    this.proxy = cfg.proxy ?? "";
   }
 
-  models(): string[] {
-    return this.modelsList;
-  }
+  models(): string[] { return this.modelsList; }
 
   async chat(
     model: string,
@@ -65,11 +54,11 @@ export class ZenProvider implements Provider {
     const modelId = model.startsWith("opencode/") ? model.slice("opencode/".length) : model;
     const request: Record<string, any> = { ...body, model: modelId };
 
-    // 客户端 session key（用于 sticky 选路 + session 复用）
+    // session 身份：客户端 x-session-id / x-opencode-session > 首条 user 文本 > 默认
     const h = (headers ?? {}) as Record<string, string>;
     const lower: Record<string, string> = {};
     for (const [k, v] of Object.entries(h)) lower[k.toLowerCase()] = v;
-    const clientSession =
+    const seed =
       lower["x-session-id"] ||
       lower["x-opencode-session"] ||
       (Array.isArray(body.messages)
@@ -77,73 +66,49 @@ export class ZenProvider implements Provider {
         : "") ||
       "myrelay:default";
 
-    // 选路：一条 connection 决定身份(public/key) + session 种子 + 出口(直连/代理)
-    const route = selectRoute(this.proxyConfig, modelId, "zen", String(clientSession));
-    const auth = route?.auth ?? this.cfg.api_key ?? "public";
-    const seed = route?.sessionSeed || String(clientSession);
-
     const identity = createIdentityFromSeed(String(seed), {
-      client: this.client,
-      version: this.version,
+      client: this.client, version: this.version,
     });
-
     const built = buildChatBody(request as any);
-    const wireHeaders = buildRequestHeaders({ apiKey: auth, identity, json: true });
+    const wireHeaders = buildRequestHeaders({
+      apiKey: this.cfg.api_key || "public", identity, json: true,
+    });
 
     const url = `${this.upstream}/chat/completions`;
     const t0 = Date.now();
     let resp: Response;
     let via: string | null = null;
-    let routeId: string | null = route?.connection.id ?? null;
     try {
-      const result = await fetchViaRoute(url, {
-        method: "POST",
-        headers: wireHeaders,
-        body: JSON.stringify(built.body),
-      }, route ?? {
-        connection: { id: "default" }, auth, sessionSeed: null,
-        proxyUrl: null, strict: false, via: null,
-      });
+      const result = await netFetch(url, {
+        method: "POST", headers: wireHeaders, body: JSON.stringify(built.body),
+      }, this.proxy);
       resp = result.response;
       via = result.via;
     } catch (e) {
-      log("zen", model, "fetch-error", String(e).slice(0, 120));
-      // 健康策略：标记该路失败，冷却后续请求
-      if (route) markRouteFailed(route.connection.id, this.proxyConfig?.cooldownMs);
+      log("opencode", model, "fetch-error", String(e).slice(0, 120));
+      recordRequest({ model: modelId, route: "opencode", status: 502, durationMs: Date.now() - t0 });
       return { status: 502, body: null };
     }
 
-    // 上游 429/403 也标记该路（health 策略会暂时避开它）
-    if (route && (resp.status === 429 || resp.status === 403)) {
-      markRouteFailed(route.connection.id, this.proxyConfig?.cooldownMs);
-    }
-
     const ms = Date.now() - t0;
-    log(
-      "zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`,
-      identity.sessionID.slice(0, 13),
-      `route=${routeId}`,
-      via ? `via=${via.slice(0, 40)}` : "direct",
-    );
+    log("opencode", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`,
+      identity.sessionID.slice(0, 13), via ? `via=${via.slice(0, 32)}` : "direct");
 
     const out: Record<string, string> = {};
     const ct = resp.headers.get("content-type");
     if (ct) out["content-type"] = ct;
 
-    // ToolRenames 用 resolve() 做“wire 名 -> 客户端原名”的还原（含 mcp_ 前缀与官方别名）。
-    // 我们的 restoreResponseStream 用 map.get()，这里包装一层适配。
+    // 工具名还原：ToolRenames.resolve() → map.get() 适配
     const renameView = new Map<string, string>();
     for (const wire of built.toolNames.keys()) renameView.set(wire, built.toolNames.resolve(wire));
 
-    // 内存统计：只记成功/失败，不记用量
-    recordRequest({
-      model: modelId,
-      route: routeId ?? "default",
+    // 轻量记录：只成功/失败
+    recordRequest({ model: modelId, route: "opencode", status: resp.status, durationMs: ms });
+    return {
       status: resp.status,
-      durationMs: ms,
-    });
-    const restored = restoreResponseStream(resp.body, renameView);
-    return { status: resp.status, body: restored, headers: out };
+      body: restoreResponseStream(resp.body, renameView),
+      headers: out,
+    };
   }
 }
 

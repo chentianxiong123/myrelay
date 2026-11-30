@@ -1,4 +1,4 @@
-// myrelay 面板数据模型（对标 cpa，精简：只统计成功/失败）
+// myrelay 面板数据模型（精简：每个 provider 独立，不搞全局抽象）
 
 export interface StatsSummary {
   total_requests: number;
@@ -24,36 +24,19 @@ export interface RequestLog {
   error?: string;
 }
 
-export interface ProxyPool {
-  id: string;
-  name?: string;
-  proxyUrl: string;
-  noProxy?: string;
-  isActive?: boolean;
-  strictProxy?: boolean;
-  testStatus?: string;
-  lastTestedAt?: string;
-}
-
-export interface Connection {
-  id: string;
-  name?: string;
-  isActive?: boolean;
-  auth?: { type: "public" | "key"; apiKey?: string };
-  sessionSeed?: string;
-  egress?: { type: "direct" | "proxy"; poolId?: string; proxyUrl?: string; noProxy?: string; strictProxy?: boolean };
-  models?: string[];
-  weight?: number;
-}
-
-export interface RouteConfig {
-  strategy: "round-robin" | "random" | "sticky" | "health";
-  cooldownMs?: number;
-  pools?: ProxyPool[];
-  connections: Connection[];
+/** 一个上游 provider（opencode / 未来的 workbuddy、qoder ...） */
+export interface ProviderInfo {
+  name: string;
+  kind: string;
+  upstream: string;
+  models: string[];
+  /** 它自己的出口代理（空=直连） */
+  proxy: string;
+  /** 脱敏后的 api key */
+  apiKey: string;
 }
 
 export interface ConfigResponse {
-  proxy: RouteConfig;
+  providers: ProviderInfo[];
   models: Array<{ id: string; object: string; owned_by: string }>;
 }

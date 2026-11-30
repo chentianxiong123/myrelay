@@ -1,20 +1,18 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Route, ScrollText, Settings, Activity, Boxes, Globe2 } from 'lucide-react'
+import { LayoutDashboard, Server, ScrollText, Settings, Activity, Boxes } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
-import Connections from './pages/Connections'
+import Upstreams from './pages/Upstreams'
 import Models from './pages/Models'
-import Pools from './pages/Pools'
 import Logs from './pages/Logs'
 import SettingsPage from './pages/Settings'
 import { api } from './lib/api'
 
-type Page = 'dashboard' | 'models' | 'pools' | 'connections' | 'logs' | 'settings'
+type Page = 'dashboard' | 'models' | 'upstreams' | 'logs' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'models', label: '模型', icon: Boxes },
-  { id: 'pools', label: '代理池', icon: Globe2 },
-  { id: 'connections', label: '路由管理', icon: Route },
+  { id: 'upstreams', label: '上游', icon: Server },
   { id: 'logs', label: '请求日志', icon: ScrollText },
   { id: 'settings', label: '设置', icon: Settings },
 ]
@@ -36,7 +34,7 @@ export default function App() {
             <Activity className="w-6 h-6 text-emerald-400" />
             myrelay
           </div>
-          <div className="text-xs text-gray-500 mt-1">OpenCode 免费层反代网关</div>
+          <div className="text-xs text-gray-500 mt-1">通用反代网关 · 每个上游独立</div>
         </div>
         <nav className="p-3 space-y-1 flex-1">
           {NAV.map(item => {
@@ -62,8 +60,7 @@ export default function App() {
       <main className="flex-1 p-6 overflow-auto">
         {page === 'dashboard' && <Dashboard />}
         {page === 'models' && <Models />}
-        {page === 'pools' && <Pools />}
-        {page === 'connections' && <Connections />}
+        {page === 'upstreams' && <Upstreams />}
         {page === 'logs' && <Logs />}
         {page === 'settings' && <SettingsPage />}
       </main>
