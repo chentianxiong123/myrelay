@@ -29,8 +29,6 @@ export const api = {
     postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
   deleteInstance: (id: string) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
-  setRouting: (fields: { strategy?: string; cooldownMs?: number }) =>
-    postJSON<{ ok: boolean; note: string }>('/api/routing/set', fields),
   testProxy: (proxyUrl: string) =>
     postJSON<{ ok: boolean; status?: number; error?: string }>('/api/proxy/test', { proxyUrl }),
 }

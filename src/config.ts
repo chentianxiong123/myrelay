@@ -37,8 +37,8 @@ export interface AppConfig {
   token: string;
   /** 默认模板名（裸模型名走它） */
   default: string;
-  /** 选路策略：round-robin / sticky / random */
-  strategy: string;
+  /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
+  strategy: "sticky" | "round-robin";
   /** 实例失败冷却时长（毫秒） */
   cooldownMs: number;
   templates: Record<string, TemplateConfig>;
@@ -97,7 +97,7 @@ export function loadConfig(): AppConfig {
     port: raw.port ?? 8787,
     token: raw.token ?? "",
     default: defaultName,
-    strategy: raw.strategy ?? "sticky",
+    strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
     templates,
     instances,
