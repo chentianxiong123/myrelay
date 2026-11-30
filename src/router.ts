@@ -57,7 +57,12 @@ export class Router {
   pick(model: string, session: string): Resolved | null {
     const found = this.templateFor(model);
     if (!found) return null;
-    const instances = this.cfg.instances.filter(i => i.template === found.name);
+    // 实例的 models 是该实例的服务范围（空=继承模板全部）。按模型过滤候选。
+    const instances = this.cfg.instances.filter(i => {
+      if (i.template !== found.name) return false;
+      if (!i.models || i.models.length === 0) return true;
+      return i.models.includes(found.bare);
+    });
     const instance = this.gateway.select(session, instances);
     if (!instance) return null;
     return { template: found.tpl, instance, model: found.bare, publicId: model };

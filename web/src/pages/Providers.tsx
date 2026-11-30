@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, Eye, EyeOff } from 'lucide-react'
+import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
@@ -11,21 +11,26 @@ export default function Providers() {
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
   const [msg, setMsg] = useState('')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
-  const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true })
+  const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true, models: '' })
   const [showKey, setShowKey] = useState(false)
   const [adding, setAdding] = useState<string | null>(null)
-  const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '' })
+  const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '', models: '' })
 
   const load = () => api.getConfig().then(setCfg).catch(e => setMsg(`加载失败：${e.message}`))
   useEffect(() => { load() }, [])
 
   const open = (i: InstanceInfo) => {
-    setSelected(i); setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled }); setShowKey(true)
+    setSelected(i)
+    setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled, models: (i.models ?? []).join(', ') })
+    setShowKey(true)
   }
   const save = async () => {
     if (!selected) return
     try {
-      const r = await api.updateInstance(selected.id, draft)
+      const models = draft.models.split(',').map(s => s.trim()).filter(Boolean)
+      const r = await api.updateInstance(selected.id, {
+        proxy: draft.proxy, apiKey: draft.apiKey, enabled: draft.enabled, models,
+      })
       setMsg(`${selected.name || selected.id}：${r.note}`); setSelected(null); load()
     } catch (e: any) { setMsg(`保存失败：${e.message}`) }
   }
@@ -36,8 +41,9 @@ export default function Providers() {
   }
   const add = async (template: string) => {
     try {
-      const r = await api.addInstance({ template, ...newDraft })
-      setMsg(`已添加实例 ${r.id}：${r.note}`); setAdding(null); setNewDraft({ name: '', proxy: '', apiKey: '' }); load()
+      const models = newDraft.models.split(',').map(s => s.trim()).filter(Boolean)
+      const r = await api.addInstance({ template, name: newDraft.name, proxy: newDraft.proxy, apiKey: newDraft.apiKey, models })
+      setMsg(`已添加实例 ${r.id}：${r.note}`); setAdding(null); setNewDraft({ name: '', proxy: '', apiKey: '', models: '' }); load()
     } catch (e: any) { setMsg(`添加失败：${e.message}`) }
   }
 
@@ -87,7 +93,10 @@ export default function Providers() {
                       </div>
                       <Settings2 className="w-4 h-4 text-gray-600 group-hover:text-emerald-400 shrink-0" />
                     </div>
-                    <div className="mt-3"><Badge i={i} /></div>
+                    <div className="mt-3 flex items-center gap-2">
+                      <Badge i={i} />
+                      <span className="text-xs text-gray-500">{i.models?.length ? `${i.models.length} 个模型` : '全部模型'}</span>
+                    </div>
                   </button>
                   <button onClick={() => remove(i)} className="mt-2 text-xs text-gray-600 hover:text-red-400 flex items-center gap-1"><Trash2 className="w-3 h-3" />删除</button>
                 </div>
@@ -100,6 +109,8 @@ export default function Providers() {
                     placeholder="名称（如 匿名ipv6）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm mb-2" />
                   <input value={newDraft.proxy} onChange={e => setNewDraft({ ...newDraft, proxy: e.target.value })}
                     placeholder="代理 URL（空=直连）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono mb-2" />
+                  <input value={newDraft.models} onChange={e => setNewDraft({ ...newDraft, models: e.target.value })}
+                    placeholder="服务模型（逗号分隔，空=全部）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm mb-2" />
                   <input value={newDraft.apiKey} onChange={e => setNewDraft({ ...newDraft, apiKey: e.target.value })}
                     placeholder="API 密钥（可空）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono mb-3" />
                   <div className="flex gap-2">
@@ -130,12 +141,15 @@ export default function Providers() {
             <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连，http/socks5，支持 ipv6）</label>
             <input value={draft.proxy} onChange={e => setDraft({ ...draft, proxy: e.target.value })}
               placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono mb-4" />
+            <label className="text-xs text-gray-400 block mb-1">服务模型（逗号分隔，空=全部）</label>
+            <input value={draft.models} onChange={e => setDraft({ ...draft, models: e.target.value })}
+              placeholder="hy4-flash-free, big-pickle（空=模板全部模型）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono mb-4" />
             <label className="text-xs text-gray-400 block mb-1">API 密钥（留空即清空）</label>
             <div className="relative mb-5">
               <input type={showKey ? 'text' : 'password'} value={draft.apiKey} onChange={e => setDraft({ ...draft, apiKey: e.target.value })}
                 placeholder="无密钥" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 pr-10 text-sm font-mono" />
-              <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-emerald-400" title={showKey ? '隐藏' : '显示'}>
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded text-gray-300">
+                {showKey ? '隐藏' : '显示'}
               </button>
             </div>
             <div className="flex gap-2 justify-end">

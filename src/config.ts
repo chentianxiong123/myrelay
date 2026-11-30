@@ -28,6 +28,8 @@ export interface InstanceConfig {
   proxy?: string;
   /** 该实例的 key（opencode 免费层留空 = Bearer public） */
   apiKey?: string;
+  /** 该实例服务哪些模型（空 = 继承模板的全部模型） */
+  models?: string[];
 }
 
 export interface AppConfig {

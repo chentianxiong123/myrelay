@@ -37,6 +37,7 @@ export interface InstanceInfo {
   enabled: boolean;
   proxy: string;
   apiKey: string;
+  models?: string[];
   health: { cooldownLeftMs: number; fails: number } | null;
 }
 

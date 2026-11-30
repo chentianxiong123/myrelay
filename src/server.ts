@@ -125,6 +125,11 @@ export function createServer(cfg: AppConfig) {
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
+          if (body.models !== undefined) {
+            target.models = Array.isArray(body.models)
+              ? body.models.map((m: any) => String(m)).filter(Boolean)
+              : String(body.models).split(",").map((s: string) => s.trim()).filter(Boolean);
+          }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) {
@@ -147,6 +152,7 @@ export function createServer(cfg: AppConfig) {
             id, template, name: String(body.name ?? id),
             enabled: body.enabled !== false,
             proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
+            models: Array.isArray(body.models) ? body.models.map((m: any) => String(m)).filter(Boolean) : [],
           });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, id, note: "需重启服务生效" });
