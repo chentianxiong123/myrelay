@@ -34,6 +34,21 @@ export interface AppConfig {
   /** session 缓存 TTL（毫秒） */
   sessionTtlMs: number;
   providers: Record<string, ProviderConfig>;
+  /** 出口代理池配置（照 9router） */
+  proxy?: {
+    pools: Array<{
+      id: string;
+      name?: string;
+      proxyUrl: string;
+      noProxy?: string;
+      isActive?: boolean;
+      strictProxy?: boolean;
+    }>;
+    /** "none" | "round-robin" | "random" */
+    strategy?: "none" | "round-robin" | "random";
+    /** strategy=none 时绑定的池 id */
+    poolId?: string;
+  };
 }
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -63,5 +78,6 @@ export function loadConfig(): AppConfig {
     stickyLimit: raw.stickyLimit ?? 1,
     sessionTtlMs: raw.sessionTtlMs ?? 2 * 60 * 60 * 1000,
     providers: raw.providers ?? {},
+    proxy: raw.proxy,
   };
 }

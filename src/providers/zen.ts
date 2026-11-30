@@ -7,6 +7,7 @@ import {
 } from "../opencode-cli/request.ts";
 import { restoreResponseStream } from "../opencode.ts";
 import { loadJson } from "../config.ts";
+import { resolveProxy, proxyFetch, type ProxyConfig } from "../proxy.ts";
 import type { ChatResult, Provider } from "../provider.ts";
 import type { ProviderConfig } from "../config.ts";
 
@@ -41,7 +42,7 @@ export class ZenProvider implements Provider {
   private client: string;
   private version: string;
 
-  constructor(private cfg: ProviderConfig) {
+  constructor(private cfg: ProviderConfig, private proxyConfig?: ProxyConfig) {
     // 兼容旧配置：template/wire_meta 不再需要（新逻辑自带官方 env 块）
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
@@ -88,21 +89,29 @@ export class ZenProvider implements Provider {
     });
 
     const url = `${this.upstream}/chat/completions`;
+    const proxy = resolveProxy(this.proxyConfig, "zen", url);
     const t0 = Date.now();
     let resp: Response;
+    let via: string | null = null;
     try {
-      resp = await fetch(url, {
+      const result = await proxyFetch(url, {
         method: "POST",
         headers: wireHeaders,
         body: JSON.stringify(built.body),
-      });
+      }, proxy);
+      resp = result.response;
+      via = result.via;
     } catch (e) {
       log("zen", model, "fetch-error", String(e).slice(0, 120));
       return { status: 502, body: null };
     }
 
     const ms = Date.now() - t0;
-    log("zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`, identity.sessionID.slice(0, 13));
+    log(
+      "zen", model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`,
+      identity.sessionID.slice(0, 13),
+      via ? `via=${via.slice(0, 40)}` : "direct",
+    );
 
     const out: Record<string, string> = {};
     const ct = resp.headers.get("content-type");

@@ -7,7 +7,7 @@ import type { AppConfig, ProviderConfig } from "./config.ts";
 export function buildRouter(cfg: AppConfig): Router {
   const providers = new Map<string, Provider>();
   for (const [name, pcfg] of Object.entries(cfg.providers)) {
-    providers.set(name, pcfg.kind === "zen" ? new ZenProvider(pcfg) : new OpenAIProvider(pcfg as ProviderConfig));
+    providers.set(name, pcfg.kind === "zen" ? new ZenProvider(pcfg, cfg.proxy) : new OpenAIProvider(pcfg as ProviderConfig));
   }
   return new Router(providers, cfg.default, cfg.strategy ?? "fallback", cfg.stickyLimit ?? 1);
 }

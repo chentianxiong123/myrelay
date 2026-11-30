@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "zen-bridge",
+      "dependencies": {
+        "wreq-js": "^3.3.0",
+      },
       "devDependencies": {
         "@types/bun": "latest",
         "typescript": "^5.6.0",
@@ -15,11 +18,31 @@
 
     "@types/node": ["@types/node@26.6.11", "https://registry.npmmirror.com/@types/node/-/node-26.6.11.tgz", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
 
+    "@wreq-js/binding-android-arm64": ["@wreq-js/binding-android-arm64@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-android-arm64/-/binding-android-arm64-3.3.0.tgz", { "os": "android", "cpu": "arm64" }, "sha512-R5iZe7JVKm2Sx65b5k/+xLYmY6Y57vHPiqEK4r34MVhH/76nHzv8Qi6MgGnFiwXN7PkigYYdGmO/6FwcrxE9fg=="],
+
+    "@wreq-js/binding-darwin-arm64": ["@wreq-js/binding-darwin-arm64@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-darwin-arm64/-/binding-darwin-arm64-3.3.0.tgz", { "os": "darwin", "cpu": "arm64" }, "sha512-c9JL7JCa/W1wBRN6PveysGM2wM4yagjspvyee2Pdb4x/XmZRKprZ4krlw0YWcje4Co4gFULavv8wV2HmIP/4dw=="],
+
+    "@wreq-js/binding-darwin-x64": ["@wreq-js/binding-darwin-x64@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-darwin-x64/-/binding-darwin-x64-3.3.0.tgz", { "os": "darwin", "cpu": "x64" }, "sha512-7OUF/U8GdK2ZbGtwc7CF3cjQGSu/uKZ9K6RwrjQxA8JxEM1r6NQSd4AgFQ7YxoD6JH6ggAvfoUvhtu/+VKspLQ=="],
+
+    "@wreq-js/binding-linux-arm64-gnu": ["@wreq-js/binding-linux-arm64-gnu@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-3.3.0.tgz", { "os": "linux", "cpu": "arm64" }, "sha512-Sw0scJ+BknffMB5qUmOu+XNYLkUTcYsdgo/o+Yf9nF+TEMCuTye0A+6CVR9UQ7IXCyy7sM33AZ74ksEOwgf7vw=="],
+
+    "@wreq-js/binding-linux-arm64-musl": ["@wreq-js/binding-linux-arm64-musl@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-linux-arm64-musl/-/binding-linux-arm64-musl-3.3.0.tgz", { "os": "linux", "cpu": "arm64" }, "sha512-1YcQzW2EP9/RyBSVSfh+YQQxuwAUC9mLXOz1qaAA5KSleUJAgF8BRwom3hCfCvJ8KYu9cMTjoX7U+4aVFIj8Lg=="],
+
+    "@wreq-js/binding-linux-x64-gnu": ["@wreq-js/binding-linux-x64-gnu@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-linux-x64-gnu/-/binding-linux-x64-gnu-3.3.0.tgz", { "os": "linux", "cpu": "x64" }, "sha512-mr594ylTJvpOOsB5rw+uBwrXbeTyRU6x+zbDXYJXcGRE61WP06biotamtmJ4sXltQtPifyaYWNNduf2/U6oqtA=="],
+
+    "@wreq-js/binding-linux-x64-musl": ["@wreq-js/binding-linux-x64-musl@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-linux-x64-musl/-/binding-linux-x64-musl-3.3.0.tgz", { "os": "linux", "cpu": "x64" }, "sha512-R0ESeqcwgX4/YSn/BHToDAGYtUintEPW20rfLWGmrUAyDcjznYeKtQ9Bz4rs/MU3FnuCHBFeqe3EOqGtIsSncg=="],
+
+    "@wreq-js/binding-win32-arm64-msvc": ["@wreq-js/binding-win32-arm64-msvc@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-3.3.0.tgz", { "os": "win32", "cpu": "arm64" }, "sha512-MYIvx+gY0Mdog+Uba7TxdrCF2sSl6aJO7kqppY61aitJ+EKDivLLogXQqwt8xAulQTyhYkJImDIktr3LuCo28Q=="],
+
+    "@wreq-js/binding-win32-x64-msvc": ["@wreq-js/binding-win32-x64-msvc@3.3.0", "https://registry.npmmirror.com/@wreq-js/binding-win32-x64-msvc/-/binding-win32-x64-msvc-3.3.0.tgz", { "os": "win32", "cpu": "x64" }, "sha512-J4PKjhDDQ4KKSJclAAC1jNjjdEcauHEBpoghxPVrNEJu7VPGNQOfoDLhPOT/PYWL+mgQWYIPgMUkBPJ3oAx88w=="],
+
     "bun-types": ["bun-types@1.4.5", "https://registry.npmmirror.com/bun-types/-/bun-types-1.4.5.tgz", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
     "typescript": ["typescript@5.9.3", "https://registry.npmmirror.com/typescript/-/typescript-5.9.3.tgz", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
     "undici-types": ["undici-types@8.14.0", "https://registry.npmmirror.com/undici-types/-/undici-types-8.14.0.tgz", {}, "sha512-adaTpowOLjSeKhwA1+gEN/F8Bw/wmKH7Csw+01zmDB1TAYJ+COEn/Cfb9RXSUdssbZOdPBRvI6wOubXyzbiotQ=="],
+
+    "wreq-js": ["wreq-js@3.3.0", "https://registry.npmmirror.com/wreq-js/-/wreq-js-3.3.0.tgz", { "optionalDependencies": { "@wreq-js/binding-android-arm64": "3.3.0", "@wreq-js/binding-darwin-arm64": "3.3.0", "@wreq-js/binding-darwin-x64": "3.3.0", "@wreq-js/binding-linux-arm64-gnu": "3.3.0", "@wreq-js/binding-linux-arm64-musl": "3.3.0", "@wreq-js/binding-linux-x64-gnu": "3.3.0", "@wreq-js/binding-linux-x64-musl": "3.3.0", "@wreq-js/binding-win32-arm64-msvc": "3.3.0", "@wreq-js/binding-win32-x64-msvc": "3.3.0" } }, "sha512-mC8QPmEXPrW0ARQvT2WJgwrv9ISdOiAT/9KfoWcbFvvKaLWlI7NgrAmkAt3swPwCgVlCjD/O8XmQE+M56nM9jg=="],
 
     "@types/node/undici-types": ["undici-types@8.9.0", "https://registry.npmmirror.com/undici-types/-/undici-types-8.9.0.tgz", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
   }

@@ -32,5 +32,25 @@
       "api_key": "ollama",
       "models": ["qwen3:8b"]
     }
+  },
+  "proxy": {
+    "strategy": "round-robin",
+    "pools": [
+      {
+        "id": "pool-1",
+        "name": "代理1",
+        "proxyUrl": "http://user:pass@1.2.3.4:8080",
+        "noProxy": "localhost,127.0.0.1",
+        "isActive": true,
+        "strictProxy": false
+      },
+      {
+        "id": "pool-2",
+        "name": "代理2",
+        "proxyUrl": "socks5://5.6.7.8:1080",
+        "isActive": true,
+        "strictProxy": false
+      }
+    ]
   }
 }
