@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, Route } from 'lucide-react'
+import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
 /**
  * 供应商页（9router 风格模板→实例卡片网格）：
- * 每种模板可开多个实例（加/删/配），自由选路策略。
+ * 每种模板可开多个实例（加/删/配）；选路策略在 config.json 里配。
  */
 export default function Providers() {
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
@@ -39,10 +39,6 @@ export default function Providers() {
       setMsg(`已添加实例 ${r.id}：${r.note}`); setAdding(null); setNewDraft({ name: '', proxy: '', apiKey: '' }); load()
     } catch (e: any) { setMsg(`添加失败：${e.message}`) }
   }
-  const setRouting = async (fields: { strategy?: string; cooldownMs?: number }) => {
-    try { await api.setRouting(fields); setMsg('选路已更新'); load() }
-    catch (e: any) { setMsg(`更新失败：${e.message}`) }
-  }
 
   const Badge = ({ i }: { i: InstanceInfo }) => {
     if (i.health && i.health.cooldownLeftMs > 0)
@@ -64,28 +60,6 @@ export default function Providers() {
         <button onClick={load} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1"><RefreshCw className="w-4 h-4" />刷新</button>
       </div>
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
-
-      {/* 选路策略 */}
-      {cfg && (
-        <div className="bg-gray-900 border border-gray-800 rounded-lg p-4 mb-6">
-          <h2 className="text-sm font-semibold text-gray-300 mb-3 flex items-center gap-2"><Route className="w-4 h-4" /> 选路策略</h2>
-          <div className="flex flex-wrap gap-2">
-            {([['round-robin','轮询'],['sticky','会话黏性'],['random','随机']] as const).map(([s, label]) => (
-              <button key={s} onClick={() => setRouting({ strategy: s })}
-                className={`px-4 py-2 rounded text-sm border ${cfg.strategy === s ? 'border-emerald-500 bg-emerald-600/20 text-emerald-300' : 'border-gray-700 text-gray-400 hover:border-gray-500'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3 flex items-center gap-2 text-sm">
-            <label className="text-gray-400">失败冷却(ms):</label>
-            <input type="number" min="0" value={cfg.cooldownMs}
-              onChange={e => setRouting({ cooldownMs: Number(e.target.value) })}
-              className="bg-gray-800 border border-gray-700 rounded px-2 py-1 w-32" />
-            <span className="text-xs text-gray-600">实例失败后暂时避开，到期自动恢复</span>
-          </div>
-        </div>
-      )}
 
       {cfg?.templates.map((t: TemplateInfo) => {
         const insts = cfg.instances.filter(i => i.template === t.name)

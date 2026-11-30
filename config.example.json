@@ -3,7 +3,7 @@
   "port": 8787,
   "token": "change-me-if-exposed",
   "default": "zen",
-  "strategy": "fallback",
+  "strategy": "sticky",
   "stickyLimit": 1,
   "sessionTtlMs": 3600000,
   "providers": {
@@ -12,25 +12,34 @@
       "template": "wire_meta.json",
       "upstream": "https://opencode.ai/inference/openai/v1",
       "user_agent": "opencode/latest/2.2.3/cli",
-      "models": ["big-pickle", "deepseek-v4.1-flash-free"]
+      "models": [
+        "big-pickle",
+        "deepseek-v4.1-flash-free"
+      ]
     },
     "groq": {
       "kind": "openai",
       "base_url": "https://api.groq.com/openai/v1",
       "api_key": "YOUR_KEY",
-      "models": ["llama-3.3-70b-versatile"]
+      "models": [
+        "llama-3.3-70b-versatile"
+      ]
     },
     "nvidia": {
       "kind": "openai",
       "base_url": "https://integrate.api.nvidia.com/v1",
       "api_key": "YOUR_KEY",
-      "models": ["deepseek-ai/deepseek-v3.1"]
+      "models": [
+        "deepseek-ai/deepseek-v3.1"
+      ]
     },
     "local": {
       "kind": "openai",
       "base_url": "http://127.0.0.1:11434/v1",
       "api_key": "ollama",
-      "models": ["qwen3:8b"]
+      "models": [
+        "qwen3:8b"
+      ]
     }
   },
   "proxy": {
@@ -40,23 +49,40 @@
       {
         "id": "anon-ipv4",
         "name": "匿名+ipv4代理",
-        "auth": { "type": "public" },
+        "auth": {
+          "type": "public"
+        },
         "sessionSeed": "seed-a",
-        "egress": { "type": "proxy", "proxyUrl": "http://user:pass@1.2.3.4:8080", "noProxy": "localhost,127.0.0.1" }
+        "egress": {
+          "type": "proxy",
+          "proxyUrl": "http://user:pass@1.2.3.4:8080",
+          "noProxy": "localhost,127.0.0.1"
+        }
       },
       {
         "id": "anon-ipv6",
         "name": "匿名+ipv6代理",
-        "auth": { "type": "public" },
+        "auth": {
+          "type": "public"
+        },
         "sessionSeed": "seed-b",
-        "egress": { "type": "proxy", "proxyUrl": "http://[2001:db8::1]:8080" }
+        "egress": {
+          "type": "proxy",
+          "proxyUrl": "http://[2001:db8::1]:8080"
+        }
       },
       {
         "id": "key-direct",
         "name": "带key+直连",
-        "auth": { "type": "key", "apiKey": "YOUR_ZEN_KEY" },
-        "egress": { "type": "direct" }
+        "auth": {
+          "type": "key",
+          "apiKey": "YOUR_ZEN_KEY"
+        },
+        "egress": {
+          "type": "direct"
+        }
       }
     ]
-  }
+  },
+  "cooldownMs": 30000
 }

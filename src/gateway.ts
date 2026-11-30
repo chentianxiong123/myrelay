@@ -1,14 +1,19 @@
 /**
  * 网关选路层 —— 只管三件事（网关自身，不碰模型管理）：
  *   1. 会话 (session)：请求的身份 key
- *   2. 黏性 (sticky)：session → 实例 的绑定（让同一会话固定用一个实例，保 cache 亲和）
+ *   2. 黏性 (sticky)：session → 实例 的绑定（同一会话固定一个出口 IP / 身份，避免同一对话身份漂移被风控盯上；
+ *      注意这跟 prompt cache 无关 —— session id 由客户端身份派生，跟走哪个实例无关）
  *   3. 健康 (health)：实例级失败冷却；黏性绑到坏实例时会解绑重选
+ *
+ * 策略只有两种（在 config.json 里配，不暴露到面板）：
+ *   sticky      —— 默认，同一会话固定一个实例
+ *   round-robin —— 同类出口的复制，按请求分散 IP
  *
  * 实例来自同一模板的多个实现（如 opencodezen 的匿名直连 / ipv4 / ipv6）。
  */
 import type { InstanceConfig } from "./config.ts";
 
-export type Strategy = "round-robin" | "sticky" | "random";
+export type Strategy = "round-robin" | "sticky";
 
 interface HealthState {
   /** 冷却到期时间戳；0 = 健康 */
@@ -40,23 +45,21 @@ export class Gateway {
 
   /**
    * 为一个会话挑实例：
-   *   sticky：已绑定且健康 → 沿用；否则从健康实例里选一个并绑定
-   *   round-robin / random：每次按策略选，不记黏性
+   *   sticky：已绑定且健康 → 沿用；否则从健康实例里选一个并绑定（首次仍随机起点）
+   *   round-robin：每次按轮次序选，不记黏性
    */
   select(session: string, instances: InstanceConfig[]): InstanceConfig | null {
     const pool = this.healthy(instances);
     if (pool.length === 0) return null;
     let chosen: InstanceConfig;
-    if (this.strategy === "sticky") {
+    if (this.strategy === "round-robin") {
+      chosen = pool[this.rrIndex % pool.length];
+      this.rrIndex++;
+    } else {
       const boundId = this.sticky.get(session);
       const bound = boundId ? pool.find(i => i.id === boundId) : undefined;
       chosen = bound ?? pool[Math.floor(Math.random() * pool.length)];
       this.sticky.set(session, chosen.id);
-    } else if (this.strategy === "random") {
-      chosen = pool[Math.floor(Math.random() * pool.length)];
-    } else {
-      chosen = pool[this.rrIndex % pool.length];
-      this.rrIndex++;
     }
     return chosen;
   }

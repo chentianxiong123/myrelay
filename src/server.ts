@@ -94,11 +94,7 @@ export function createServer(cfg: AppConfig) {
             apiKey: i.apiKey ? `${i.apiKey.slice(0, 6)}...` : "",
             health: gw.health[i.id] ?? null,
           }));
-          return json(200, {
-            templates, instances, models: router.modelList(),
-            strategy: cfg.strategy, cooldownMs: cfg.cooldownMs,
-            stickyCount: Object.keys(gw.sticky).length,
-          });
+          return json(200, { templates, instances, models: router.modelList(), stickyCount: Object.keys(gw.sticky).length });
         }
         return json(404, { error: "not found" });
       }
@@ -166,19 +162,6 @@ export function createServer(cfg: AppConfig) {
           const before = (raw.instances ?? []).length;
           raw.instances = (raw.instances ?? []).filter((i: any) => i.id !== id);
           if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
-          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          return json(200, { ok: true, note: "需重启服务生效" });
-        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
-      }
-
-      if (req.method === "POST" && path === "/api/routing/set") {
-        let body: any;
-        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-        const cfgPath = join(projectRoot(), "config.json");
-        try {
-          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
-          if (body.strategy !== undefined) raw.strategy = String(body.strategy);
-          if (body.cooldownMs !== undefined) raw.cooldownMs = Number(body.cooldownMs);
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
