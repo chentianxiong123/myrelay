@@ -27,8 +27,8 @@ export const api = {
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
   addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string }) =>
     postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
-  toggleModel: (id: string, enabled: boolean) =>
-    postJSON<{ ok: boolean; disabledModels: string[] }>('/api/models/toggle', { id, enabled }),
+  toggleModel: (instanceId: string, modelId: string, enabled: boolean) =>
+    postJSON<{ ok: boolean; disabledModels: string[] }>('/api/models/toggle', { instanceId, modelId, enabled }),
   deleteInstance: (id: string) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
   testProxy: (proxyUrl: string) =>

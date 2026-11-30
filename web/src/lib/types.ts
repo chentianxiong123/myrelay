@@ -44,9 +44,13 @@ export interface ConfigResponse {
   templates: TemplateInfo[];
   instances: InstanceInfo[];
   models: Array<{ id: string; object: string; owned_by: string }>;
-  /** 全部模型 + 启用状态（面板用） */
-  modelStates: Array<{ id: string; enabled: boolean }>;
+  /** 逐实例模型开关（面板用） */
+  perInstance: Array<{
+    instanceId: string;
+    instanceName: string;
+    template: string;
+    models: Array<{ id: string; enabled: boolean }>;
+  }>;
   stickyCount: number;
 }
 
-export interface ModelState { id: string; enabled: boolean }
