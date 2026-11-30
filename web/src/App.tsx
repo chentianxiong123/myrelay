@@ -1,15 +1,19 @@
 import { useState, useEffect } from 'react'
-import { LayoutDashboard, Route, ScrollText, Settings, Activity } from 'lucide-react'
+import { LayoutDashboard, Route, ScrollText, Settings, Activity, Boxes, Globe2 } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import Connections from './pages/Connections'
+import Models from './pages/Models'
+import Pools from './pages/Pools'
 import Logs from './pages/Logs'
 import SettingsPage from './pages/Settings'
 import { api } from './lib/api'
 
-type Page = 'dashboard' | 'connections' | 'logs' | 'settings'
+type Page = 'dashboard' | 'models' | 'pools' | 'connections' | 'logs' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
+  { id: 'models', label: '模型', icon: Boxes },
+  { id: 'pools', label: '代理池', icon: Globe2 },
   { id: 'connections', label: '路由管理', icon: Route },
   { id: 'logs', label: '请求日志', icon: ScrollText },
   { id: 'settings', label: '设置', icon: Settings },
@@ -57,6 +61,8 @@ export default function App() {
       </aside>
       <main className="flex-1 p-6 overflow-auto">
         {page === 'dashboard' && <Dashboard />}
+        {page === 'models' && <Models />}
+        {page === 'pools' && <Pools />}
         {page === 'connections' && <Connections />}
         {page === 'logs' && <Logs />}
         {page === 'settings' && <SettingsPage />}
