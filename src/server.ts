@@ -94,15 +94,21 @@ export function createServer(cfg: AppConfig) {
             apiKey: i.apiKey ?? "",
             health: gw.health[i.id] ?? null,
           }));
-          // 模型页要看到全部模型（含禁用），用模板原始列表 + 启用状态
-          const allModels = [...new Set(Object.values(cfg.templates).flatMap(t => t.models ?? []))];
-          const modelStates = allModels.map(id => ({
-            id, enabled: !cfg.disabledModels.includes(id),
-          }));
+          // 模型页：按实例分组，每个实例有自己的模型开关（颗粒度在实例级）
+          const perInstance = cfg.instances.map(i => {
+            const tplModels = cfg.templates[i.template]?.models ?? [];
+            const disabled = i.disabledModels ?? [];
+            return {
+              instanceId: i.id,
+              instanceName: i.name || i.id,
+              template: i.template,
+              models: tplModels.map(id => ({ id, enabled: !disabled.includes(id) })),
+            };
+          });
           return json(200, {
             templates, instances,
-            models: router.modelList(),       // /v1/models（已过滤禁用）
-            modelStates,                       // 面板用（全部 + 启用状态）
+            models: router.modelList(),       // /v1/models（已过滤）
+            perInstance,                      // 面板用：逐实例模型开关
             stickyCount: Object.keys(gw.sticky).length,
           });
         }
@@ -180,18 +186,21 @@ export function createServer(cfg: AppConfig) {
       }
 
       if (req.method === "POST" && path === "/api/models/toggle") {
-        // 启用/禁用模型（9router disabledModels）。传 id + enabled。
+        // 颗粒度在实例级：传 instanceId + modelId + enabled，改该实例的 disabledModels
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
-          const id = String(body.id ?? "");
-          const disabled = new Set<string>(Array.isArray(raw.disabledModels) ? raw.disabledModels : []);
-          if (body.enabled === false) disabled.add(id); else disabled.delete(id);
-          raw.disabledModels = [...disabled];
+          const iid = String(body.instanceId ?? "");
+          const modelId = String(body.modelId ?? "");
+          const inst = (raw.instances ?? []).find((i: any) => i.id === iid);
+          if (!inst) return json(404, { error: `unknown instance: ${iid}` });
+          const disabled = new Set<string>(Array.isArray(inst.disabledModels) ? inst.disabledModels : []);
+          if (body.enabled === false) disabled.add(modelId); else disabled.delete(modelId);
+          inst.disabledModels = [...disabled];
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          return json(200, { ok: true, disabledModels: raw.disabledModels });
+          return json(200, { ok: true, disabledModels: inst.disabledModels });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 

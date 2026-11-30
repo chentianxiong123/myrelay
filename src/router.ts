@@ -55,11 +55,14 @@ export class Router {
 
   /** 为一个会话选一个实例（Gateway 的黏性/健康在此生效） */
   pick(model: string, session: string): Resolved | null {
-    // 禁用模型不对外暴露（9router 式 disabledModels）
-    if (this.cfg.disabledModels.includes(model)) return null;
     const found = this.templateFor(model);
     if (!found) return null;
-    const instances = this.cfg.instances.filter(i => i.template === found.name);
+    // 模型颗粒度在实例级：只在该模型未被此实例禁用的实例中选（9router disabledModels）
+    const instances = this.cfg.instances.filter(i => {
+      if (i.template !== found.name) return false;
+      if (i.enabled === false) return false;
+      return !(i.disabledModels ?? []).includes(found.bare);
+    });
     const instance = this.gateway.select(session, instances);
     if (!instance) return null;
     return { template: found.tpl, instance, model: found.bare, publicId: model };
@@ -80,7 +83,10 @@ export class Router {
     for (const [name, tpl] of this.templates) {
       const hasDefault = name === this.cfg.default;
       for (const m of tpl.models()) {
-        if (this.cfg.disabledModels.includes(m)) continue; // 禁用的模型不列出
+        // 只要有一个启用的实例没禁用它，就对外列出
+        const offered = this.cfg.instances.some(i =>
+          i.template === name && i.enabled !== false && !(i.disabledModels ?? []).includes(m));
+        if (!offered) continue;
         const full = `${name}/${m}`;
         if (!seen.has(full)) { out.push({ id: full, object: "model", owned_by: name }); seen.add(full); }
         if (hasDefault && !seen.has(m)) { out.push({ id: m, object: "model", owned_by: name }); seen.add(m); }
