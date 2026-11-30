@@ -34,20 +34,25 @@ export interface AppConfig {
   /** session 缓存 TTL（毫秒） */
   sessionTtlMs: number;
   providers: Record<string, ProviderConfig>;
-  /** 出口代理池配置（照 9router） */
+  /** 多元路由：多条 Connection（身份×出口），按策略选路（照 9router） */
   proxy?: {
-    pools: Array<{
+    connections: Array<{
       id: string;
       name?: string;
-      proxyUrl: string;
-      noProxy?: string;
       isActive?: boolean;
-      strictProxy?: boolean;
+      auth?: { type: "public" | "key"; apiKey?: string };
+      sessionSeed?: string;
+      egress?: {
+        type: "direct" | "proxy";
+        proxyUrl?: string;
+        noProxy?: string;
+        strictProxy?: boolean;
+      };
+      models?: string[];
+      weight?: number;
     }>;
-    /** "none" | "round-robin" | "random" */
-    strategy?: "none" | "round-robin" | "random";
-    /** strategy=none 时绑定的池 id */
-    poolId?: string;
+    strategy?: "round-robin" | "random" | "sticky" | "health";
+    cooldownMs?: number;
   };
 }
 

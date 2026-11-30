@@ -35,21 +35,27 @@
   },
   "proxy": {
     "strategy": "round-robin",
-    "pools": [
+    "cooldownMs": 30000,
+    "connections": [
       {
-        "id": "pool-1",
-        "name": "代理1",
-        "proxyUrl": "http://user:pass@1.2.3.4:8080",
-        "noProxy": "localhost,127.0.0.1",
-        "isActive": true,
-        "strictProxy": false
+        "id": "anon-ipv4",
+        "name": "匿名+ipv4代理",
+        "auth": { "type": "public" },
+        "sessionSeed": "seed-a",
+        "egress": { "type": "proxy", "proxyUrl": "http://user:pass@1.2.3.4:8080", "noProxy": "localhost,127.0.0.1" }
       },
       {
-        "id": "pool-2",
-        "name": "代理2",
-        "proxyUrl": "socks5://5.6.7.8:1080",
-        "isActive": true,
-        "strictProxy": false
+        "id": "anon-ipv6",
+        "name": "匿名+ipv6代理",
+        "auth": { "type": "public" },
+        "sessionSeed": "seed-b",
+        "egress": { "type": "proxy", "proxyUrl": "http://[2001:db8::1]:8080" }
+      },
+      {
+        "id": "key-direct",
+        "name": "带key+直连",
+        "auth": { "type": "key", "apiKey": "YOUR_ZEN_KEY" },
+        "egress": { "type": "direct" }
       }
     ]
   }
