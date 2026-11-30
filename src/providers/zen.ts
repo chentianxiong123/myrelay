@@ -6,6 +6,8 @@ import {
   ToolRenames,
 } from "../opencode-cli/request.ts";
 import { restoreResponseStream } from "../opencode.ts";
+import { withUsageCapture } from "../usage-capture.ts";
+import { recordRequest, updateUsage } from "../stats.ts";
 import { loadJson } from "../config.ts";
 import { selectRoute, fetchViaRoute, markRouteFailed, type RouteConfig } from "../proxy.ts";
 import type { ChatResult, Provider } from "../provider.ts";
@@ -133,7 +135,22 @@ export class ZenProvider implements Provider {
     // 我们的 restoreResponseStream 用 map.get()，这里包装一层适配。
     const renameView = new Map<string, string>();
     for (const wire of built.toolNames.keys()) renameView.set(wire, built.toolNames.resolve(wire));
-    const restored = restoreResponseStream(resp.body, renameView);
+
+    // 统计：先记一条基础日志，拿到 id；SSE usage 到达后回填 token/缓存数
+    const logId = recordRequest({
+      model: modelId,
+      provider: "zen",
+      route: routeId ?? "default",
+      status: resp.status,
+      durationMs: ms,
+      session: identity.sessionID.slice(0, 13),
+      via: via ?? "direct",
+      stream: body.stream !== false,
+    });
+    const restored = withUsageCapture(
+      restoreResponseStream(resp.body, renameView),
+      (u) => updateUsage(logId, u),
+    );
     return { status: resp.status, body: restored, headers: out };
   }
 }

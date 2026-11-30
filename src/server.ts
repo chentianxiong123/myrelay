@@ -2,7 +2,11 @@ import { ZenProvider } from "./providers/zen.ts";
 import { OpenAIProvider } from "./providers/openai.ts";
 import type { Provider } from "./provider.ts";
 import { Router } from "./router.ts";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { join, extname } from "node:path";
+import { projectRoot } from "./config.ts";
 import type { AppConfig, ProviderConfig } from "./config.ts";
+import { getLogs, getSummary, getProviderStats, getTrend, clearLogs } from "./stats.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   const providers = new Map<string, Provider>();
@@ -39,6 +43,20 @@ export function createServer(cfg: AppConfig) {
 
       if (!authed(req)) return json(401, { error: "unauthorized" });
 
+      // ---- 管理面板静态页（web/dist）----
+      if (req.method === "GET" && (path === "/" || path === "/panel" || path.startsWith("/assets/"))) {
+        const dist = join(projectRoot(), "web", "dist");
+        const rel = path === "/" || path === "/panel" ? "index.html" : path.slice(1);
+        const file = join(dist, rel);
+        // 防目录穿越
+        if (!file.startsWith(dist) || !existsSync(file)) return json(404, { error: "not found" });
+        const mime: Record<string, string> = {
+          ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json",
+        };
+        return new Response(readFileSync(file), { headers: { "content-type": mime[extname(file)] ?? "application/octet-stream" } });
+      }
+
       if (req.method === "GET") {
         if (path.startsWith("/v1/models")) {
           return json(200, { object: "list", data: router.modelList() });
@@ -46,7 +64,52 @@ export function createServer(cfg: AppConfig) {
         if (path === "/health" || path === "/__health") {
           return json(200, { status: "ok", providers: [...router.providers.keys()] });
         }
+        // ---- 面板 API ----
+        if (path === "/api/stats/summary") return json(200, getSummary());
+        if (path === "/api/stats/providers") return json(200, getProviderStats());
+        if (path === "/api/stats/trend") return json(200, getTrend());
+        if (path === "/api/logs") {
+          const limit = Number(url.searchParams.get("limit") ?? 100);
+          return json(200, getLogs(limit));
+        }
+        if (path === "/api/config") {
+          // 返回当前连接路由配置 + 模型列表（不泄露 api_key 明文，给脱敏摘要）
+          const conns = (cfg.proxy?.connections ?? []).map(c => ({
+            ...c,
+            auth: c.auth ? { type: c.auth.type, apiKey: c.auth.apiKey ? `${c.auth.apiKey.slice(0, 6)}...` : "" } : undefined,
+          }));
+          return json(200, { proxy: { strategy: cfg.proxy?.strategy ?? "round-robin", cooldownMs: cfg.proxy?.cooldownMs, connections: conns }, models: router.modelList() });
+        }
         return json(404, { error: "not found" });
+      }
+
+      if (req.method === "POST" && path === "/api/logs/clear") {
+        clearLogs();
+        return json(200, { ok: true });
+      }
+      if (req.method === "POST" && path === "/api/config/routes") {
+        // 更新代理 Connection 路由：读 config.json → 改 proxy → 写回
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          // apiKey 脱敏值（oc_sk...）不覆盖真实 key：按 id 找回原值
+          const incoming = body.proxy?.connections ?? [];
+          const oldConns = raw.proxy?.connections ?? [];
+          for (const c of incoming) {
+            if (c.auth?.apiKey?.includes("...")) {
+              const old = oldConns.find((o: any) => o.id === c.id);
+              if (old?.auth?.apiKey) c.auth.apiKey = old.auth.apiKey;
+              else delete c.auth.apiKey;
+            }
+          }
+          raw.proxy = body.proxy;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, note: "需重启服务生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
       }
 
       if (req.method === "POST" && (path === "/v1/chat/completions" || path === "/chat/completions")) {
