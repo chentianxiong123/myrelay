@@ -1,5 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
+import { loadCounters } from "./monitor.ts";
 
 /**
  * myrelay 入口。
@@ -8,6 +9,7 @@ import { createServer } from "./server.ts";
  *   bun run src/index.ts
  */
 const cfg = loadConfig();
+loadCounters(); // 累计计数从磁盘读回（重启不清零）
 const server = createServer(cfg);
 
 const rt = typeof Bun !== "undefined" ? `bun/${Bun.version}` : `node/${process.version}`;

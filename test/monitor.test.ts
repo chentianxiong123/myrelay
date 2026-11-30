@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from "bun:test";
-import { record, getOverview, getTrend, getProviderStats, resetMonitor } from "../src/monitor.ts";
+import { record, getOverview, getProviderStats, resetMonitor, wipeCounters, loadCounters } from "../src/monitor.ts";
 
-describe("监控（cpa 式内存态）", () => {
+describe("监控（cpa 式累计计数，持久化）", () => {
   beforeEach(() => resetMonitor());
 
   it("成功/失败计数与成功率", () => {
@@ -28,23 +28,23 @@ describe("监控（cpa 式内存态）", () => {
     expect(p2.status).toBe("error"); // >10% 即 error（cpa 规则）
   });
 
-  it("趋势按分钟聚合", () => {
-    record(200, "a");
-    record(200, "a");
-    record(500, "b");
-    const t = getTrend();
-    expect(t.length).toBe(1);
-    expect(t[0].requests).toBe(3);
-    expect(t[0].success).toBe(2);
-    expect(t[0].errors).toBe(1);
-    expect(t[0].minute).toMatch(/^\d\d:\d\d$/);
+  it("持久化：写入后 loadCounters 读回累计（重启不清零）", () => {
+    record(200, "opencodezen");
+    record(500, "opencodezen");
+    const before = getOverview();
+    resetMonitor();            // 模拟进程重启（内存清零）
+    expect(getOverview().total_requests).toBe(0);
+    loadCounters();            // 从磁盘读回
+    expect(getOverview().total_requests).toBe(before.total_requests);
+    expect(getOverview().success_count).toBe(before.success_count);
+    expect(getOverview().error_count).toBe(before.error_count);
   });
 
-  it("reset 清零", () => {
+  it("wipe 清零（内存与磁盘）", () => {
     record(200, "a");
-    resetMonitor();
+    wipeCounters();
+    loadCounters();
     expect(getOverview().total_requests).toBe(0);
-    expect(getTrend().length).toBe(0);
     expect(getProviderStats().length).toBe(0);
   });
 });

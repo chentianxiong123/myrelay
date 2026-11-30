@@ -1,17 +1,17 @@
 // myrelay 面板数据模型（模板 + 多实例）
 
+export interface StatusBlock {
+  state: 'idle' | 'success' | 'failure' | 'mixed';
+  success: number;
+  failure: number;
+  start: number;
+}
+
 export interface StatsSummary {
   total_requests: number;
   success_count: number;
   error_count: number;
   success_rate: number;
-}
-
-export interface TrendPoint {
-  minute: string;
-  requests: number;
-  success: number;
-  errors: number;
 }
 
 /** 供应商状态（cpa ProviderStats 风格） */
