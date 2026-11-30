@@ -1,8 +1,9 @@
 /**
- * 监控（学 cpa）：内存态实时统计 + 按供应商(模板)的红黄绿状态 + 按分钟趋势。
+ * 监控（学 cpa）：成功/失败计数 + 按供应商的红黄绿状态。
+ * 计数持久化到 logs/counters.json —— 进程重启后继续累计，不清零。
  * 只记成功/失败次数（不记 token）；非 200 额外落盘到 logs/errors.log。
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { projectRoot } from "./config.ts";
 
@@ -12,62 +13,119 @@ export interface Overview {
   error_count: number;
   success_rate: number;
 }
-interface Bucket { minute: string; requests: number; success: number; errors: number }
 /** 供应商级统计（cpa ProviderStat 风格，去掉 token 字段） */
 export interface ProviderStat {
-  name: string;           // 模板名（供应商）
+  name: string;
   status: "healthy" | "cooldown" | "error";
   total_requests: number;
-  error_rate: number;     // 0-100
+  error_rate: number;
   errors: number;
 }
 
-const MAX_BUCKETS = 120;
-let buckets: Bucket[] = [];
-let overview: Overview = { total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 };
-const byProvider = new Map<string, { total: number; errors: number }>();
+/** 10 分钟桶 × 20 = 200 分钟滚动窗口（照 CPA recentRequests） */
+const BLOCK_COUNT = 20;
+const BLOCK_MS = 10 * 60 * 1000;
+export type BlockState = "idle" | "success" | "failure" | "mixed";
+export interface StatusBlock { state: BlockState; success: number; failure: number; start: number }
 
-function minuteKey(d = new Date()): string {
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+interface Persisted {
+  overview: Overview;
+  providers: Record<string, { total: number; errors: number }>;
+  /** 按 10 分钟对齐的桶（时间戳 → {success, failed}） */
+  blocks: Record<string, { success: number; failed: number }>;
+}
+
+const LOG_DIR = () => join(projectRoot(), "logs");
+const COUNTERS = () => join(LOG_DIR(), "counters.json");
+const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
+
+const emptyOverview = (): Overview => ({ total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 });
+let overview: Overview = emptyOverview();
+let byProvider = new Map<string, { total: number; errors: number }>();
+let blocks = new Map<number, { success: number; failed: number }>();
+let dirReady = false;
+
+/** 把时间戳对齐到 10 分钟桶的起点 */
+function blockStart(ts: number): number { return Math.floor(ts / BLOCK_MS) * BLOCK_MS; }
+
+function ensureDir(): void {
+  if (dirReady) return;
+  mkdirSync(LOG_DIR(), { recursive: true });
+  dirReady = true;
+}
+
+/** 启动时载入历史计数（累计，不清零） */
+export function loadCounters(): void {
+  try {
+    if (!existsSync(COUNTERS())) return;
+    const d = JSON.parse(readFileSync(COUNTERS(), "utf8")) as Persisted;
+    if (d.overview) overview = { ...emptyOverview(), ...d.overview };
+    if (d.providers) byProvider = new Map(Object.entries(d.providers));
+    if (d.blocks) blocks = new Map(Object.entries(d.blocks).map(([k, v]) => [Number(k), v]));
+  } catch { /* 损坏则从头计 */ }
+}
+
+/** 每次记数后写盘（文件很小，保证不丢） */
+function persist(): void {
+  try {
+    ensureDir();
+    const d: Persisted = {
+      overview, providers: Object.fromEntries(byProvider),
+      blocks: Object.fromEntries([...blocks].map(([k, v]) => [String(k), v])),
+    };
+    writeFileSync(COUNTERS(), JSON.stringify(d, null, 2));
+  } catch { /* 落盘失败不影响转发 */ }
 }
 
 /** 记一次请求。provider = 供应商(模板)名。 */
 export function record(status: number, provider: string, error?: string): void {
+  const failed = status !== 200;
   overview.total_requests++;
-  if (status === 200) overview.success_count++; else overview.error_count++;
+  if (failed) overview.error_count++; else overview.success_count++;
   overview.success_rate = overview.total_requests
     ? Math.round((overview.success_count / overview.total_requests) * 10000) / 100 : 0;
-
-  const key = minuteKey();
-  let b = buckets.at(-1);
-  if (!b || b.minute !== key) {
-    b = { minute: key, requests: 0, success: 0, errors: 0 };
-    buckets.push(b);
-    if (buckets.length > MAX_BUCKETS) buckets = buckets.slice(-MAX_BUCKETS);
-  }
-  b.requests++;
-  const failed = status !== 200;
-  if (failed) b.errors++; else b.success++;
 
   const p = byProvider.get(provider) ?? { total: 0, errors: 0 };
   p.total++;
   if (failed) p.errors++;
   byProvider.set(provider, p);
 
-  if (failed) appendError(status, provider, error);
-}
+  // 10 分钟桶累计（滚动窗口）
+  const bk = blockStart(Date.now());
+  const b = blocks.get(bk) ?? { success: 0, failed: 0 };
+  if (failed) b.failed++; else b.success++;
+  blocks.set(bk, b);
+  // 丢掉窗口外的旧桶
+  const cutoff = bk - BLOCK_COUNT * BLOCK_MS;
+  for (const k of blocks.keys()) if (k < cutoff) blocks.delete(k);
 
-const ERROR_LOG = () => join(projectRoot(), "logs", "errors.log");
-let logDirReady = false;
-function appendError(status: number, provider: string, error?: string): void {
-  try {
-    if (!logDirReady) { mkdirSync(join(projectRoot(), "logs"), { recursive: true }); logDirReady = true; }
-    appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} error=${error ?? ""}\n`);
-  } catch { /* 日志失败不影响转发 */ }
+  persist();
+  if (failed) {
+    try {
+      ensureDir();
+      appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} error=${error ?? ""}\n`);
+    } catch { /* ignore */ }
+  }
 }
 
 export function getOverview(): Overview { return { ...overview }; }
-export function getTrend(): Bucket[] { return buckets.map(b => ({ ...b })); }
+
+/** 20 个 10 分钟块的状态（照 CPA statusBarDataFromRecentRequests） */
+export function getStatusBlocks(): StatusBlock[] {
+  const now = Date.now();
+  const current = blockStart(now);
+  const out: StatusBlock[] = [];
+  for (let i = BLOCK_COUNT - 1; i >= 0; i--) {
+    const start = current - i * BLOCK_MS;
+    const b = blocks.get(start) ?? { success: 0, failed: 0 };
+    const total = b.success + b.failed;
+    const state: BlockState = total === 0 ? "idle"
+      : b.failed === 0 ? "success"
+      : b.success === 0 ? "failure" : "mixed";
+    out.push({ state, success: b.success, failure: b.failed, start });
+  }
+  return out;
+}
 
 /** 按供应商聚合（cpa 规则：error_rate>10% 红，>0% 黄，=0% 绿） */
 export function getProviderStats(): ProviderStat[] {
@@ -78,8 +136,17 @@ export function getProviderStats(): ProviderStat[] {
   }).sort((a, b) => b.total_requests - a.total_requests);
 }
 
+/** 清空内存计数（模拟进程重启；不碰磁盘，loadCounters 会从磁盘读回） */
 export function resetMonitor(): void {
-  buckets = [];
-  overview = { total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 };
+  overview = emptyOverview();
   byProvider.clear();
+  blocks.clear();
+}
+
+/** 彻底清空（内存 + 磁盘），面板“重置统计”用 */
+export function wipeCounters(): void {
+  overview = emptyOverview();
+  byProvider.clear();
+  blocks.clear();
+  try { if (existsSync(COUNTERS())) writeFileSync(COUNTERS(), JSON.stringify({ overview, providers: {}, blocks: {} })); } catch { /* ignore */ }
 }

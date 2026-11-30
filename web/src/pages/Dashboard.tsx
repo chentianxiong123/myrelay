@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Activity, CheckCircle, XCircle, Percent, Server, Clock, AlertCircle } from 'lucide-react'
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { api } from '@/lib/api'
-import type { StatsSummary, TrendPoint, ProviderStat } from '@/lib/types'
+import type { StatsSummary, ProviderStat, StatusBlock } from '@/lib/types'
 
 function StatCard({ icon: Icon, label, value, sub, color }: {
   icon: typeof Activity; label: string; value: string; sub?: string; color: string
@@ -31,13 +30,13 @@ function statusIcon(status: ProviderStat['status']) {
 
 export default function Dashboard() {
   const [stats, setStats] = useState<StatsSummary | null>(null)
-  const [trend, setTrend] = useState<TrendPoint[]>([])
   const [providers, setProviders] = useState<ProviderStat[]>([])
+  const [blocks, setBlocks] = useState<StatusBlock[]>([])
   const [error, setError] = useState('')
 
   const load = () => Promise.all([
-    api.getStats(), api.getTrend(), api.getProviderStats(),
-  ]).then(([s, t, p]) => { setStats(s); setTrend(t); setProviders(p); setError('') })
+    api.getStats(), api.getProviderStats(), api.getBlocks(),
+  ]).then(([s, p, b]) => { setStats(s); setProviders(p); setBlocks(b); setError('') })
     .catch(e => setError(`加载失败：${e.message}`))
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [])
 
@@ -63,26 +62,25 @@ export default function Dashboard() {
         <StatCard icon={Percent} label="成功率" value={`${stats?.success_rate ?? 0}%`} color="bg-violet-500/15 text-violet-400" />
       </div>
 
-      {/* 趋势 */}
+      {/* 运行状态方块（cpa 风格：20 个 10 分钟块） */}
       <div className="rounded-xl border border-gray-800 bg-gray-900 p-5">
-        <h3 className="text-sm font-semibold text-gray-300 mb-4">请求趋势（按分钟）</h3>
-        {trend.length ? (
-          <ResponsiveContainer width="100%" height={240}>
-            <AreaChart data={trend}>
-              <defs>
-                <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#34d399" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#34d399" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <XAxis dataKey="minute" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-              <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
-              <Tooltip contentStyle={{ background: '#1f2937', border: '1px solid #374151', fontSize: 12 }} />
-              <Area type="monotone" dataKey="requests" name="请求" stroke="#34d399" strokeWidth={2} fill="url(#g)" />
-              <Area type="monotone" dataKey="errors" name="失败" stroke="#f87171" strokeWidth={2} fill="transparent" />
-            </AreaChart>
-          </ResponsiveContainer>
-        ) : <div className="text-gray-500 text-sm text-center py-20">暂无数据，发几个请求后再看</div>}
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-gray-300">运行状态（近 200 分钟 · 每格 10 分钟）</h3>
+          <div className="flex items-center gap-3 text-xs text-gray-500">
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />成功</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-500" />失败</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />混合</span>
+            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-gray-700" />空闲</span>
+          </div>
+        </div>
+        <div className="flex gap-1">
+          {blocks.map((b, i) => {
+            const color = b.state === 'success' ? 'bg-emerald-500' : b.state === 'failure' ? 'bg-red-500' : b.state === 'mixed' ? 'bg-amber-500' : 'bg-gray-700';
+            const label = new Date(b.start).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            return <div key={i} className={`flex-1 h-8 rounded-sm ${color} cursor-help`} title={`${label} 成功 ${b.success} / 失败 ${b.failure}`} />;
+          })}
+          {!blocks.length && <div className="text-gray-500 text-sm py-4 w-full text-center">暂无数据</div>}
+        </div>
       </div>
 
       {/* 供应商状态（cpa ProviderStats 表格 + 红黄绿） */}
@@ -117,7 +115,7 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
-      <p className="text-xs text-gray-600">内存实时监控，进程重启清零；状态来自实例真实健康，仅错误（非 200）落盘到 logs/errors.log。</p>
+      <p className="text-xs text-gray-600">计数累计持久化（logs/counters.json，重启不清零）；状态来自实例真实健康，错误另存 logs/errors.log。</p>
     </div>
   )
 }
