@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2 } from 'lucide-react'
+import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, Eye, EyeOff } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
@@ -12,6 +12,7 @@ export default function Providers() {
   const [msg, setMsg] = useState('')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
   const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true })
+  const [showKey, setShowKey] = useState(false)
   const [adding, setAdding] = useState<string | null>(null)
   const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '' })
 
@@ -19,7 +20,7 @@ export default function Providers() {
   useEffect(() => { load() }, [])
 
   const open = (i: InstanceInfo) => {
-    setSelected(i); setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled })
+    setSelected(i); setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled }); setShowKey(true)
   }
   const save = async () => {
     if (!selected) return
@@ -129,9 +130,14 @@ export default function Providers() {
             <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连，http/socks5，支持 ipv6）</label>
             <input value={draft.proxy} onChange={e => setDraft({ ...draft, proxy: e.target.value })}
               placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono mb-4" />
-            <label className="text-xs text-gray-400 block mb-1">API 密钥（留空不改）</label>
-            <input value={draft.apiKey} onChange={e => setDraft({ ...draft, apiKey: e.target.value })}
-              placeholder={selected.apiKey || '无'} className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono mb-5" />
+            <label className="text-xs text-gray-400 block mb-1">API 密钥（留空即清空）</label>
+            <div className="relative mb-5">
+              <input type={showKey ? 'text' : 'password'} value={draft.apiKey} onChange={e => setDraft({ ...draft, apiKey: e.target.value })}
+                placeholder="无密钥" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 pr-10 text-sm font-mono" />
+              <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-emerald-400" title={showKey ? '隐藏' : '显示'}>
+                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
             <div className="flex gap-2 justify-end">
               <button onClick={() => setSelected(null)} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm">取消</button>
               <button onClick={save} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-sm">保存</button>
