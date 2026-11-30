@@ -1,4 +1,4 @@
-// myrelay 面板数据模型（精简：每个 provider 独立，不搞全局抽象）
+// myrelay 面板数据模型（模板 + 多实例）
 
 export interface StatsSummary {
   total_requests: number;
@@ -24,19 +24,26 @@ export interface RequestLog {
   error?: string;
 }
 
-/** 一个上游 provider（opencode / 未来的 workbuddy、qoder ...） */
-export interface ProviderInfo {
+export interface TemplateInfo {
   name: string;
-  kind: string;
+  type: string;
   upstream: string;
   models: string[];
-  /** 它自己的出口代理（空=直连） */
+}
+
+export interface InstanceInfo {
+  id: string;
+  template: string;
+  name: string;
+  enabled: boolean;
   proxy: string;
-  /** 脱敏后的 api key */
   apiKey: string;
+  health: { cooldownLeftMs: number; fails: number } | null;
 }
 
 export interface ConfigResponse {
-  providers: ProviderInfo[];
+  templates: TemplateInfo[];
+  instances: InstanceInfo[];
   models: Array<{ id: string; object: string; owned_by: string }>;
+  stickyCount: number;
 }

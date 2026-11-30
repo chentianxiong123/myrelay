@@ -1,19 +1,12 @@
-import { ZenProvider } from "./providers/zen.ts";
-import { OpenAIProvider } from "./providers/openai.ts";
-import type { Provider } from "./provider.ts";
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
-import type { AppConfig, ProviderConfig } from "./config.ts";
+import type { AppConfig } from "./config.ts";
 import { getLogs, getSummary, getRouteStats, clearLogs } from "./stats.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
-  const providers = new Map<string, Provider>();
-  for (const [name, pcfg] of Object.entries(cfg.providers)) {
-    providers.set(name, pcfg.kind === "zen" ? new ZenProvider(pcfg) : new OpenAIProvider(pcfg as ProviderConfig));
-  }
-  return new Router(providers, cfg.default, cfg.strategy ?? "fallback", cfg.stickyLimit ?? 1);
+  return new Router(cfg);
 }
 
 function json(status: number, obj: unknown): Response {
@@ -62,7 +55,7 @@ export function createServer(cfg: AppConfig) {
           return json(200, { object: "list", data: router.modelList() });
         }
         if (path === "/health" || path === "/__health") {
-          return json(200, { status: "ok", providers: [...router.providers.keys()] });
+          return json(200, { status: "ok", templates: [...router.templates.keys()], instances: cfg.instances.length });
         }
         // ---- 面板 API ----
         if (path === "/api/stats/summary") return json(200, getSummary());
@@ -72,16 +65,16 @@ export function createServer(cfg: AppConfig) {
           return json(200, getLogs(limit));
         }
         if (path === "/api/config") {
-          // 极简视图：每个 provider 独立配置（代理/key 脱敏）
-          const providers = Object.entries(cfg.providers).map(([name, p]) => ({
-            name,
-            kind: p.kind,
-            upstream: p.upstream ?? p.base_url ?? "",
-            models: p.models ?? [],
-            proxy: p.proxy ?? "",
-            apiKey: p.api_key ? `${p.api_key.slice(0, 6)}...` : "",
+          const templates = Object.entries(cfg.templates).map(([name, t]) => ({
+            name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
           }));
-          return json(200, { providers, models: router.modelList() });
+          const gw = router.status();
+          const instances = cfg.instances.map(i => ({
+            ...i,
+            apiKey: i.apiKey ? `${i.apiKey.slice(0, 6)}...` : "",
+            health: gw.health[i.id] ?? null,
+          }));
+          return json(200, { templates, instances, models: router.modelList(), stickyCount: Object.keys(gw.sticky).length });
         }
         return json(404, { error: "not found" });
       }
@@ -98,18 +91,23 @@ export function createServer(cfg: AppConfig) {
         clearLogs();
         return json(200, { ok: true });
       }
-      if (req.method === "POST" && path === "/api/provider/update") {
-        // 更新某个 provider 的 proxy / api_key（写 config.json，需重启生效）
+      if (req.method === "POST" && path === "/api/instance/update") {
+        // 更新某个实例的 proxy / apiKey / enabled（写 config.json，需重启生效）
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
-          const name = String(body.name ?? "");
-          const p = raw.providers?.[name];
-          if (!p) return json(404, { error: `unknown provider: ${name}` });
-          if (body.proxy !== undefined) p.proxy = String(body.proxy);
-          if (body.apiKey !== undefined && !String(body.apiKey).includes("...")) p.api_key = String(body.apiKey);
+          const id = String(body.id ?? "");
+          const inst = (raw.instances ?? []).find((i: any) => i.id === id);
+          // 兼容旧 config（没 instances 时改 providers）
+          const target = inst ?? Object.values(raw.providers ?? {}).find((p: any) => true);
+          if (!target) return json(404, { error: `unknown instance: ${id}` });
+          if (body.proxy !== undefined) target.proxy = String(body.proxy);
+          if (body.apiKey !== undefined && !String(body.apiKey).includes("...")) {
+            if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
+          }
+          if (body.enabled !== undefined) target.enabled = !!body.enabled;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) {
@@ -125,16 +123,21 @@ export function createServer(cfg: AppConfig) {
           return json(400, { error: "invalid json" });
         }
 
-        const resolved = router.resolve(String(body.model ?? ""));
-        if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
-
         // 小写键的原始 header：客户端自带的 session id 要靠它识别
         const rawHeaders: Record<string, string> = {};
-        req.headers.forEach((v, k) => {
-          rawHeaders[k] = v;
-        });
+        req.headers.forEach((v, k) => { rawHeaders[k] = v; });
+        const session =
+          rawHeaders["x-session-id"] ||
+          rawHeaders["x-opencode-session"] ||
+          (Array.isArray(body.messages)
+            ? (body.messages.find((x: any) => x?.role === "user")?.content as string) || ""
+            : "") ||
+          "default";
 
-        const result = await resolved.provider.chat(resolved.model, body, rawHeaders);
+        const resolved = router.pick(String(body.model ?? ""), String(session));
+        if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
+
+        const result = await router.chat(resolved, body, rawHeaders, String(session));
 
         if (result.status === 200 && result.body) {
           const headers: Record<string, string> = { ...(result.headers ?? {}) };

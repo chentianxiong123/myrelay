@@ -1,28 +1,24 @@
-/**
- * Provider 抽象。接新 provider 就实现这个接口，路由层不用改。
- */
+import type { InstanceConfig } from "./config.ts";
 
 export interface ChatResult {
   status: number;
-  /** 上游响应体流（通常是 SSE），原样透传给下游。 */
   body: ReadableStream<Uint8Array> | null;
-  /** 需要保留的响应头（content-type 等）。 */
   headers?: Record<string, string>;
 }
 
-export interface Provider {
-  readonly kind: string;
-  /** 该 provider 提供的模型 id 列表。 */
+/**
+ * 模板接口 —— 一种供应商的"怎么转发"逻辑。
+ * 同一模板可被多个实例复用；chat 时传入具体实例（带它自己的 proxy/key）。
+ *
+ * 想加新供应商（workbuddy / qoder）：新建一个实现这个接口的模板文件即可。
+ */
+export interface Template {
+  readonly type: string;
   models(): string[];
-  /**
-   * 发起一次 chat 请求。
-   * @param model 已剥离 provider 前缀的裸模型 id
-   * @param body  下游发来的 OpenAI 兼容请求体
-   */
   chat(
     model: string,
     body: Record<string, unknown>,
-    /** 下游原始 header（小写键），用于识别客户端自带的 session id */
-    headers?: Record<string, string>,
+    headers: Record<string, string> | undefined,
+    instance: InstanceConfig,
   ): Promise<ChatResult>;
 }

@@ -1,70 +1,91 @@
-import type { Provider } from "./provider.ts";
-import { getRotatedModels, resetComboRotation } from "./rotation.ts";
+import type { ChatResult, Template } from "./provider.ts";
+import type { AppConfig, InstanceConfig } from "./config.ts";
+import { Gateway } from "./gateway.ts";
+import { OpencodeZenTemplate } from "./providers/opencodezen.ts";
+import { OpenAITemplate } from "./providers/openai.ts";
 
 export interface Resolved {
-  provider: Provider;
+  template: Template;
+  instance: InstanceConfig;
   model: string;
-  /** 完整对外模型 id */
   publicId: string;
 }
 
+/** 按 type 创建模板实现。加新供应商就在这里加一行。 */
+function makeTemplate(type: string, cfg: any): Template {
+  if (type === "opencodezen" || type === "zen") return new OpencodeZenTemplate(cfg);
+  if (type === "openai") return new OpenAITemplate(cfg);
+  throw new Error(`unknown template type: ${type}`);
+}
+
 /**
- * 模型路由：`provider/model` 显式指定；裸模型名走默认 provider。
- *
- * strategy="round-robin" 时默认 provider 的模型按 stickyLimit 黏性轮换。
+ * 路由：模型 → 模板 → Gateway 选一个健康实例。
+ * 网关自身只管 黏性 / 健康 / 选路，不管模型管理。
  */
 export class Router {
-  constructor(
-    public providers: Map<string, Provider>,
-    public defaultName: string,
-    public strategy: string = "fallback",
-    public stickyLimit = 1,
-  ) {}
+  readonly templates = new Map<string, Template>();
+  readonly gateway: Gateway;
+  readonly cfg: AppConfig;
 
-  resolve(model: string): Resolved | null {
+  constructor(cfg: AppConfig) {
+    this.cfg = cfg;
+    for (const [name, tcfg] of Object.entries(cfg.templates)) {
+      this.templates.set(name, makeTemplate(tcfg.type, tcfg));
+    }
+    this.gateway = new Gateway(cfg.strategy as any, cfg.cooldownMs);
+  }
+
+  /** 模型名 → 它属于哪个模板（支持 template/model 前缀） */
+  private templateFor(model: string): { tpl: Template; name: string; bare: string } | null {
+    let name: string, bare: string;
     if (model.includes("/")) {
       const i = model.indexOf("/");
-      const name = model.slice(0, i);
-      const m = model.slice(i + 1);
-      const p = this.providers.get(name);
-      return p ? { provider: p, model: m, publicId: model } : null;
+      name = model.slice(0, i); bare = model.slice(i + 1);
+      const tpl = this.templates.get(name);
+      return tpl ? { tpl, name, bare } : null;
     }
-    const p = this.providers.get(this.defaultName);
-    if (!p) return null;
-    return { provider: p, model, publicId: model };
+    // 裸名：遍历所有模板，谁声明了这个模型
+    for (const [n, tpl] of this.templates) {
+      if (tpl.models().includes(model)) return { tpl, name: n, bare: model };
+    }
+    // 兜底默认模板
+    const tpl = this.templates.get(this.cfg.default);
+    return tpl ? { tpl, name: this.cfg.default, bare: model } : null;
   }
 
-  /** 默认 provider 的模型顺序（受轮换影响）。 */
-  defaultModelOrder(): string[] {
-    const p = this.providers.get(this.defaultName);
-    if (!p) return [];
-    const models = p.models();
-    return getRotatedModels(models, this.defaultName, this.strategy, this.stickyLimit);
+  /** 为一个会话选一个实例（Gateway 的黏性/健康在此生效） */
+  pick(model: string, session: string): Resolved | null {
+    const found = this.templateFor(model);
+    if (!found) return null;
+    const instances = this.cfg.instances.filter(i => i.template === found.name);
+    const instance = this.gateway.select(session, instances);
+    if (!instance) return null;
+    return { template: found.tpl, instance, model: found.bare, publicId: model };
   }
 
-  /** 显式 provider 的模型顺序。 */
-  providerModelOrder(name: string): string[] {
-    const p = this.providers.get(name);
-    if (!p) return [];
-    return getRotatedModels(p.models(), name, this.strategy, this.stickyLimit);
+  /** 实际转发；失败时标记实例不健康 */
+  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string): Promise<ChatResult> {
+    const result = await resolved.template.chat(resolved.model, body, headers, resolved.instance);
+    if (result.status === 200) this.gateway.ok(resolved.instance.id);
+    else this.gateway.fail(session, resolved.instance.id);
+    return result;
   }
 
-  /** /v1/models 的返回体。 */
+  /** /v1/models：去重列出所有实例提供的模型 */
   modelList(): { id: string; object: string; owned_by: string }[] {
     const out: { id: string; object: string; owned_by: string }[] = [];
-    for (const [pname, p] of this.providers) {
-      for (const m of p.models()) {
-        out.push({ id: `${pname}/${m}`, object: "model", owned_by: pname });
-        if (pname === this.defaultName) {
-          out.push({ id: m, object: "model", owned_by: pname });
-        }
+    const seen = new Set<string>();
+    for (const [name, tpl] of this.templates) {
+      const hasDefault = name === this.cfg.default;
+      for (const m of tpl.models()) {
+        const full = `${name}/${m}`;
+        if (!seen.has(full)) { out.push({ id: full, object: "model", owned_by: name }); seen.add(full); }
+        if (hasDefault && !seen.has(m)) { out.push({ id: m, object: "model", owned_by: name }); seen.add(m); }
       }
     }
     return out;
   }
 
-  /** 配置变更时重置轮换状态。 */
-  resetRotation(comboName?: string): void {
-    resetComboRotation(comboName);
-  }
+  /** 面板：实例状态 */
+  status() { return this.gateway.status(); }
 }
