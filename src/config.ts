@@ -14,10 +14,10 @@ export interface ProviderConfig {
   api_key?: string;
   /** zen: 伪造的 User-Agent */
   user_agent?: string;
-  /** zen: 追加 read/shell fingerprint tools（默认 false，抓包路径带 tools 会 429） */
-  fingerprint_tools?: boolean;
   /** 该 provider 暴露的模型列表 */
   models?: string[];
+  /** 该 provider 自己的出口代理（空=直连；http/socks5，支持 ipv6） */
+  proxy?: string;
 }
 
 export interface AppConfig {
@@ -34,40 +34,6 @@ export interface AppConfig {
   /** session 缓存 TTL（毫秒） */
   sessionTtlMs: number;
   providers: Record<string, ProviderConfig>;
-  /** 多元路由：多条 Connection（身份×出口），按策略选路（照 9router） */
-  proxy?: {
-    /** 代理池（9router 风格，可复用）：Connection 的 egress.poolId 引用这里 */
-    pools?: Array<{
-      id: string;
-      name?: string;
-      proxyUrl: string;
-      noProxy?: string;
-      isActive?: boolean;
-      strictProxy?: boolean;
-      /** 最近一次测试状态：ok / error / untested */
-      testStatus?: string;
-      lastTestedAt?: string;
-    }>;
-    connections: Array<{
-      id: string;
-      name?: string;
-      isActive?: boolean;
-      auth?: { type: "public" | "key"; apiKey?: string };
-      sessionSeed?: string;
-      egress?: {
-        type: "direct" | "proxy";
-        /** 引用 proxy.pools 的池 id（优先于内联 proxyUrl） */
-        poolId?: string;
-        proxyUrl?: string;
-        noProxy?: string;
-        strictProxy?: boolean;
-      };
-      models?: string[];
-      weight?: number;
-    }>;
-    strategy?: "round-robin" | "random" | "sticky" | "health";
-    cooldownMs?: number;
-  };
 }
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -97,6 +63,5 @@ export function loadConfig(): AppConfig {
     stickyLimit: raw.stickyLimit ?? 1,
     sessionTtlMs: raw.sessionTtlMs ?? 2 * 60 * 60 * 1000,
     providers: raw.providers ?? {},
-    proxy: raw.proxy,
   };
 }

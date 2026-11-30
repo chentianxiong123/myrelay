@@ -11,7 +11,7 @@ import { getLogs, getSummary, getRouteStats, clearLogs } from "./stats.ts";
 export function buildRouter(cfg: AppConfig): Router {
   const providers = new Map<string, Provider>();
   for (const [name, pcfg] of Object.entries(cfg.providers)) {
-    providers.set(name, pcfg.kind === "zen" ? new ZenProvider(pcfg, cfg.proxy) : new OpenAIProvider(pcfg as ProviderConfig));
+    providers.set(name, pcfg.kind === "zen" ? new ZenProvider(pcfg) : new OpenAIProvider(pcfg as ProviderConfig));
   }
   return new Router(providers, cfg.default, cfg.strategy ?? "fallback", cfg.stickyLimit ?? 1);
 }
@@ -72,68 +72,44 @@ export function createServer(cfg: AppConfig) {
           return json(200, getLogs(limit));
         }
         if (path === "/api/config") {
-          // 返回当前配置 + 模型列表（不泄露 api_key 明文，给脱敏摘要）
-          const conns = (cfg.proxy?.connections ?? []).map(c => ({
-            ...c,
-            auth: c.auth ? { type: c.auth.type, apiKey: c.auth.apiKey ? `${c.auth.apiKey.slice(0, 6)}...` : "" } : undefined,
+          // 极简视图：每个 provider 独立配置（代理/key 脱敏）
+          const providers = Object.entries(cfg.providers).map(([name, p]) => ({
+            name,
+            kind: p.kind,
+            upstream: p.upstream ?? p.base_url ?? "",
+            models: p.models ?? [],
+            proxy: p.proxy ?? "",
+            apiKey: p.api_key ? `${p.api_key.slice(0, 6)}...` : "",
           }));
-          return json(200, {
-            proxy: {
-              strategy: cfg.proxy?.strategy ?? "round-robin",
-              cooldownMs: cfg.proxy?.cooldownMs,
-              pools: cfg.proxy?.pools ?? [],
-              connections: conns,
-            },
-            models: router.modelList(),
-          });
+          return json(200, { providers, models: router.modelList() });
         }
         return json(404, { error: "not found" });
       }
 
-      if (req.method === "POST" && path === "/api/pools/test") {
-        // 测试一个代理池：经该代理请求 opencode /v1/models，返回状态
+      if (req.method === "POST" && path === "/api/proxy/test") {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-        const proxyUrl = String(body.proxyUrl ?? "");
-        try {
-          const { __test__ } = await import("./proxy.ts");
-          const wreq: any = await import("wreq-js");
-          const session = await wreq.createSession({
-            emulation: { tlsOptions: { cipherList: __test__.OPENCODE_CIPHER_LIST } },
-            proxy: proxyUrl,
-          });
-          const r = await session.fetch("https://opencode.ai/inference/openai/v1/models", {
-            headers: { Authorization: "Bearer public" }, timeout: 15000,
-          });
-          await session.close?.();
-          return json(200, { ok: r.status === 200, status: r.status });
-        } catch (e: any) {
-          return json(200, { ok: false, error: String(e.message ?? e).slice(0, 120) });
-        }
+        const { testProxy } = await import("./net.ts");
+        const r = await testProxy(String(body.proxyUrl ?? ""));
+        return json(200, r);
       }
 
       if (req.method === "POST" && path === "/api/logs/clear") {
         clearLogs();
         return json(200, { ok: true });
       }
-      if (req.method === "POST" && path === "/api/config/routes") {
-        // 更新代理 Connection 路由：读 config.json → 改 proxy → 写回
+      if (req.method === "POST" && path === "/api/provider/update") {
+        // 更新某个 provider 的 proxy / api_key（写 config.json，需重启生效）
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
-          // apiKey 脱敏值（oc_sk...）不覆盖真实 key：按 id 找回原值
-          const incoming = body.proxy?.connections ?? [];
-          const oldConns = raw.proxy?.connections ?? [];
-          for (const c of incoming) {
-            if (c.auth?.apiKey?.includes("...")) {
-              const old = oldConns.find((o: any) => o.id === c.id);
-              if (old?.auth?.apiKey) c.auth.apiKey = old.auth.apiKey;
-              else delete c.auth.apiKey;
-            }
-          }
-          raw.proxy = body.proxy;
+          const name = String(body.name ?? "");
+          const p = raw.providers?.[name];
+          if (!p) return json(404, { error: `unknown provider: ${name}` });
+          if (body.proxy !== undefined) p.proxy = String(body.proxy);
+          if (body.apiKey !== undefined && !String(body.apiKey).includes("...")) p.api_key = String(body.apiKey);
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) {

@@ -1,4 +1,4 @@
-import type { StatsSummary, RouteStat, RequestLog, ConfigResponse, RouteConfig } from './types'
+import type { StatsSummary, RouteStat, RequestLog, ConfigResponse } from './types'
 
 const BASE = ''
 
@@ -23,7 +23,9 @@ export const api = {
   getRouteStats: () => fetchJSON<RouteStat[]>('/api/stats/routes'),
   getLogs: (limit = 100) => fetchJSON<RequestLog[]>(`/api/logs?limit=${limit}`),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
-  saveRoutes: (proxy: RouteConfig) => postJSON<{ ok: boolean; note: string }>('/api/config/routes', { proxy }),
-  testPool: (proxyUrl: string) => postJSON<{ ok: boolean; status?: number; error?: string }>('/api/pools/test', { proxyUrl }),
+  updateProvider: (name: string, fields: { proxy?: string; apiKey?: string }) =>
+    postJSON<{ ok: boolean; note: string }>('/api/provider/update', { name, ...fields }),
+  testProxy: (proxyUrl: string) =>
+    postJSON<{ ok: boolean; status?: number; error?: string }>('/api/proxy/test', { proxyUrl }),
   clearLogs: () => postJSON<{ ok: boolean }>('/api/logs/clear', {}),
 }
