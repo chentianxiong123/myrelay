@@ -1,4 +1,4 @@
-import type { StatsSummary, TrendPoint, ConfigResponse } from './types'
+import type { StatsSummary, TrendPoint, ProviderStat, ConfigResponse } from './types'
 
 const BASE = ''
 
@@ -21,6 +21,7 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
 export const api = {
   getStats: () => fetchJSON<StatsSummary>('/api/stats/summary'),
   getTrend: () => fetchJSON<TrendPoint[]>('/api/stats/trend'),
+  getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean }) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),

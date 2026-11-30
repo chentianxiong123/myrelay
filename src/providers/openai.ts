@@ -29,10 +29,10 @@ export class OpenAITemplate implements Template {
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
       if (ct) h["content-type"] = ct;
-      record(resp.status, instance.id, model);
+      record(resp.status, this.type);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {
-      record(502, instance.id, model, String(e).slice(0, 120));
+      record(502, this.type, String(e).slice(0, 120));
       return { status: 502, body: null };
     }
   }
