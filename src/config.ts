@@ -36,6 +36,18 @@ export interface AppConfig {
   providers: Record<string, ProviderConfig>;
   /** 多元路由：多条 Connection（身份×出口），按策略选路（照 9router） */
   proxy?: {
+    /** 代理池（9router 风格，可复用）：Connection 的 egress.poolId 引用这里 */
+    pools?: Array<{
+      id: string;
+      name?: string;
+      proxyUrl: string;
+      noProxy?: string;
+      isActive?: boolean;
+      strictProxy?: boolean;
+      /** 最近一次测试状态：ok / error / untested */
+      testStatus?: string;
+      lastTestedAt?: string;
+    }>;
     connections: Array<{
       id: string;
       name?: string;
@@ -44,6 +56,8 @@ export interface AppConfig {
       sessionSeed?: string;
       egress?: {
         type: "direct" | "proxy";
+        /** 引用 proxy.pools 的池 id（优先于内联 proxyUrl） */
+        poolId?: string;
         proxyUrl?: string;
         noProxy?: string;
         strictProxy?: boolean;

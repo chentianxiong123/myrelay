@@ -33,6 +33,8 @@ export interface Connection {
   /** 出口 */
   egress?: {
     type: "direct" | "proxy";
+    /** 引用 proxy.pools 的池 id（优先于内联 proxyUrl） */
+    poolId?: string;
     proxyUrl?: string;
     noProxy?: string;
     strictProxy?: boolean;
@@ -45,8 +47,21 @@ export interface Connection {
 
 export type RouteStrategy = "round-robin" | "random" | "sticky" | "health";
 
+/** 代理池（9router 风格，独立可复用） */
+export interface ProxyPool {
+  id: string;
+  name?: string;
+  proxyUrl: string;
+  noProxy?: string;
+  isActive?: boolean;
+  strictProxy?: boolean;
+  testStatus?: string;
+  lastTestedAt?: string;
+}
+
 export interface RouteConfig {
   connections: Connection[];
+  pools?: ProxyPool[];
   strategy?: RouteStrategy;
   /** 健康冷却时长（毫秒），health 策略用 */
   cooldownMs?: number;
@@ -142,16 +157,28 @@ export function selectRoute(
     : "public";
   const egress = chosen.egress;
   let proxyUrl: string | null = null;
-  if (egress?.type === "proxy" && egress.proxyUrl) {
-    const v = validateProxyUrl(egress.proxyUrl);
-    if (v && !bypassNoProxy(v, egress.noProxy || "")) proxyUrl = v;
+  let strict = false;
+  let noProxy = egress?.noProxy || "";
+  // 优先：egress.poolId 引用 proxy.pools（9router 风格）
+  if (egress?.type === "proxy" && egress.poolId) {
+    const pool = cfg!.pools?.find(p => p.id === egress.poolId && p.isActive !== false);
+    if (pool) {
+      const v = validateProxyUrl(pool.proxyUrl);
+      if (v) { proxyUrl = v; noProxy = pool.noProxy || ""; strict = !!pool.strictProxy; }
+    }
   }
+  // 回退：内联 proxyUrl
+  if (!proxyUrl && egress?.type === "proxy" && egress.proxyUrl) {
+    const v = validateProxyUrl(egress.proxyUrl);
+    if (v) { proxyUrl = v; strict = !!egress.strictProxy; }
+  }
+  if (proxyUrl && bypassNoProxy(proxyUrl, noProxy)) proxyUrl = null;
   return {
     connection: chosen,
     auth,
     sessionSeed: chosen.sessionSeed ?? null,
     proxyUrl,
-    strict: !!egress?.strictProxy,
+    strict,
     via: proxyUrl ? proxyKey(proxyUrl) : null,
   };
 }

@@ -24,5 +24,6 @@ export const api = {
   getLogs: (limit = 100) => fetchJSON<RequestLog[]>(`/api/logs?limit=${limit}`),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   saveRoutes: (proxy: RouteConfig) => postJSON<{ ok: boolean; note: string }>('/api/config/routes', { proxy }),
+  testPool: (proxyUrl: string) => postJSON<{ ok: boolean; status?: number; error?: string }>('/api/pools/test', { proxyUrl }),
   clearLogs: () => postJSON<{ ok: boolean }>('/api/logs/clear', {}),
 }

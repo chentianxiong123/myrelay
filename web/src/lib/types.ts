@@ -24,13 +24,24 @@ export interface RequestLog {
   error?: string;
 }
 
+export interface ProxyPool {
+  id: string;
+  name?: string;
+  proxyUrl: string;
+  noProxy?: string;
+  isActive?: boolean;
+  strictProxy?: boolean;
+  testStatus?: string;
+  lastTestedAt?: string;
+}
+
 export interface Connection {
   id: string;
   name?: string;
   isActive?: boolean;
   auth?: { type: "public" | "key"; apiKey?: string };
   sessionSeed?: string;
-  egress?: { type: "direct" | "proxy"; proxyUrl?: string; noProxy?: string; strictProxy?: boolean };
+  egress?: { type: "direct" | "proxy"; poolId?: string; proxyUrl?: string; noProxy?: string; strictProxy?: boolean };
   models?: string[];
   weight?: number;
 }
@@ -38,6 +49,7 @@ export interface Connection {
 export interface RouteConfig {
   strategy: "round-robin" | "random" | "sticky" | "health";
   cooldownMs?: number;
+  pools?: ProxyPool[];
   connections: Connection[];
 }
 

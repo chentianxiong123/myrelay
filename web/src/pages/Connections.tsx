@@ -138,12 +138,19 @@ export default function Connections() {
                 </select>
                 {c.egress?.type === 'proxy' && (
                   <>
-                    <input value={c.egress.proxyUrl ?? ''} onChange={e => updateEgress(i, { proxyUrl: e.target.value })}
-                      placeholder="http:// / socks5:// (支持 ipv6)" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
+                    <select value={c.egress.poolId ?? ''} onChange={e => updateEgress(i, { poolId: e.target.value || undefined })}
+                      className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm">
+                      <option value="">— 内联代理 URL —</option>
+                      {(cfg.pools ?? []).map(p => <option key={p.id} value={p.id}>{p.name || p.id}</option>)}
+                    </select>
+                    {!c.egress.poolId && (
+                      <input value={c.egress.proxyUrl ?? ''} onChange={e => updateEgress(i, { proxyUrl: e.target.value })}
+                        placeholder="http:// / socks5:// (支持 ipv6)" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
+                    )}
                     <label className="flex items-center gap-1 text-xs text-gray-400 cursor-pointer">
                       <input type="checkbox" checked={!!c.egress.strictProxy}
                         onChange={e => updateEgress(i, { strictProxy: e.target.checked })} />
-                      strictProxy (失败不回退直连)
+                      strictProxy（失败不回退直连）
                     </label>
                   </>
                 )}

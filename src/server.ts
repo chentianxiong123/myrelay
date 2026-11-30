@@ -72,14 +72,44 @@ export function createServer(cfg: AppConfig) {
           return json(200, getLogs(limit));
         }
         if (path === "/api/config") {
-          // 返回当前连接路由配置 + 模型列表（不泄露 api_key 明文，给脱敏摘要）
+          // 返回当前配置 + 模型列表（不泄露 api_key 明文，给脱敏摘要）
           const conns = (cfg.proxy?.connections ?? []).map(c => ({
             ...c,
             auth: c.auth ? { type: c.auth.type, apiKey: c.auth.apiKey ? `${c.auth.apiKey.slice(0, 6)}...` : "" } : undefined,
           }));
-          return json(200, { proxy: { strategy: cfg.proxy?.strategy ?? "round-robin", cooldownMs: cfg.proxy?.cooldownMs, connections: conns }, models: router.modelList() });
+          return json(200, {
+            proxy: {
+              strategy: cfg.proxy?.strategy ?? "round-robin",
+              cooldownMs: cfg.proxy?.cooldownMs,
+              pools: cfg.proxy?.pools ?? [],
+              connections: conns,
+            },
+            models: router.modelList(),
+          });
         }
         return json(404, { error: "not found" });
+      }
+
+      if (req.method === "POST" && path === "/api/pools/test") {
+        // 测试一个代理池：经该代理请求 opencode /v1/models，返回状态
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const proxyUrl = String(body.proxyUrl ?? "");
+        try {
+          const { __test__ } = await import("./proxy.ts");
+          const wreq: any = await import("wreq-js");
+          const session = await wreq.createSession({
+            emulation: { tlsOptions: { cipherList: __test__.OPENCODE_CIPHER_LIST } },
+            proxy: proxyUrl,
+          });
+          const r = await session.fetch("https://opencode.ai/inference/openai/v1/models", {
+            headers: { Authorization: "Bearer public" }, timeout: 15000,
+          });
+          await session.close?.();
+          return json(200, { ok: r.status === 200, status: r.status });
+        } catch (e: any) {
+          return json(200, { ok: false, error: String(e.message ?? e).slice(0, 120) });
+        }
       }
 
       if (req.method === "POST" && path === "/api/logs/clear") {
