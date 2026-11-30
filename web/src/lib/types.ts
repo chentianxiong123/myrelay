@@ -14,6 +14,15 @@ export interface TrendPoint {
   errors: number;
 }
 
+/** 供应商状态（cpa ProviderStats 风格） */
+export interface ProviderStat {
+  name: string;
+  status: 'healthy' | 'cooldown' | 'error';
+  total_requests: number;
+  error_rate: number;
+  errors: number;
+}
+
 export interface TemplateInfo {
   name: string;
   type: string;

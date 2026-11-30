@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getTrend } from "./monitor.ts";
+import { getOverview, getTrend, getProviderStats } from "./monitor.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   return new Router(cfg);
@@ -60,6 +60,30 @@ export function createServer(cfg: AppConfig) {
         // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
         if (path === "/api/stats/summary") return json(200, getOverview());
         if (path === "/api/stats/trend") return json(200, getTrend());
+        if (path === "/api/stats/providers") {
+          // 请求数来自 monitor；状态来自 Gateway 真实实例健康（不是错误率推算）
+          const stats = getProviderStats();
+          const gw = router.status();
+          const byTemplate = new Map<string, { cooling: number; failed: number; total: number }>();
+          for (const inst of cfg.instances) {
+            const s = byTemplate.get(inst.template) ?? { cooling: 0, failed: 0, total: 0 };
+            s.total++;
+            const h = gw.health[inst.id];
+            if (h && h.cooldownLeftMs > 0) s.cooling++;
+            if (h && h.fails > 0) s.failed++;
+            byTemplate.set(inst.template, s);
+          }
+          const out = stats.map(p => {
+            const h = byTemplate.get(p.name);
+            let status: "healthy" | "cooldown" | "error" = "healthy";
+            if (h) {
+              if (h.cooling === h.total && h.total > 0) status = "error";
+              else if (h.cooling > 0 || h.failed > 0) status = "cooldown";
+            }
+            return { ...p, status };
+          });
+          return json(200, out);
+        }
         if (path === "/api/config") {
           const templates = Object.entries(cfg.templates).map(([name, t]) => ({
             name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],

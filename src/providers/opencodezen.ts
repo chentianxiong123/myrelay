@@ -83,7 +83,7 @@ export class OpencodeZenTemplate implements Template {
     } catch (e) {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "fetch-error", err);
-      record(502, instance.id, modelId, err);
+      record(502, this.type, err);
       return { status: 502, body: null };
     }
 
@@ -99,7 +99,7 @@ export class OpencodeZenTemplate implements Template {
     const renameView = new Map<string, string>();
     for (const wire of built.toolNames.keys()) renameView.set(wire, built.toolNames.resolve(wire));
 
-    record(resp.status, instance.id, modelId);
+    record(resp.status, this.type);
     return {
       status: resp.status,
       body: restoreResponseStream(resp.body, renameView),
