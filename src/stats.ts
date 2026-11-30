@@ -1,25 +1,18 @@
 /**
- * 面板统计：请求日志与聚合数据（环形缓冲，内存，进程重启清零）。
- * 模仿 myapi 的 StatsSummary / ProviderStat / RequestLog 结构，供面板消费。
+ * 内存统计（对标 cpa 的 query_summary，但精简：只记成功/失败次数，不记 token 用量）。
+ * 进程重启清零。
  */
 export interface RequestLog {
   id: number;
   time: string;
   model: string;
-  provider: string;
   route: string;
   status: number;
   durationMs: number;
-  session: string;
-  via: string;
-  stream: boolean;
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheReadTokens?: number;
   error?: string;
 }
 
-const MAX_LOGS = 500;
+const MAX_LOGS = 200;
 let logs: RequestLog[] = [];
 let seq = 0;
 
@@ -28,16 +21,9 @@ export function recordRequest(entry: Omit<RequestLog, "id" | "time"> & { time?: 
     id: ++seq,
     time: entry.time ?? new Date().toISOString(),
     model: entry.model,
-    provider: entry.provider,
     route: entry.route,
     status: entry.status,
     durationMs: entry.durationMs,
-    session: entry.session,
-    via: entry.via,
-    stream: entry.stream,
-    inputTokens: entry.inputTokens,
-    outputTokens: entry.outputTokens,
-    cacheReadTokens: entry.cacheReadTokens,
     error: entry.error,
   };
   logs.push(log);
@@ -49,78 +35,42 @@ export function getLogs(limit = 100): RequestLog[] {
   return logs.slice(-Math.min(limit, MAX_LOGS)).reverse();
 }
 
+/** 总览：只返回总请求 / 成功 / 失败（cpa 风格命名）。 */
 export interface StatsSummary {
   total_requests: number;
-  success_requests: number;
-  failed_requests: number;
+  success_count: number;
+  error_count: number;
   success_rate: number;
-  avg_duration_ms: number;
-  total_input_tokens: number;
-  total_output_tokens: number;
-  total_cache_read_tokens: number;
-}
-
-export interface ProviderStat {
-  name: string;
-  requests: number;
-  success: number;
-  failed: number;
-  avg_duration_ms: number;
 }
 
 export function getSummary(): StatsSummary {
   const total = logs.length;
-  const ok = logs.filter(l => l.status === 200).length;
-  const durations = logs.reduce((a, l) => a + l.durationMs, 0);
+  const success = logs.filter(l => l.status === 200).length;
+  const errors = total - success;
   return {
     total_requests: total,
-    success_requests: ok,
-    failed_requests: total - ok,
-    success_rate: total ? Math.round((ok / total) * 1000) / 10 : 0,
-    avg_duration_ms: total ? Math.round(durations / total) : 0,
-    total_input_tokens: logs.reduce((a, l) => a + (l.inputTokens ?? 0), 0),
-    total_output_tokens: logs.reduce((a, l) => a + (l.outputTokens ?? 0), 0),
-    total_cache_read_tokens: logs.reduce((a, l) => a + (l.cacheReadTokens ?? 0), 0),
+    success_count: success,
+    error_count: errors,
+    success_rate: total ? Math.round((success / total) * 10000) / 100 : 0,
   };
 }
 
-export function getProviderStats(): ProviderStat[] {
-  const byProvider = new Map<string, RequestLog[]>();
-  for (const l of logs) {
-    const arr = byProvider.get(l.provider) ?? [];
-    arr.push(l);
-    byProvider.set(l.provider, arr);
-  }
-  return [...byProvider.entries()].map(([name, arr]) => ({
-    name,
-    requests: arr.length,
-    success: arr.filter(l => l.status === 200).length,
-    failed: arr.filter(l => l.status !== 200).length,
-    avg_duration_ms: arr.length ? Math.round(arr.reduce((a, l) => a + l.durationMs, 0) / arr.length) : 0,
-  }));
+export interface RouteStat {
+  route: string;
+  requests: number;
+  success: number;
+  errors: number;
 }
 
-export interface TrendPoint { time: string; requests: number; success: number; failed: number }
-export function getTrend(): TrendPoint[] {
-  // 按分钟聚合最近数据
-  const byMin = new Map<string, TrendPoint>();
+export function getRouteStats(): RouteStat[] {
+  const byRoute = new Map<string, RouteStat>();
   for (const l of logs) {
-    const min = l.time.slice(0, 16); // YYYY-MM-DDTHH:MM
-    const p = byMin.get(min) ?? { time: min, requests: 0, success: 0, failed: 0 };
-    p.requests++;
-    if (l.status === 200) p.success++; else p.failed++;
-    byMin.set(min, p);
+    const s = byRoute.get(l.route) ?? { route: l.route, requests: 0, success: 0, errors: 0 };
+    s.requests++;
+    if (l.status === 200) s.success++; else s.errors++;
+    byRoute.set(l.route, s);
   }
-  return [...byMin.values()];
-}
-
-/** 流结束后回填 usage（token / 缓存命中）—— SSE 的 usage 在最后一个 chunk。 */
-export function updateUsage(id: number, u: { prompt?: number; completion?: number; cacheRead?: number }): void {
-  const log = logs.find(l => l.id === id);
-  if (!log) return;
-  if (u.prompt !== undefined) log.inputTokens = u.prompt;
-  if (u.completion !== undefined) log.outputTokens = u.completion;
-  if (u.cacheRead !== undefined) log.cacheReadTokens = u.cacheRead;
+  return [...byRoute.values()];
 }
 
 export function clearLogs(): void { logs = []; }

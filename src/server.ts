@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig, ProviderConfig } from "./config.ts";
-import { getLogs, getSummary, getProviderStats, getTrend, clearLogs } from "./stats.ts";
+import { getLogs, getSummary, getRouteStats, clearLogs } from "./stats.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   const providers = new Map<string, Provider>();
@@ -66,8 +66,7 @@ export function createServer(cfg: AppConfig) {
         }
         // ---- 面板 API ----
         if (path === "/api/stats/summary") return json(200, getSummary());
-        if (path === "/api/stats/providers") return json(200, getProviderStats());
-        if (path === "/api/stats/trend") return json(200, getTrend());
+        if (path === "/api/stats/routes") return json(200, getRouteStats());
         if (path === "/api/logs") {
           const limit = Number(url.searchParams.get("limit") ?? 100);
           return json(200, getLogs(limit));
