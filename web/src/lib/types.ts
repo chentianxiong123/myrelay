@@ -1,45 +1,26 @@
-// myrelay 面板数据模型（对接后端 /api/*）
+// myrelay 面板数据模型（对标 cpa，精简：只统计成功/失败）
 
 export interface StatsSummary {
   total_requests: number;
-  success_requests: number;
-  failed_requests: number;
+  success_count: number;
+  error_count: number;
   success_rate: number;
-  avg_duration_ms: number;
-  total_input_tokens: number;
-  total_output_tokens: number;
-  total_cache_read_tokens: number;
 }
 
-export interface ProviderStat {
-  name: string;
+export interface RouteStat {
+  route: string;
   requests: number;
   success: number;
-  failed: number;
-  avg_duration_ms: number;
-}
-
-export interface TrendPoint {
-  time: string;
-  requests: number;
-  success: number;
-  failed: number;
+  errors: number;
 }
 
 export interface RequestLog {
   id: number;
   time: string;
   model: string;
-  provider: string;
   route: string;
   status: number;
   durationMs: number;
-  session: string;
-  via: string;
-  stream: boolean;
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheReadTokens?: number;
   error?: string;
 }
 

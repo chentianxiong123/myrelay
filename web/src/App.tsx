@@ -10,7 +10,7 @@ type Page = 'dashboard' | 'connections' | 'logs' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
-  { id: 'connections', label: '路由 (Connections)', icon: Route },
+  { id: 'connections', label: '路由管理', icon: Route },
   { id: 'logs', label: '请求日志', icon: ScrollText },
   { id: 'settings', label: '设置', icon: Settings },
 ]
