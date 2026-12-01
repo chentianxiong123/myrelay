@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2 } from 'lucide-react'
+import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, AlertCircle } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Dialog } from '@/components/ui/dialog'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
@@ -45,12 +45,20 @@ export default function Providers() {
     } catch (e: any) { setMsg(`添加失败：${e.message}`) }
   }
 
-  const Badge = ({ i }: { i: InstanceInfo }) => {
+  /** 该实例是否已配置：opencodezen 免 key（公共免费层）恒为已配置；其余需 key 或代理 */
+  const isConfigured = (i: InstanceInfo, tplType: string) => {
+    if (tplType === 'opencodezen') return true
+    return !!(i.apiKey || i.proxy)
+  }
+
+  const Badge = ({ i, tplType }: { i: InstanceInfo; tplType: string }) => {
     if (i.health && i.health.cooldownLeftMs > 0)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-500/15 text-red-400"><XCircle className="w-3 h-3" />冷却中 {Math.ceil(i.health.cooldownLeftMs / 1000)}s</span>
     if (!i.enabled)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-500/15 text-gray-400"><PauseCircle className="w-3 h-3" />停用</span>
-    if (i.proxy || (i.apiKey && !i.apiKey.includes('...')))
+    if (!isConfigured(i, tplType))
+      return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-500/15 text-amber-400"><AlertCircle className="w-3 h-3" />未配置</span>
+    if (i.proxy || i.apiKey)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-blue-500/15 text-blue-400"><CheckCircle className="w-3 h-3" />已配置</span>
     return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-emerald-500/15 text-emerald-400"><CheckCircle className="w-3 h-3" />就绪</span>
   }
@@ -78,21 +86,31 @@ export default function Providers() {
 
       {cfg?.templates.filter(t => (t.tier ?? 'free') === tier).map((t: TemplateInfo) => {
         const insts = cfg.instances.filter(i => i.template === t.name)
+        const ready = insts.filter(i => isConfigured(i, t.type)).length
         return (
           <section key={t.name} className="mb-8">
-            <h2 className="text-lg font-semibold flex items-center gap-2 mb-1">
-              <Layers className="w-5 h-5 text-emerald-400" />{t.name}
-              <span className="text-xs text-gray-500 font-normal">{t.type}</span>
-            </h2>
+            {/* 模板层：名字 + 上游 + 实例统计 */}
+            <div className="flex items-baseline gap-3 mb-1 flex-wrap">
+              <h2 className="text-lg font-semibold flex items-center gap-2">
+                <Layers className="w-5 h-5 text-emerald-400" />{t.name}
+                <span className="text-xs text-gray-500 font-normal">{t.type}</span>
+              </h2>
+              <span className="text-xs text-gray-500">
+                实例 {insts.length} · 已配置 <span className={ready ? 'text-emerald-400' : 'text-amber-400'}>{ready}</span>
+                {ready < insts.length && <span className="text-amber-400"> · 待配置 {insts.length - ready}</span>}
+              </span>
+            </div>
             <p className="text-xs text-gray-500 font-mono mb-4">{t.upstream}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-              {insts.map(i => (
-                <div key={i.id} className={`group bg-gray-900 border border-gray-800 hover:border-emerald-600 rounded-lg p-4 transition-colors ${i.enabled === false ? 'opacity-50' : ''}`}>
+              {insts.map(i => {
+                const conf = isConfigured(i, t.type)
+                return (
+                <div key={i.id} className={`group bg-gray-900 border rounded-lg p-4 transition-colors ${i.enabled === false ? 'opacity-50' : conf ? 'border-gray-800 hover:border-emerald-600' : 'border-amber-900/40 hover:border-amber-600'}`}>
                   <button onClick={() => open(i)} className="w-full text-left">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 shrink-0 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-                          <Server className="w-4 h-4 text-emerald-400" />
+                        <div className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${conf ? 'bg-emerald-500/10 border border-emerald-500/20' : 'bg-amber-500/10 border border-amber-500/20'}`}>
+                          <Server className={`w-4 h-4 ${conf ? 'text-emerald-400' : 'text-amber-400'}`} />
                         </div>
                         <div className="min-w-0">
                           <div className="font-semibold truncate">{i.name || i.id}</div>
@@ -101,11 +119,12 @@ export default function Providers() {
                       </div>
                       <Settings2 className="w-4 h-4 text-gray-600 group-hover:text-emerald-400 shrink-0" />
                     </div>
-                    <div className="mt-3"><Badge i={i} /></div>
+                    <div className="mt-3"><Badge i={i} tplType={t.type} /></div>
                   </button>
                   <button onClick={() => remove(i)} className="mt-2 text-xs text-gray-600 hover:text-red-400 flex items-center gap-1"><Trash2 className="w-3 h-3" />删除</button>
                 </div>
-              ))}
+                )
+              })}
               {/* 添加实例：点开弹窗 */}
               <button onClick={() => { setAdding(t.name); setNewDraft({ name: '', proxy: '', apiKey: '' }) }}
                 className="min-h-24 border border-dashed border-gray-700 hover:border-emerald-500 text-gray-500 hover:text-emerald-300 rounded-lg flex flex-col items-center justify-center gap-1 text-sm">
