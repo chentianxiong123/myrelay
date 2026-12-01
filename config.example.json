@@ -81,6 +81,128 @@
         "DeepSeek-V3.1",
         "Llama-3.3-70B"
       ]
+    },
+    "dreamprompting": {
+      "type": "openai",
+      "upstream": "https://dreamprompting.com/api/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "inferbase": {
+      "type": "openai",
+      "upstream": "https://api.inferbase.ai/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "logfare": {
+      "type": "openai",
+      "upstream": "https://logfare.ai/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "waterfall": {
+      "type": "openai",
+      "upstream": "https://api.getwaterfall.org/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "plugsky": {
+      "type": "openai",
+      "upstream": "https://plugsky.com/v1",
+      "models": [
+        "plugsky-micro",
+        "plugsky-lite"
+      ]
+    },
+    "gizmo": {
+      "type": "openai",
+      "upstream": "https://api.gizmoplatforms.com/api/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "freeai": {
+      "type": "openai",
+      "upstream": "https://api.free.ai",
+      "models": [
+        "free"
+      ]
+    },
+    "blockrun": {
+      "type": "openai",
+      "upstream": "https://api.blockrun.ai/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "septor": {
+      "type": "openai",
+      "upstream": "https://api.septorlabs.com/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "lucidity": {
+      "type": "openai",
+      "upstream": "https://composite.lucidity.sh/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "simplellm": {
+      "type": "openai",
+      "upstream": "https://api.simplellm.eu/v1",
+      "models": [
+        "free-gemma-4-E4B",
+        "free-Llama-3.1-8B-Instruct"
+      ]
+    },
+    "modelscope": {
+      "type": "openai",
+      "upstream": "https://api-inference.modelscope.cn/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "zhipu": {
+      "type": "openai",
+      "upstream": "https://open.bigmodel.cn/api/paas/v4",
+      "models": [
+        "glm-4.7-flash"
+      ]
+    },
+    "airforce": {
+      "type": "openai",
+      "upstream": "https://api.airforce/v1",
+      "models": [
+        "gpt-oss-120b",
+        "gpt-oss-20b"
+      ]
+    },
+    "llmtr": {
+      "type": "openai",
+      "upstream": "https://llmtr.com/v1",
+      "models": [
+        "qwen3.8-27b"
+      ]
+    },
+    "electronhub": {
+      "type": "openai",
+      "upstream": "https://api.electronhub.ai/v1",
+      "models": [
+        "free"
+      ]
+    },
+    "router9": {
+      "type": "openai",
+      "upstream": "https://api.router9.com/v1",
+      "models": [
+        "free"
+      ]
     }
   },
   "instances": [
@@ -146,6 +268,125 @@
       "name": "SambaNova",
       "enabled": true,
       "apiKey": "..."
+    },
+    {
+      "id": "dreamprompting-1",
+      "template": "dreamprompting",
+      "name": "dreamprompting",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "inferbase-1",
+      "template": "inferbase",
+      "name": "inferbase",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "logfare-1",
+      "template": "logfare",
+      "name": "logfare",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "waterfall-1",
+      "template": "waterfall",
+      "name": "waterfall",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "plugsky-1",
+      "template": "plugsky",
+      "name": "plugsky",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "gizmo-1",
+      "template": "gizmo",
+      "name": "gizmo",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "freeai-1",
+      "template": "freeai",
+      "name": "freeai",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "blockrun-1",
+      "template": "blockrun",
+      "name": "blockrun",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "septor-1",
+      "template": "septor",
+      "name": "septor",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "lucidity-1",
+      "template": "lucidity",
+      "name": "lucidity",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "simplellm-1",
+      "template": "simplellm",
+      "name": "simplellm",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "modelscope-1",
+      "template": "modelscope",
+      "name": "modelscope",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "zhipu-1",
+      "template": "zhipu",
+      "name": "zhipu",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "airforce-1",
+      "template": "airforce",
+      "name": "airforce",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "llmtr-1",
+      "template": "llmtr",
+      "name": "llmtr",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "electronhub-1",
+      "template": "electronhub",
+      "name": "electronhub",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "router9-1",
+      "template": "router9",
+      "name": "router9",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
     }
   ]
 }
