@@ -93,7 +93,6 @@ export default function Providers() {
             <div className="flex items-baseline gap-3 mb-1 flex-wrap">
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 <Layers className="w-5 h-5 text-emerald-400" />{t.name}
-                <span className="text-xs text-gray-500 font-normal">{t.type}</span>
               </h2>
               <span className="text-xs text-gray-500">
                 实例 {insts.length} · 已配置 <span className={ready ? 'text-emerald-400' : 'text-amber-400'}>{ready}</span>
