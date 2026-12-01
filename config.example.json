@@ -212,6 +212,89 @@
         "gemini-3.8-flash",
         "gemini-2.5-flash"
       ]
+    },
+    "agnes": {
+      "type": "openai",
+      "upstream": "https://apihub.agnes-ai.com/v1",
+      "models": [
+        "agnes-3.0-flash"
+      ]
+    },
+    "bazaarlink": {
+      "type": "openai",
+      "upstream": "https://bazaarlink.ai/api/v1",
+      "models": [
+        "auto:free",
+        "claude-sonnet-4.6"
+      ]
+    },
+    "byteplus": {
+      "type": "openai",
+      "upstream": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+      "models": [
+        "seed-2-0-pro-260328",
+        "gpt-oss-120b-250805"
+      ]
+    },
+    "kilo": {
+      "type": "openai",
+      "upstream": "https://api.kilo.ai/api/gateway",
+      "models": [
+        "kilo-auto/free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free"
+      ]
+    },
+    "kimchi": {
+      "type": "openai",
+      "upstream": "https://llm.kimchi.dev/openai/v1",
+      "models": [
+        "kimi-k2.6",
+        "minimax-m3"
+      ]
+    },
+    "poolside": {
+      "type": "openai",
+      "upstream": "https://inference.poolside.ai/v1",
+      "models": [
+        "poolside/laguna-s-2.1",
+        "poolside/laguna-xs-2.1"
+      ]
+    },
+    "longcat": {
+      "type": "openai",
+      "upstream": "https://api.longcat.chat/v1",
+      "models": [
+        "LongCat-Flash-Chat"
+      ]
+    },
+    "siliconflow": {
+      "type": "openai",
+      "upstream": "https://api.siliconflow.cn/v1",
+      "models": [
+        "Qwen/Qwen3-8B",
+        "deepseek-ai/DeepSeek-V3"
+      ]
+    },
+    "qianfan": {
+      "type": "openai",
+      "upstream": "https://qianfan.baidubce.com/v2",
+      "models": [
+        "ernie-5.5-flash-preview"
+      ]
+    },
+    "volcengine": {
+      "type": "openai",
+      "upstream": "https://ark.cn-beijing.volces.com/api/v3",
+      "models": [
+        "doubao-1-5-pro-32k"
+      ]
+    },
+    "xfyun": {
+      "type": "openai",
+      "upstream": "https://spark-api-open.xf-yun.com/v1",
+      "models": [
+        "generalv3.5"
+      ]
     }
   },
   "instances": [
@@ -411,6 +494,83 @@
       "name": "Gemini(需支持地区)",
       "enabled": true,
       "apiKey": "YOUR_GEMINI_KEY"
+    },
+    {
+      "id": "agnes-1",
+      "template": "agnes",
+      "name": "agnes",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "bazaarlink-1",
+      "template": "bazaarlink",
+      "name": "bazaarlink",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "byteplus-1",
+      "template": "byteplus",
+      "name": "byteplus",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "kilo-1",
+      "template": "kilo",
+      "name": "kilo",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "kimchi-1",
+      "template": "kimchi",
+      "name": "kimchi",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "poolside-1",
+      "template": "poolside",
+      "name": "poolside",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "longcat-1",
+      "template": "longcat",
+      "name": "longcat",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "siliconflow-1",
+      "template": "siliconflow",
+      "name": "siliconflow",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "qianfan-1",
+      "template": "qianfan",
+      "name": "qianfan",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "volcengine-1",
+      "template": "volcengine",
+      "name": "volcengine",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "xfyun-1",
+      "template": "xfyun",
+      "name": "xfyun",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
     }
   ]
 }
