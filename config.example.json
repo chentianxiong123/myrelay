@@ -74,33 +74,11 @@
         "gpt-oss-120b"
       ]
     },
-    "xai": {
-      "type": "openai",
-      "upstream": "https://api.x.ai/v1",
-      "models": [
-        "grok-4"
-      ]
-    },
-    "deepseek": {
-      "type": "openai",
-      "upstream": "https://api.deepseek.com",
-      "models": [
-        "deepseek-chat",
-        "deepseek-reasoner"
-      ]
-    },
     "mistral": {
       "type": "openai",
       "upstream": "https://api.mistral.ai/v1",
       "models": [
         "mistral-large-latest"
-      ]
-    },
-    "together": {
-      "type": "openai",
-      "upstream": "https://api.together.xyz/v1",
-      "models": [
-        "meta-llama/Llama-3.3-70B-Instruct-Turbo"
       ]
     },
     "sambanova": {
@@ -109,21 +87,6 @@
       "models": [
         "DeepSeek-V3.1",
         "Llama-3.3-70B"
-      ]
-    },
-    "cerebras": {
-      "type": "openai",
-      "upstream": "https://api.cerebras.ai/v1",
-      "models": [
-        "gpt-oss-120b",
-        "qwen-3-32b"
-      ]
-    },
-    "hyperbolic": {
-      "type": "openai",
-      "upstream": "https://api.hyperbolic.xyz/v1",
-      "models": [
-        "meta-llama/Llama-3.3-70B-Instruct"
       ]
     }
   },
@@ -185,20 +148,6 @@
       "apiKey": "gsk_..."
     },
     {
-      "id": "xa-1",
-      "template": "xai",
-      "name": "xAI Grok",
-      "enabled": true,
-      "apiKey": "xai-..."
-    },
-    {
-      "id": "ds-1",
-      "template": "deepseek",
-      "name": "DeepSeek",
-      "enabled": true,
-      "apiKey": "sk-..."
-    },
-    {
       "id": "ms-1",
       "template": "mistral",
       "name": "Mistral",
@@ -206,30 +155,9 @@
       "apiKey": "..."
     },
     {
-      "id": "tg-1",
-      "template": "together",
-      "name": "Together",
-      "enabled": true,
-      "apiKey": "..."
-    },
-    {
       "id": "sb-1",
       "template": "sambanova",
       "name": "SambaNova",
-      "enabled": true,
-      "apiKey": "..."
-    },
-    {
-      "id": "cb-2",
-      "template": "cerebras",
-      "name": "Cerebras",
-      "enabled": true,
-      "apiKey": "..."
-    },
-    {
-      "id": "hb-1",
-      "template": "hyperbolic",
-      "name": "Hyperbolic",
       "enabled": true,
       "apiKey": "..."
     }
