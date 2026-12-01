@@ -72,3 +72,26 @@ describe("Gateway：其他策略", () => {
     expect(st.health).toBeTruthy();
   });
 });
+
+import { Gateway as GW } from "../src/gateway.ts";
+describe("Gateway：账号池 / 代理池轮换", () => {
+  it("账号池轮询选 key", () => {
+    const g = new GW("round-robin", 100);
+    const keys = ["k1", "k2", "k3"];
+    expect(g.pickKey("i1", keys)).toBe("k1");
+    expect(g.pickKey("i1", keys)).toBe("k2");
+    expect(g.pickKey("i1", keys)).toBe("k3");
+    expect(g.pickKey("i1", keys)).toBe("k1");
+  });
+  it("代理池轮询选 proxy", () => {
+    const g = new GW("round-robin", 100);
+    const ps = ["http://1.1.1.1:8080", "socks5://2.2.2.2:1080"];
+    expect(g.pickProxy("i1", ps)).toBe("http://1.1.1.1:8080");
+    expect(g.pickProxy("i1", ps)).toBe("socks5://2.2.2.2:1080");
+  });
+  it("空池返回 undefined", () => {
+    const g = new GW("round-robin", 100);
+    expect(g.pickKey("i1", [])).toBeUndefined();
+    expect(g.pickProxy("i1", undefined)).toBeUndefined();
+  });
+});

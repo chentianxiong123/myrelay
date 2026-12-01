@@ -10,6 +10,10 @@ import { QoderTemplate } from "./providers/qoder.ts";
 export interface Resolved {
   template: Template;
   instance: InstanceConfig;
+  /** 本次实际使用的 key（从账号池选出；空 = Bearer public） */
+  apiKey?: string;
+  /** 本次实际使用的代理（从代理池选出；空 = 直连） */
+  proxy?: string;
   model: string;
   publicId: string;
 }
@@ -77,7 +81,14 @@ export class Router {
 
   /** 实际转发；失败时标记实例不健康 */
   async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string): Promise<ChatResult> {
-    const result = await resolved.template.chat(resolved.model, body, headers, resolved.instance);
+    // 从账号池/代理池各选一个（兼容旧单值字段）
+    const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
+    const proxies = resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []);
+    const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
+    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies);
+    // 构造本次实际使用的实例视图
+    const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
+    const result = await resolved.template.chat(resolved.model, body, headers, inst);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
     else this.gateway.fail(session, resolved.instance.id);
     return result;

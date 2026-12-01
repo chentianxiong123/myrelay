@@ -25,6 +25,8 @@ export class Gateway {
   private sticky = new Map<string, string>();   // session → instance id
   private health = new Map<string, HealthState>(); // instance id → 健康
   private rrIndex = 0;
+  private keyIdx = new Map<string, number>();    // instance id → 账号池轮询位置
+  private proxyIdx = new Map<string, number>();  // instance id → 代理池轮询位置
 
   constructor(
     public strategy: Strategy = "sticky",
@@ -78,6 +80,24 @@ export class Gateway {
     this.health.delete(instanceId);
   }
 
+  /** 从账号池按策略选一个 key（轮询）。空池返回 undefined（= Bearer public） */
+  pickKey(instanceId: string, keys: string[] | undefined): string | undefined {
+    if (!keys || keys.length === 0) return undefined;
+    const st = this.keyIdx.get(instanceId) ?? 0;
+    const k = keys[st % keys.length];
+    this.keyIdx.set(instanceId, st + 1);
+    return k;
+  }
+
+  /** 从代理池按策略选一个 proxy（轮询）。空池返回 undefined（= 直连） */
+  pickProxy(instanceId: string, proxies: string[] | undefined): string | undefined {
+    if (!proxies || proxies.length === 0) return undefined;
+    const st = this.proxyIdx.get(instanceId) ?? 0;
+    const p = proxies[st % proxies.length];
+    this.proxyIdx.set(instanceId, st + 1);
+    return p;
+  }
+
   /** 查看状态（面板用） */
   status(): { sticky: Record<string, string>; health: Record<string, { cooldownLeftMs: number; fails: number }> } {
     const now = Date.now();
@@ -90,5 +110,6 @@ export class Gateway {
 
   reset(): void {
     this.sticky.clear(); this.health.clear(); this.rrIndex = 0;
+    this.keyIdx.clear(); this.proxyIdx.clear();
   }
 }

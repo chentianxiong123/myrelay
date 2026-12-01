@@ -24,12 +24,16 @@ export interface InstanceConfig {
   template: string;
   name?: string;
   enabled?: boolean;
-  /** 该实例的出口代理（空=直连；http/socks5，支持 ipv6） */
-  proxy?: string;
-  /** 该实例的 key（opencode 免费层留空 = Bearer public） */
-  apiKey?: string;
+  /** 出口代理池（空=直连；http/socks5，支持 ipv6）。多个则按策略轮换 */
+  proxies?: string[];
+  /** 账号池（opencode 免费层留空 = Bearer public）。多个则按策略轮换 */
+  apiKeys?: string[];
   /** 该实例禁用的模型（不对外提供）；空 = 全部开放。颗粒度是实例级，不是网关级 */
   disabledModels?: string[];
+  /** 兼容旧配置：单代理 */
+  proxy?: string;
+  /** 兼容旧配置：单 key */
+  apiKey?: string;
 }
 
 export interface AppConfig {
