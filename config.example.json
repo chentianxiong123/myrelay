@@ -43,13 +43,6 @@
         "lite"
       ]
     },
-    "openai": {
-      "type": "openai",
-      "upstream": "https://api.groq.com/openai/v1",
-      "models": [
-        "llama-3.3-70b-versatile"
-      ]
-    },
     "openrouter": {
       "type": "openai",
       "upstream": "https://openrouter.ai/api/v1",
@@ -118,13 +111,6 @@
       "name": "Qoder",
       "enabled": true,
       "apiKey": "pt-YOUR_QODER_PAT"
-    },
-    {
-      "id": "gk-1",
-      "template": "openai",
-      "name": "Groq",
-      "enabled": true,
-      "apiKey": "YOUR_KEY"
     },
     {
       "id": "or-1",
