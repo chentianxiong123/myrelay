@@ -26,6 +26,7 @@ export interface ProviderStat {
 export interface TemplateInfo {
   name: string;
   type: string;
+  tier: "free" | "paid";
   upstream: string;
   models: string[];
 }

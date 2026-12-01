@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
 import { LayoutDashboard, Server, Settings, Activity } from 'lucide-react'
-import Dashboard from './pages/Dashboard'
-import Providers from './pages/Providers'
-import SettingsPage from './pages/Settings'
 import { api } from './lib/api'
+
+// 按需加载：用哪个页面才加载哪个，不预载全部
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Providers = lazy(() => import('./pages/Providers'))
+const SettingsPage = lazy(() => import('./pages/Settings'))
 
 type Page = 'dashboard' | 'providers' | 'settings'
 
@@ -54,9 +56,11 @@ export default function App() {
         </div>
       </aside>
       <main className="flex-1 p-6 overflow-auto">
-        {page === 'dashboard' && <Dashboard />}
-        {page === 'providers' && <Providers />}
-        {page === 'settings' && <SettingsPage />}
+        <Suspense fallback={<div className="text-gray-500 text-sm p-8 text-center">加载中…</div>}>
+          {page === 'dashboard' && <Dashboard />}
+          {page === 'providers' && <Providers />}
+          {page === 'settings' && <SettingsPage />}
+        </Suspense>
       </main>
     </div>
   )

@@ -86,7 +86,7 @@ export function createServer(cfg: AppConfig) {
         }
         if (path === "/api/config") {
           const templates = Object.entries(cfg.templates).map(([name, t]) => ({
-            name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
+            name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
           }));
           const gw = router.status();
           const instances = cfg.instances.map(i => ({
