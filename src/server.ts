@@ -419,7 +419,25 @@ function claudeError(status: number, message: string): Response {
 async function aggregateSSE(stream: ReadableStream<Uint8Array>): Promise<any> {
   const dec = new TextDecoder();
   const reader = stream.getReader();
-  let buf = "";
+
+  // 先读第一块判断：上游可能直接回非流式 JSON（当内部请求 stream:false 时）
+  let first = "";
+  const firstChunk = await reader.read();
+  const firstText = firstChunk.done ? "" : dec.decode(firstChunk.value, { stream: true });
+  const trimmed = firstText.trimStart();
+  if (trimmed && !trimmed.startsWith("data:") && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
+    // 非流式 JSON：把剩余读完直接解析
+    let all = firstText;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      all += dec.decode(value, { stream: true });
+    }
+    try { reader.releaseLock(); } catch {}
+    try { return JSON.parse(all); } catch { return { choices: [] }; }
+  }
+
+  let buf = firstText;
   let content = "";
   let finish: string | null = null;
   const toolCalls: any[] = [];
