@@ -147,8 +147,7 @@ export default function Providers() {
                           <Server className={`w-4 h-4 ${conf ? 'text-emerald-400' : 'text-amber-400'}`} />
                         </div>
                         <div className="min-w-0">
-                          <div className="font-semibold truncate">{i.name || i.id}</div>
-                          <div className="text-xs text-gray-500 truncate">{i.id}</div>
+                          <div className="font-semibold truncate">{i.name || '未命名实例'}</div>
                         </div>
                       </div>
                       <Settings2 className="w-4 h-4 text-gray-600 group-hover:text-emerald-400 shrink-0" />
@@ -173,8 +172,13 @@ export default function Providers() {
       {selected && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setSelected(null)}>
           <div className="bg-gray-900 border border-gray-700 rounded-lg p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold mb-1">{selected.name || selected.id}</h2>
-            <div className="text-xs text-gray-500 font-mono mb-4">{selected.template} · {selected.id}</div>
+            <h2 className="text-lg font-bold mb-4">{selected.name || '未命名实例'}</h2>
+            <div className="mb-4">
+              <label className="text-xs text-gray-400 block mb-1">实例名称</label>
+              <input value={draft.name ?? ''} onChange={e => setDraft({ ...draft, name: e.target.value })}
+                placeholder="给它起个名字，如 主力 / 备用"
+                className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm" />
+            </div>
             <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
               <input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />启用此实例
             </label>

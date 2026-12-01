@@ -276,6 +276,7 @@ export function createServer(cfg: AppConfig) {
           // 兼容旧 config（没 instances 时改 providers）
           const target = inst ?? Object.values(raw.providers ?? {}).find((p: any) => true);
           if (!target) return json(404, { error: `unknown instance: ${id}` });
+          if (body.name !== undefined) target.name = String(body.name).trim();
           if (body.proxy !== undefined) target.proxy = String(body.proxy);
           if (body.apiKey !== undefined) {
             // 传空串 = 清空密钥（用户明确留空）
