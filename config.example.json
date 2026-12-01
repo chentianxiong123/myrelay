@@ -10,34 +10,228 @@
       "type": "opencodezen",
       "upstream": "https://opencode.ai/inference/openai/v1",
       "user_agent": "opencode/latest/2.1.1/cli",
-      "models": ["big-pickle", "hy4-flash-free", "deepseek-v4.1-flash-free"]
+      "models": [
+        "big-pickle",
+        "hy4-flash-free",
+        "deepseek-v4.1-flash-free"
+      ]
     },
     "cloudflare": {
       "type": "cloudflare",
       "upstream": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
-      "models": ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]
+      "models": [
+        "@cf/openai/gpt-oss-120b",
+        "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+      ]
     },
     "codebuddy": {
       "type": "codebuddy",
       "upstream": "https://copilot.tencent.com/v2",
-      "models": ["glm-5.2", "minimax-m3"]
+      "models": [
+        "glm-5.2",
+        "minimax-m3"
+      ]
     },
     "qoder": {
       "type": "qoder",
       "upstream": "https://api3.qoder.sh",
-      "models": ["ultimate", "auto", "performance", "efficient", "lite"]
+      "models": [
+        "ultimate",
+        "auto",
+        "performance",
+        "efficient",
+        "lite"
+      ]
     },
     "openai": {
       "type": "openai",
       "upstream": "https://api.groq.com/openai/v1",
-      "models": ["llama-3.3-70b-versatile"]
+      "models": [
+        "llama-3.3-70b-versatile"
+      ]
+    },
+    "openrouter": {
+      "type": "openai",
+      "upstream": "https://openrouter.ai/api/v1",
+      "models": [
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "google/gemma-4-31b-it:free"
+      ]
+    },
+    "nvidia": {
+      "type": "openai",
+      "upstream": "https://integrate.api.nvidia.com/v1",
+      "models": [
+        "deepseek-ai/deepseek-v4.1-flash",
+        "z-ai/glm-5.2"
+      ]
+    },
+    "groq": {
+      "type": "openai",
+      "upstream": "https://api.groq.com/openai/v1",
+      "models": [
+        "llama-3.3-70b-versatile",
+        "gpt-oss-120b"
+      ]
+    },
+    "xai": {
+      "type": "openai",
+      "upstream": "https://api.x.ai/v1",
+      "models": [
+        "grok-4"
+      ]
+    },
+    "deepseek": {
+      "type": "openai",
+      "upstream": "https://api.deepseek.com",
+      "models": [
+        "deepseek-chat",
+        "deepseek-reasoner"
+      ]
+    },
+    "mistral": {
+      "type": "openai",
+      "upstream": "https://api.mistral.ai/v1",
+      "models": [
+        "mistral-large-latest"
+      ]
+    },
+    "together": {
+      "type": "openai",
+      "upstream": "https://api.together.xyz/v1",
+      "models": [
+        "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+      ]
+    },
+    "sambanova": {
+      "type": "openai",
+      "upstream": "https://api.sambanova.ai/v1",
+      "models": [
+        "DeepSeek-V3.1",
+        "Llama-3.3-70B"
+      ]
+    },
+    "cerebras": {
+      "type": "openai",
+      "upstream": "https://api.cerebras.ai/v1",
+      "models": [
+        "gpt-oss-120b",
+        "qwen-3-32b"
+      ]
+    },
+    "hyperbolic": {
+      "type": "openai",
+      "upstream": "https://api.hyperbolic.xyz/v1",
+      "models": [
+        "meta-llama/Llama-3.3-70B-Instruct"
+      ]
     }
   },
   "instances": [
-    { "id": "oz-direct", "template": "opencodezen", "name": "匿名直连", "enabled": true, "proxy": "" },
-    { "id": "cf-1", "template": "cloudflare", "name": "Cloudflare免费", "enabled": true, "apiKey": "YOUR_CF_TOKEN" },
-    { "id": "cb-1", "template": "codebuddy", "name": "CodeBuddy", "enabled": true, "apiKey": "YOUR_CODEBUDDY_TOKEN" },
-    { "id": "qd-1", "template": "qoder", "name": "Qoder", "enabled": true, "apiKey": "pt-YOUR_QODER_PAT" },
-    { "id": "gk-1", "template": "openai", "name": "Groq", "enabled": true, "apiKey": "YOUR_KEY" }
+    {
+      "id": "oz-direct",
+      "template": "opencodezen",
+      "name": "匿名直连",
+      "enabled": true,
+      "proxy": ""
+    },
+    {
+      "id": "cf-1",
+      "template": "cloudflare",
+      "name": "Cloudflare免费",
+      "enabled": true,
+      "apiKey": "YOUR_CF_TOKEN"
+    },
+    {
+      "id": "cb-1",
+      "template": "codebuddy",
+      "name": "CodeBuddy",
+      "enabled": true,
+      "apiKey": "YOUR_CODEBUDDY_TOKEN"
+    },
+    {
+      "id": "qd-1",
+      "template": "qoder",
+      "name": "Qoder",
+      "enabled": true,
+      "apiKey": "pt-YOUR_QODER_PAT"
+    },
+    {
+      "id": "gk-1",
+      "template": "openai",
+      "name": "Groq",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "or-1",
+      "template": "openrouter",
+      "name": "OpenRouter",
+      "enabled": true,
+      "apiKey": "sk-or-..."
+    },
+    {
+      "id": "nv-1",
+      "template": "nvidia",
+      "name": "NVIDIA NIM",
+      "enabled": true,
+      "apiKey": "nvapi-..."
+    },
+    {
+      "id": "gq-1",
+      "template": "groq",
+      "name": "Groq",
+      "enabled": true,
+      "apiKey": "gsk_..."
+    },
+    {
+      "id": "xa-1",
+      "template": "xai",
+      "name": "xAI Grok",
+      "enabled": true,
+      "apiKey": "xai-..."
+    },
+    {
+      "id": "ds-1",
+      "template": "deepseek",
+      "name": "DeepSeek",
+      "enabled": true,
+      "apiKey": "sk-..."
+    },
+    {
+      "id": "ms-1",
+      "template": "mistral",
+      "name": "Mistral",
+      "enabled": true,
+      "apiKey": "..."
+    },
+    {
+      "id": "tg-1",
+      "template": "together",
+      "name": "Together",
+      "enabled": true,
+      "apiKey": "..."
+    },
+    {
+      "id": "sb-1",
+      "template": "sambanova",
+      "name": "SambaNova",
+      "enabled": true,
+      "apiKey": "..."
+    },
+    {
+      "id": "cb-2",
+      "template": "cerebras",
+      "name": "Cerebras",
+      "enabled": true,
+      "apiKey": "..."
+    },
+    {
+      "id": "hb-1",
+      "template": "hyperbolic",
+      "name": "Hyperbolic",
+      "enabled": true,
+      "apiKey": "..."
+    }
   ]
 }
