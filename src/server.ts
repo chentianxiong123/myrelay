@@ -123,6 +123,33 @@ export function createServer(cfg: AppConfig) {
         return json(200, r);
       }
 
+      if (req.method === "POST" && path === "/api/provider/toggle") {
+        // 按供应商（模板）整体开关：启停该模板下的所有实例
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const name = String(body.template ?? "");
+          if (!name) return json(400, { error: "missing template" });
+          const enabled = !!body.enabled;
+          const insts: any[] = raw.instances ?? [];
+          let n = 0;
+          for (const i of insts) {
+            if (i.template === name) { i.enabled = enabled; n++; }
+          }
+          // 旧格式 providers（无 instances）：改 providers 里的 enabled
+          if (n === 0 && raw.providers && raw.providers[name]) {
+            raw.providers[name].enabled = enabled;
+            n = 1;
+          }
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, template: name, enabled, instances: n, note: "需重启服务生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+
       if (req.method === "POST" && path === "/api/instance/update") {
         // 更新某个实例的 proxy / apiKey / enabled（写 config.json，需重启生效）
         let body: any;

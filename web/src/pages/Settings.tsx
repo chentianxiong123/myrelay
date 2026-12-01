@@ -11,17 +11,22 @@ export default function SettingsPage() {
   const load = () => api.getConfig().then(setCfg).catch(e => setMsg(`加载失败：${e.message}`))
   useEffect(() => { load() }, [])
 
-  const toggle = async (id: string, enabled: boolean) => {
-    setBusy(id)
+  const toggle = async (template: string, enabled: boolean) => {
+    setBusy(template)
     try {
-      await api.updateInstance(id, { enabled })
-      setMsg(`${id} 已${enabled ? '启用' : '停用'}（重启生效）`)
+      const r = await api.toggleProvider(template, enabled)
+      setMsg(`${template} 已${enabled ? '启用' : '停用'}（${r.instances} 个实例，需重启生效）`)
       load()
     } catch (e: any) { setMsg(`操作失败：${e.message}`) }
     setBusy(null)
   }
 
-  const instances = cfg?.instances ?? []
+  // 按供应商（模板）聚合：只要有一个实例启用，该供应商就算启用
+  const providers = (cfg?.templates ?? []).map(t => {
+    const insts = (cfg?.instances ?? []).filter(i => i.template === t.name)
+    const enabled = insts.some(i => i.enabled !== false)
+    return { name: t.name, tier: t.tier ?? 'free', type: t.type, upstream: t.upstream, count: insts.length, enabled }
+  })
 
   return (
     <div>
@@ -34,24 +39,24 @@ export default function SettingsPage() {
       {/* 供应商开关列表 */}
       <div className="bg-gray-900 border border-gray-800 rounded-lg p-5 mb-6">
         <h2 className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2"><Server className="w-4 h-4" />供应商开关</h2>
-        <p className="text-xs text-gray-500 mb-4">勾选要启用的供应商实例，停用后不参与选路。改动写入 config.json，重启生效。</p>
+        <p className="text-xs text-gray-500 mb-4">勾选要启用的供应商，停用后该供应商的所有实例都不参与选路。改动写入 config.json，重启生效。</p>
         <div className="divide-y divide-gray-800">
-          {instances.map(i => (
-            <label key={i.id} className="flex items-center justify-between py-2 cursor-pointer hover:bg-gray-800/30 px-2 rounded">
-              <div className="flex items-center gap-2">
-                {i.enabled === false
-                  ? <XCircle className="w-4 h-4 text-gray-500" />
-                  : <CheckCircle className="w-4 h-4 text-emerald-400" />}
-                <div>
-                  <div className="text-sm text-gray-200">{i.name || i.id}</div>
-                  <div className="text-xs text-gray-500">{i.template}</div>
+          {providers.map(p => (
+            <label key={p.name} className="flex items-center justify-between py-2 cursor-pointer hover:bg-gray-800/30 px-2 rounded">
+              <div className="flex items-center gap-2 min-w-0">
+                {p.enabled
+                  ? <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                  : <XCircle className="w-4 h-4 text-gray-600 shrink-0" />}
+                <div className="min-w-0">
+                  <div className="text-sm text-gray-200 truncate">{p.name}</div>
+                  <div className="text-xs text-gray-500 truncate">{p.upstream || p.type}{p.count > 1 ? ` · ${p.count} 实例` : ''}</div>
                 </div>
               </div>
-              <input type="checkbox" checked={i.enabled !== false} disabled={busy === i.id}
-                onChange={e => toggle(i.id, e.target.checked)} />
+              <input type="checkbox" checked={p.enabled} disabled={busy === p.name}
+                onChange={e => toggle(p.name, e.target.checked)} className="shrink-0" />
             </label>
           ))}
-          {!instances.length && <div className="text-gray-500 text-sm py-4 text-center">暂无供应商实例</div>}
+          {!providers.length && <div className="text-gray-500 text-sm py-4 text-center">暂无供应商</div>}
         </div>
       </div>
 
