@@ -5,6 +5,10 @@
   "default": "opencodezen",
   "strategy": "sticky",
   "cooldownMs": 30000,
+  "stats": {
+    "blockCount": 20,
+    "blockMinutes": 10
+  },
   "templates": {
     "alicode": {
       "type": "openai",

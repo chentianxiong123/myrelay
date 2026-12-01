@@ -4,6 +4,21 @@ export interface StatusBlocksResponse {
   blocks: StatusBlock[];
   blockMs: number;
   blockCount: number;
+  blockMinutes: number;
+}
+
+export interface SettingsStats {
+  blockCount: number;
+  blockMinutes: number;
+  blockMs: number;
+}
+
+export interface SettingsInfo {
+  bind?: string;
+  port?: number;
+  strategy?: 'sticky' | 'round-robin';
+  cooldownMs?: number;
+  stats?: SettingsStats;
 }
 
 export interface StatusBlock {
@@ -70,6 +85,7 @@ export interface InstanceInfo {
 export interface ConfigResponse {
   /** 本站鉴权状态 */
   gatewayAuth?: { enabled: boolean; keyCount: number };
+  settings?: SettingsInfo;
   templates: TemplateInfo[];
   instances: InstanceInfo[];
   models: Array<{ id: string; object: string; owned_by: string }>;

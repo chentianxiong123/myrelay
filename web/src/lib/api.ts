@@ -1,4 +1,4 @@
-import type { StatsSummary, ProviderStat, StatusBlock, StatusBlocksResponse, ConfigResponse } from './types'
+import type { StatsSummary, ProviderStat, StatusBlock, StatusBlocksResponse, ConfigResponse, SettingsStats } from './types'
 
 const BASE = ''
 
@@ -23,6 +23,8 @@ export const api = {
   getBlocks: () => fetchJSON<StatusBlocksResponse>('/api/stats/blocks'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
+  updateStats: (stats: { blockCount: number; blockMinutes: number }) =>
+    postJSON<{ ok: boolean; stats: SettingsStats; note: string }>('/api/settings/stats', stats),
   probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string }) =>
     postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean }>(
       '/api/models/probe', { instanceId, ...(creds ?? {}) }),

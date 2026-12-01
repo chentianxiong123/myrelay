@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
@@ -10,13 +10,23 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [panel, setPanel] = useState(false)      // 供应商面板弹窗
+  const [statsOpen, setStatsOpen] = useState(false) // 状态窗口弹窗
   const [keyDraft, setKeyDraft] = useState('')
   const [generatedKey, setGeneratedKey] = useState('')
   const auth = cfg?.gatewayAuth
   const [q, setQ] = useState('')                // 搜索
+  const [countDraft, setCountDraft] = useState('20')
+  const [minutesDraft, setMinutesDraft] = useState('10')
+  const currentStats = cfg?.settings?.stats
 
   const load = () => api.getConfig().then(setCfg).catch(e => setMsg(`加载失败：${e.message}`))
   useEffect(() => { load() }, [])
+  // 后端配置可能重启/被改，确保弹窗草稿跟当前窗口一致
+  useEffect(() => {
+    if (!currentStats) return
+    setCountDraft(String(currentStats.blockCount))
+    setMinutesDraft(String(currentStats.blockMinutes))
+  }, [currentStats?.blockCount, currentStats?.blockMinutes])
 
   const saveKey = async (action: 'generate' | 'set' | 'clear') => {
     try {
@@ -24,6 +34,22 @@ export default function SettingsPage() {
       setMsg(`API 密钥：${r.note}`)
       setGeneratedKey(r.token && action === 'generate' ? r.token : '')
       if (action === 'clear') setKeyDraft('')
+      load()
+    } catch (e: any) { setMsg(`操作失败：${e.message}`) }
+  }
+
+  const saveStats = async () => {
+    const blockCount = Number(countDraft)
+    const blockMinutes = Number(minutesDraft)
+    const positive = (v: number) => Number.isSafeInteger(v) && v > 0
+    if (!positive(blockCount) || !positive(blockMinutes)) {
+      setMsg('块数和每格分钟必须是正整数')
+      return
+    }
+    try {
+      const r = await api.updateStats({ blockCount, blockMinutes })
+      setMsg(`${r.note}：${r.stats.blockCount} 格 × ${r.stats.blockMinutes} 分钟 = ${r.stats.blockCount * r.stats.blockMinutes} 分钟窗口`)
+      setStatsOpen(false)
       load()
     } catch (e: any) { setMsg(`操作失败：${e.message}`) }
   }
@@ -69,6 +95,23 @@ export default function SettingsPage() {
             className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
             <Settings className="w-4 h-4" />打开
           </button>
+        </div>
+
+        {/* 状态窗口统计设置 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2"><Clock className="w-4 h-4" />状态窗口统计</div>
+              <div className="text-xs text-gray-500">
+                当前：{currentStats ? `${currentStats.blockCount} 格 × ${currentStats.blockMinutes} 分钟 = ${currentStats.blockCount * currentStats.blockMinutes} 分钟` : '默认 20 格 × 10 分钟'}
+              </div>
+            </div>
+            <button onClick={() => setStatsOpen(true)}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              <Settings className="w-4 h-4" />打开
+            </button>
+          </div>
+          <p className="text-xs text-gray-500">只影响概览状态时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。</p>
         </div>
 
         {/* 本站鉴权密钥 */}
@@ -152,6 +195,38 @@ export default function SettingsPage() {
         <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">
           <span>显示 {shown.length} / {providers.length}</span>
           <span>改动写入 config.json，重启生效</span>
+        </div>
+      </Dialog>
+
+      {/* 状态窗口统计弹窗 */}
+      <Dialog open={statsOpen} onClose={() => setStatsOpen(false)} title="状态窗口统计">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-400">
+            概览时间轴由 <b>{countDraft || '0'}</b> 格组成，每格 <b>{minutesDraft || '0'}</b> 分钟。
+            设置只影响显示窗口，不影响累计成功/失败次数与日志。
+          </p>
+
+          <label className="block text-sm text-gray-300">
+            状态块数量
+            <input value={countDraft} onChange={e => setCountDraft(e.target.value)} inputMode="numeric"
+              placeholder="20" className="mt-1 w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
+          </label>
+
+          <label className="block text-sm text-gray-300">
+            每块分钟数
+            <input value={minutesDraft} onChange={e => setMinutesDraft(e.target.value)} inputMode="numeric"
+              placeholder="10" className="mt-1 w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
+          </label>
+
+          <div className="flex items-center justify-between pt-2">
+            <span className="text-xs text-gray-500">正整数，过低会显著增加渲染量和磁盘写入。</span>
+            <div className="flex gap-2">
+              <button onClick={() => setStatsOpen(false)}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">取消</button>
+              <button onClick={saveStats}
+                className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded">保存并应用</button>
+            </div>
+          </div>
         </div>
       </Dialog>
     </div>

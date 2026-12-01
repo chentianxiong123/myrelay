@@ -63,6 +63,29 @@ export interface InstanceConfig {
   apiKey?: string;
 }
 
+/** 概览状态块配置：blockCount 个、每格 blockMinutes 分钟 */
+export interface StatsConfig {
+  blockCount: number;
+  blockMinutes: number;
+}
+
+export const DEFAULT_STATS_CONFIG: Readonly<StatsConfig> = {
+  blockCount: 20,
+  blockMinutes: 10,
+};
+
+/** 配置缺失或非法时回退默认值；只接受正整数，避免把监控窗口配坏。 */
+export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsConfig {
+  const positiveInt = (value: unknown, fallback: number): number => {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+  };
+  return {
+    blockCount: positiveInt(raw?.blockCount, DEFAULT_STATS_CONFIG.blockCount),
+    blockMinutes: positiveInt(raw?.blockMinutes, DEFAULT_STATS_CONFIG.blockMinutes),
+  };
+}
+
 export interface AppConfig {
   bind: string;
   port: number;
@@ -76,6 +99,8 @@ export interface AppConfig {
   strategy: "sticky" | "round-robin";
   /** 实例失败冷却时长（毫秒） */
   cooldownMs: number;
+  /** 概览状态块窗口（默认 20 格 × 10 分钟） */
+  stats: StatsConfig;
   templates: Record<string, TemplateConfig>;
   instances: InstanceConfig[];
 }
@@ -134,6 +159,7 @@ export function loadConfig(): AppConfig {
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
+    stats: normalizeStatsConfig(raw.stats),
     templates,
     instances,
   };
