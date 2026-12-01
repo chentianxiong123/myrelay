@@ -9,6 +9,7 @@ import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
  */
 export default function Providers() {
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
+  const [tier, setTier] = useState<'free' | 'paid'>('free')
   const [msg, setMsg] = useState('')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
   const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true, disabledModels: [] as string[] })
@@ -64,7 +65,17 @@ export default function Providers() {
       </div>
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
-      {cfg?.templates.map((t: TemplateInfo) => {
+      {/* 免费 / 付费 分页 */}
+      <div className="flex gap-2 mb-6">
+        {([['free', '免费'], ['paid', '付费']] as const).map(([t, label]) => (
+          <button key={t} onClick={() => setTier(t)}
+            className={`px-4 py-1.5 rounded text-sm border ${tier === t ? 'border-emerald-500 bg-emerald-600/20 text-emerald-300' : 'border-gray-700 text-gray-400 hover:border-gray-500'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {cfg?.templates.filter(t => (t.tier ?? 'free') === tier).map((t: TemplateInfo) => {
         const insts = cfg.instances.filter(i => i.template === t.name)
         return (
           <section key={t.name} className="mb-8">
