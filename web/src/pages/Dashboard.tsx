@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Activity, CheckCircle, XCircle, Percent, Server, Clock, AlertCircle } from 'lucide-react'
+import { Activity, CheckCircle, XCircle, Percent, Server, Clock, AlertCircle, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
+import { PageHeader } from '@/components/PageHeader'
 import type { StatsSummary, ProviderStat, StatusBlock } from '@/lib/types'
 
 function StatCard({ icon: Icon, label, value, sub, color }: {
@@ -44,14 +45,22 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">概览</h1>
-        <div className="flex items-center gap-2 text-sm">
-          <span className={`w-2.5 h-2.5 rounded-full ${anyBad ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'}`} />
-          <span className={anyBad ? 'text-amber-400' : 'text-emerald-400'}>{anyBad ? '有供应商异常' : '全部正常'}</span>
-          <button onClick={load} className="ml-3 px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">刷新</button>
-        </div>
-      </div>
+      <PageHeader
+        icon={Activity}
+        title="概览"
+        subtitle="全局成功/失败统计与供应商健康状态"
+        actions={
+          <>
+            <div className="flex items-center gap-2 text-sm mr-2">
+              <span className={`w-2.5 h-2.5 rounded-full ${anyBad ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'}`} />
+              <span className={anyBad ? 'text-amber-400' : 'text-emerald-400'}>{anyBad ? '有供应商异常' : '全部正常'}</span>
+            </div>
+            <button onClick={load} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              <RefreshCw className="w-4 h-4" />刷新
+            </button>
+          </>
+        }
+      />
       {error && <div className="p-3 bg-red-900/30 text-red-300 rounded text-sm">{error}</div>}
 
       {/* StatsHero（cpa 风格，去掉 token） */}

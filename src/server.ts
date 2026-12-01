@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks } from "./monitor.ts";
+import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats } from "./monitor.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   return new Router(cfg);
@@ -89,10 +89,12 @@ export function createServer(cfg: AppConfig) {
             name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
           }));
           const gw = router.status();
+          const instStats = new Map(getInstanceStats().map(s => [s.id, s]));
           const instances = cfg.instances.map(i => ({
             ...i,
             apiKey: i.apiKey ?? "",
             health: gw.health[i.id] ?? null,
+            stats: instStats.get(i.id) ?? { success: 0, failure: 0, total: 0, error_rate: 0, status: "idle" },
           }));
           // 模型页：按实例分组，每个实例有自己的模型开关（颗粒度在实例级）
           const perInstance = cfg.instances.map(i => {

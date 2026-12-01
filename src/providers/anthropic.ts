@@ -122,21 +122,21 @@ export class AnthropicTemplate implements Template {
       });
       const ms = Date.now() - t0;
       if (!resp.ok || !resp.body) {
-        record(resp.status, this.type);
+        record(resp.status, this.type, undefined, instance.id);
         const h: Record<string, string> = {};
         const ct = resp.headers.get("content-type");
         if (ct) h["content-type"] = ct;
         return { status: resp.status, body: resp.body, headers: h };
       }
       // Claude SSE → OpenAI SSE
-      record(200, this.type);
+      record(200, this.type, undefined, instance.id);
       return {
         status: 200,
         body: claudeToOpenAIStream(resp.body, model),
         headers: { "content-type": "text/event-stream; charset=utf-8" },
       };
     } catch (e) {
-      record(502, this.type, String(e).slice(0, 120));
+      record(502, this.type, String(e).slice(0, 120), instance.id);
       return { status: 502, body: null };
     }
   }

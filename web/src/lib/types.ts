@@ -41,6 +41,8 @@ export interface InstanceInfo {
   /** 该实例禁用的模型（空 = 全部开放） */
   disabledModels?: string[];
   health: { cooldownLeftMs: number; fails: number } | null;
+  /** 实例级成功/失败计数（内存，重启不清零） */
+  stats?: { success: number; failure: number; total: number; error_rate: number; status: 'healthy' | 'degraded' | 'error' | 'idle' };
 }
 
 export interface ConfigResponse {

@@ -22,6 +22,17 @@ export interface ProviderStat {
   errors: number;
 }
 
+/** 实例级统计（每个供应商实例自己的红绿灯） */
+export interface InstanceStat {
+  id: string;
+  template: string;
+  success: number;
+  failure: number;
+  total: number;
+  error_rate: number;
+  status: "healthy" | "degraded" | "error" | "idle";
+}
+
 /** 10 分钟桶 × 20 = 200 分钟滚动窗口（照 CPA recentRequests） */
 const BLOCK_COUNT = 20;
 const BLOCK_MS = 10 * 60 * 1000;
@@ -31,6 +42,8 @@ export interface StatusBlock { state: BlockState; success: number; failure: numb
 interface Persisted {
   overview: Overview;
   providers: Record<string, { total: number; errors: number }>;
+  /** 实例级：id → {success, failure} */
+  instances: Record<string, { success: number; failure: number; template: string }>;
   /** 按 10 分钟对齐的桶（时间戳 → {success, failed}） */
   blocks: Record<string, { success: number; failed: number }>;
 }
@@ -42,6 +55,7 @@ const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
 const emptyOverview = (): Overview => ({ total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 });
 let overview: Overview = emptyOverview();
 let byProvider = new Map<string, { total: number; errors: number }>();
+let byInstance = new Map<string, { success: number; failure: number; template: string }>();
 let blocks = new Map<number, { success: number; failed: number }>();
 let dirReady = false;
 
@@ -61,6 +75,7 @@ export function loadCounters(): void {
     const d = JSON.parse(readFileSync(COUNTERS(), "utf8")) as Persisted;
     if (d.overview) overview = { ...emptyOverview(), ...d.overview };
     if (d.providers) byProvider = new Map(Object.entries(d.providers));
+    if (d.instances) byInstance = new Map(Object.entries(d.instances));
     if (d.blocks) blocks = new Map(Object.entries(d.blocks).map(([k, v]) => [Number(k), v]));
   } catch { /* 损坏则从头计 */ }
 }
@@ -71,14 +86,15 @@ function persist(): void {
     ensureDir();
     const d: Persisted = {
       overview, providers: Object.fromEntries(byProvider),
+      instances: Object.fromEntries(byInstance),
       blocks: Object.fromEntries([...blocks].map(([k, v]) => [String(k), v])),
     };
     writeFileSync(COUNTERS(), JSON.stringify(d, null, 2));
   } catch { /* 落盘失败不影响转发 */ }
 }
 
-/** 记一次请求。provider = 供应商(模板)名。 */
-export function record(status: number, provider: string, error?: string): void {
+/** 记一次请求。provider = 供应商(模板)名；instanceId = 具体实例 id（可选，用于实例级红绿灯）。 */
+export function record(status: number, provider: string, error?: string, instanceId?: string): void {
   const failed = status !== 200;
   overview.total_requests++;
   if (failed) overview.error_count++; else overview.success_count++;
@@ -89,6 +105,14 @@ export function record(status: number, provider: string, error?: string): void {
   p.total++;
   if (failed) p.errors++;
   byProvider.set(provider, p);
+
+  // 实例级计数（每个实例自己的成功/失败）
+  if (instanceId) {
+    const inst = byInstance.get(instanceId) ?? { success: 0, failure: 0, template: provider };
+    if (failed) inst.failure++; else inst.success++;
+    inst.template = provider;
+    byInstance.set(instanceId, inst);
+  }
 
   // 10 分钟桶累计（滚动窗口）
   const bk = blockStart(Date.now());
@@ -136,10 +160,22 @@ export function getProviderStats(): ProviderStat[] {
   }).sort((a, b) => b.total_requests - a.total_requests);
 }
 
+/** 实例级红绿灯：每个实例的成功/失败计数 + 状态 */
+export function getInstanceStats(): InstanceStat[] {
+  return [...byInstance.entries()].map(([id, s]) => {
+    const total = s.success + s.failure;
+    const errorRate = total ? Math.round((s.failure / total) * 10000) / 100 : 0;
+    const status: InstanceStat["status"] =
+      total === 0 ? "idle" : errorRate > 10 ? "error" : errorRate > 0 ? "degraded" : "healthy";
+    return { id, template: s.template, success: s.success, failure: s.failure, total, error_rate: errorRate, status };
+  }).sort((a, b) => b.total - a.total);
+}
+
 /** 清空内存计数（模拟进程重启；不碰磁盘，loadCounters 会从磁盘读回） */
 export function resetMonitor(): void {
   overview = emptyOverview();
   byProvider.clear();
+  byInstance.clear();
   blocks.clear();
 }
 
@@ -147,6 +183,7 @@ export function resetMonitor(): void {
 export function wipeCounters(): void {
   overview = emptyOverview();
   byProvider.clear();
+  byInstance.clear();
   blocks.clear();
-  try { if (existsSync(COUNTERS())) writeFileSync(COUNTERS(), JSON.stringify({ overview, providers: {}, blocks: {} })); } catch { /* ignore */ }
+  try { if (existsSync(COUNTERS())) writeFileSync(COUNTERS(), JSON.stringify({ overview, providers: {}, instances: {}, blocks: {} })); } catch { /* ignore */ }
 }

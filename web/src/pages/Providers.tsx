@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, AlertCircle } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Dialog } from '@/components/ui/dialog'
+import { PageHeader } from '@/components/PageHeader'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
 /**
@@ -51,27 +52,45 @@ export default function Providers() {
     return !!(i.apiKey || i.proxy)
   }
 
+  /** 实例红绿灯：状态胶囊 + 成功/失败计数 */
   const Badge = ({ i, tplType }: { i: InstanceInfo; tplType: string }) => {
+    const st = i.stats
     if (i.health && i.health.cooldownLeftMs > 0)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-500/15 text-red-400"><XCircle className="w-3 h-3" />冷却中 {Math.ceil(i.health.cooldownLeftMs / 1000)}s</span>
     if (!i.enabled)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-500/15 text-gray-400"><PauseCircle className="w-3 h-3" />停用</span>
     if (!isConfigured(i, tplType))
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-500/15 text-amber-400"><AlertCircle className="w-3 h-3" />未配置</span>
-    if (i.proxy || i.apiKey)
-      return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-blue-500/15 text-blue-400"><CheckCircle className="w-3 h-3" />已配置</span>
-    return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-emerald-500/15 text-emerald-400"><CheckCircle className="w-3 h-3" />就绪</span>
+    // 已配置：按实例计数显示红绿灯
+    const tone = !st || st.total === 0 ? 'bg-gray-500/15 text-gray-400'
+      : st.status === 'error' ? 'bg-red-500/15 text-red-400'
+      : st.status === 'degraded' ? 'bg-amber-500/15 text-amber-400'
+      : 'bg-emerald-500/15 text-emerald-400'
+    return (
+      <span className="inline-flex items-center gap-2">
+        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ${tone}`}>
+          <CheckCircle className="w-3 h-3" />
+          {st && st.total > 0 ? `${st.success} 成功 / ${st.failure} 失败` : '就绪'}
+        </span>
+        {st && st.total > 0 && (
+          <span className="text-xs text-gray-500">{st.error_rate}%</span>
+        )}
+      </span>
+    )
   }
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold">供应商</h1>
-          <p className="text-sm text-gray-400 mt-1">每种模板可开多个实例，各自独立代理与密钥。同一会话固定用一个实例。</p>
-        </div>
-        <button onClick={load} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1"><RefreshCw className="w-4 h-4" />刷新</button>
-      </div>
+      <PageHeader
+        icon={Server}
+        title="供应商"
+        subtitle="每种模板可开多个实例，各自独立代理与密钥。同一会话固定用一个实例。"
+        actions={
+          <button onClick={load} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+            <RefreshCw className="w-4 h-4" />刷新
+          </button>
+        }
+      />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
       {/* 免费 / 付费 分页 */}
