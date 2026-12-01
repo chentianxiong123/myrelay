@@ -2,87 +2,42 @@
   "bind": "127.0.0.1",
   "port": 8787,
   "token": "change-me-if-exposed",
-  "default": "zen",
+  "default": "opencodezen",
   "strategy": "sticky",
-  "stickyLimit": 1,
-  "sessionTtlMs": 3600000,
-  "providers": {
-    "zen": {
-      "kind": "zen",
-      "template": "wire_meta.json",
+  "cooldownMs": 30000,
+  "templates": {
+    "opencodezen": {
+      "type": "opencodezen",
       "upstream": "https://opencode.ai/inference/openai/v1",
-      "user_agent": "opencode/latest/2.2.3/cli",
-      "models": [
-        "big-pickle",
-        "deepseek-v4.1-flash-free"
-      ]
+      "user_agent": "opencode/latest/2.1.1/cli",
+      "models": ["big-pickle", "hy4-flash-free", "deepseek-v4.1-flash-free"]
     },
-    "groq": {
-      "kind": "openai",
-      "base_url": "https://api.groq.com/openai/v1",
-      "api_key": "YOUR_KEY",
-      "models": [
-        "llama-3.3-70b-versatile"
-      ]
+    "cloudflare": {
+      "type": "cloudflare",
+      "upstream": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+      "models": ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]
     },
-    "nvidia": {
-      "kind": "openai",
-      "base_url": "https://integrate.api.nvidia.com/v1",
-      "api_key": "YOUR_KEY",
-      "models": [
-        "deepseek-ai/deepseek-v3.1"
-      ]
+    "codebuddy": {
+      "type": "codebuddy",
+      "upstream": "https://copilot.tencent.com/v2",
+      "models": ["glm-5.2", "minimax-m3"]
     },
-    "local": {
-      "kind": "openai",
-      "base_url": "http://127.0.0.1:11434/v1",
-      "api_key": "ollama",
-      "models": [
-        "qwen3:8b"
-      ]
+    "qoder": {
+      "type": "qoder",
+      "upstream": "https://api3.qoder.sh",
+      "models": ["ultimate", "auto", "performance", "efficient", "lite"]
+    },
+    "openai": {
+      "type": "openai",
+      "upstream": "https://api.groq.com/openai/v1",
+      "models": ["llama-3.3-70b-versatile"]
     }
   },
-  "proxy": {
-    "strategy": "round-robin",
-    "cooldownMs": 30000,
-    "connections": [
-      {
-        "id": "anon-ipv4",
-        "name": "匿名+ipv4代理",
-        "auth": {
-          "type": "public"
-        },
-        "sessionSeed": "seed-a",
-        "egress": {
-          "type": "proxy",
-          "proxyUrl": "http://user:pass@1.2.3.4:8080",
-          "noProxy": "localhost,127.0.0.1"
-        }
-      },
-      {
-        "id": "anon-ipv6",
-        "name": "匿名+ipv6代理",
-        "auth": {
-          "type": "public"
-        },
-        "sessionSeed": "seed-b",
-        "egress": {
-          "type": "proxy",
-          "proxyUrl": "http://[2001:db8::1]:8080"
-        }
-      },
-      {
-        "id": "key-direct",
-        "name": "带key+直连",
-        "auth": {
-          "type": "key",
-          "apiKey": "YOUR_ZEN_KEY"
-        },
-        "egress": {
-          "type": "direct"
-        }
-      }
-    ]
-  },
-  "cooldownMs": 30000
+  "instances": [
+    { "id": "oz-direct", "template": "opencodezen", "name": "匿名直连", "enabled": true, "proxy": "" },
+    { "id": "cf-1", "template": "cloudflare", "name": "Cloudflare免费", "enabled": true, "apiKey": "YOUR_CF_TOKEN" },
+    { "id": "cb-1", "template": "codebuddy", "name": "CodeBuddy", "enabled": true, "apiKey": "YOUR_CODEBUDDY_TOKEN" },
+    { "id": "qd-1", "template": "qoder", "name": "Qoder", "enabled": true, "apiKey": "pt-YOUR_QODER_PAT" },
+    { "id": "gk-1", "template": "openai", "name": "Groq", "enabled": true, "apiKey": "YOUR_KEY" }
+  ]
 }
