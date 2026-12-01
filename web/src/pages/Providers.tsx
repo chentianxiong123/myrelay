@@ -160,7 +160,7 @@ export default function Providers() {
                 )
               })}
               {/* 添加实例：点开弹窗 */}
-              <button onClick={() => { setAdding(t.name); setNewDraft({ name: '', proxy: '', apiKey: '' }) }}
+              <button onClick={() => { setAdding(t.name); setNewDraft({ name: '', proxy: '', apiKey: '' }); setShowKey(false) }}
                 className="min-h-24 border border-dashed border-gray-700 hover:border-emerald-500 text-gray-500 hover:text-emerald-300 rounded-lg flex flex-col items-center justify-center gap-1 text-sm">
                 <Plus className="w-5 h-5" /> 添加实例
               </button>
@@ -296,8 +296,16 @@ export default function Providers() {
           </div>
           <div>
             <label className="text-xs text-gray-400 block mb-1">API 密钥（可空）</label>
-            <input value={newDraft.apiKey} onChange={e => setNewDraft({ ...newDraft, apiKey: e.target.value })}
-              placeholder="留空则用公共免费层" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
+            <div className="relative">
+              <input type={showKey ? 'text' : 'password'} value={newDraft.apiKey}
+                onChange={e => setNewDraft({ ...newDraft, apiKey: e.target.value })}
+                placeholder="留空则用公共免费层"
+                className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 pr-14 text-sm font-mono" />
+              <button type="button" onClick={() => setShowKey(!showKey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded text-gray-300">
+                {showKey ? '隐藏' : '显示'}
+              </button>
+            </div>
           </div>
         </div>
         <div className="flex gap-2 justify-end mt-5 pt-4 border-t border-gray-800">

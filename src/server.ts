@@ -167,6 +167,8 @@ export function createServer(cfg: AppConfig) {
         const hasVersion = /\/v\d+[a-z]*$/i.test(base);
         const url = hasVersion ? `${base}/models` : `${base}/v1/models`;
 
+        // 优先用实例自己的 key 探测：上游按账号决定展示哪些模型，
+        // 带 key 拿到的清单才是这个账号真实可用的
         const headers: Record<string, string> = {};
         const key = inst.apiKey || "";
         if (tpl.type === "anthropic") {
