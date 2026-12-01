@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  */
 export interface TemplateConfig {
   /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
-  type: "opencodezen" | "openai" | "cloudflare";
+  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder";
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
   upstream?: string;
   /** 伪造的 User-Agent（opencodezen 用） */
