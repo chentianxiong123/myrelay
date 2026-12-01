@@ -68,6 +68,12 @@ export default function Providers() {
 
   /** 实例红绿灯：状态胶囊 + 成功/失败计数 */
   const keyUrl = selected ? cfg?.templates.find(t => t.name === selected.template)?.keyUrl : ''
+  // 当前分页下被隐藏的停用实例数量
+  const hiddenCount = (cfg?.instances ?? []).filter(i => {
+    if (i.enabled !== false) return false
+    const t = cfg?.templates.find(x => x.name === i.template)
+    return (t?.tier ?? 'free') === tier
+  }).length
 
   const Badge = ({ i, tpl }: { i: InstanceInfo; tpl: TemplateInfo }) => {
     const st = i.stats
@@ -119,8 +125,12 @@ export default function Providers() {
         ))}
       </div>
 
-      {cfg?.templates.filter(t => (t.tier ?? 'free') === tier).map((t: TemplateInfo) => {
-        const insts = cfg.instances.filter(i => i.template === t.name)
+      {cfg?.templates
+        .filter(t => (t.tier ?? 'free') === tier)
+        .map((t: TemplateInfo) => ({ t, insts: cfg.instances.filter(i => i.template === t.name && i.enabled !== false) }))
+        // 停用的不显示：模板下没有启用实例就整段跳过
+        .filter(({ insts }) => insts.length > 0)
+        .map(({ t, insts }) => {
         const ready = insts.filter(i => isConfigured(i, t)).length
         return (
           <section key={t.name} className="mb-8">
@@ -167,7 +177,12 @@ export default function Providers() {
           </section>
         )
       })}
-      <p className="mt-3 text-xs text-gray-600">全部改动写入 config.json，需重启服务生效。健康检查由网关自身管理（失败自动冷却）。</p>
+      {hiddenCount > 0 && (
+        <p className="mt-3 text-xs text-gray-600">
+          已隐藏 {hiddenCount} 个停用实例。要重新启用，去「设置 → 供应商管理」打开。
+        </p>
+      )}
+      <p className="mt-2 text-xs text-gray-600">全部改动写入 config.json，需重启服务生效。健康检查由网关自身管理（失败自动冷却）。</p>
 
       {selected && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setSelected(null)}>
