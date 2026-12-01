@@ -57,7 +57,7 @@ export default function App() {
       </aside>
       <main className="flex-1 p-6 overflow-auto">
         <Suspense fallback={<div className="text-gray-500 text-sm p-8 text-center">加载中…</div>}>
-          {page === 'dashboard' && <Dashboard />}
+          {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
           {page === 'providers' && <Providers />}
           {page === 'settings' && <SettingsPage />}
         </Suspense>

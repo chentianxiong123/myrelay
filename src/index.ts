@@ -1,6 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
-import { loadCounters } from "./monitor.ts";
+import { configureStats, loadCounters } from "./monitor.ts";
 
 /**
  * myrelay 入口。
@@ -9,6 +9,7 @@ import { loadCounters } from "./monitor.ts";
  *   bun run src/index.ts
  */
 const cfg = loadConfig();
+configureStats(cfg.stats); // 先确定状态桶粒度，再读历史计数（粒度变化时旧桶会被忽略）
 loadCounters(); // 累计计数从磁盘读回（重启不清零）
 const server = createServer(cfg);
 
@@ -16,7 +17,8 @@ const rt = typeof Bun !== "undefined" ? `bun/${Bun.version}` : `node/${process.v
 console.log(
   `[${new Date().toISOString().slice(11, 19)}] myrelay listening on ${cfg.bind}:${cfg.port} ` +
     `templates=[${Object.keys(cfg.templates).join(",")}] instances=${cfg.instances.length} ` +
-    `strategy=${cfg.strategy} cooldownMs=${cfg.cooldownMs} runtime=${rt}`,
+    `strategy=${cfg.strategy} cooldownMs=${cfg.cooldownMs} ` +
+    `stats=${cfg.stats.blockCount}x${cfg.stats.blockMinutes}m runtime=${rt}`,
 );
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

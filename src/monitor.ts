@@ -5,7 +5,8 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { projectRoot } from "./config.ts";
+import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot } from "./config.ts";
+import type { StatsConfig } from "./config.ts";
 
 export interface Overview {
   total_requests: number;
@@ -33,13 +34,11 @@ export interface InstanceStat {
   status: "healthy" | "degraded" | "error" | "idle";
 }
 
-/** 状态块参数（前端标题据此显示，不再写死） */
-export const STATUS_BLOCK_COUNT = 20;
-export const STATUS_BLOCK_MS = 10 * 60 * 1000;
+export interface ResolvedStatsConfig extends StatsConfig {
+  /** 每格毫秒数，由 blockMinutes 换算 */
+  blockMs: number;
+}
 
-/** 10 分钟桶 × 20 = 200 分钟滚动窗口（照 CPA recentRequests） */
-const BLOCK_COUNT = 20;
-const BLOCK_MS = 10 * 60 * 1000;
 export type BlockState = "idle" | "success" | "failure" | "mixed";
 export interface StatusBlock { state: BlockState; success: number; failure: number; start: number }
 
@@ -48,8 +47,9 @@ interface Persisted {
   providers: Record<string, { total: number; errors: number }>;
   /** 实例级：id → {success, failure} */
   instances: Record<string, { success: number; failure: number; template: string }>;
-  /** 按 10 分钟对齐的桶（时间戳 → {success, failed}） */
+  /** 状态桶（时间戳 → {success, failed}）；blockMs 用于切换粒度后丢弃旧桶 */
   blocks: Record<string, { success: number; failed: number }>;
+  blockMs?: number;
 }
 
 const LOG_DIR = () => join(projectRoot(), "logs");
@@ -62,9 +62,25 @@ let byProvider = new Map<string, { total: number; errors: number }>();
 let byInstance = new Map<string, { success: number; failure: number; template: string }>();
 let blocks = new Map<number, { success: number; failed: number }>();
 let dirReady = false;
+let statsConfig: ResolvedStatsConfig = {
+  ...DEFAULT_STATS_CONFIG,
+  blockMs: DEFAULT_STATS_CONFIG.blockMinutes * 60 * 1000,
+};
 
-/** 把时间戳对齐到 10 分钟桶的起点 */
-function blockStart(ts: number): number { return Math.floor(ts / BLOCK_MS) * BLOCK_MS; }
+/** 启动时应用 config.json 的 stats 配置。只改格数可保留旧桶；改时间粒度则不能沿用旧桶。 */
+export function configureStats(config?: Partial<StatsConfig> | null): void {
+  const next = normalizeStatsConfig(config);
+  const blockMs = next.blockMinutes * 60 * 1000;
+  if (blockMs !== statsConfig.blockMs) blocks.clear();
+  statsConfig = { ...next, blockMs };
+}
+
+export function getStatsConfig(): ResolvedStatsConfig {
+  return { ...statsConfig };
+}
+
+/** 把时间戳对齐到当前配置的桶起点 */
+function blockStart(ts: number): number { return Math.floor(ts / statsConfig.blockMs) * statsConfig.blockMs; }
 
 function ensureDir(): void {
   if (dirReady) return;
@@ -80,7 +96,11 @@ export function loadCounters(): void {
     if (d.overview) overview = { ...emptyOverview(), ...d.overview };
     if (d.providers) byProvider = new Map(Object.entries(d.providers));
     if (d.instances) byInstance = new Map(Object.entries(d.instances));
-    if (d.blocks) blocks = new Map(Object.entries(d.blocks).map(([k, v]) => [Number(k), v]));
+    // 旧文件没有 blockMs 时按历史默认的 10 分钟桶处理；粒度不同则不读旧桶，避免错位。
+    const savedBlockMs = d.blockMs ?? DEFAULT_STATS_CONFIG.blockMinutes * 60 * 1000;
+    blocks = savedBlockMs === statsConfig.blockMs && d.blocks
+      ? new Map(Object.entries(d.blocks).map(([k, v]) => [Number(k), v]))
+      : new Map();
   } catch { /* 损坏则从头计 */ }
 }
 
@@ -92,6 +112,7 @@ function persist(): void {
       overview, providers: Object.fromEntries(byProvider),
       instances: Object.fromEntries(byInstance),
       blocks: Object.fromEntries([...blocks].map(([k, v]) => [String(k), v])),
+      blockMs: statsConfig.blockMs,
     };
     writeFileSync(COUNTERS(), JSON.stringify(d, null, 2));
   } catch { /* 落盘失败不影响转发 */ }
@@ -118,13 +139,13 @@ export function record(status: number, provider: string, error?: string, instanc
     byInstance.set(instanceId, inst);
   }
 
-  // 10 分钟桶累计（滚动窗口）
+  // 按配置粒度累计（滚动窗口）
   const bk = blockStart(Date.now());
   const b = blocks.get(bk) ?? { success: 0, failed: 0 };
   if (failed) b.failed++; else b.success++;
   blocks.set(bk, b);
   // 丢掉窗口外的旧桶
-  const cutoff = bk - BLOCK_COUNT * BLOCK_MS;
+  const cutoff = bk - statsConfig.blockCount * statsConfig.blockMs;
   for (const k of blocks.keys()) if (k < cutoff) blocks.delete(k);
 
   persist();
@@ -138,13 +159,13 @@ export function record(status: number, provider: string, error?: string, instanc
 
 export function getOverview(): Overview { return { ...overview }; }
 
-/** 20 个 10 分钟块的状态（照 CPA statusBarDataFromRecentRequests） */
+/** 按配置返回状态块（默认 20 个 × 10 分钟，照 CPA statusBarDataFromRecentRequests） */
 export function getStatusBlocks(): StatusBlock[] {
   const now = Date.now();
   const current = blockStart(now);
   const out: StatusBlock[] = [];
-  for (let i = BLOCK_COUNT - 1; i >= 0; i--) {
-    const start = current - i * BLOCK_MS;
+  for (let i = statsConfig.blockCount - 1; i >= 0; i--) {
+    const start = current - i * statsConfig.blockMs;
     const b = blocks.get(start) ?? { success: 0, failed: 0 };
     const total = b.success + b.failed;
     const state: BlockState = total === 0 ? "idle"

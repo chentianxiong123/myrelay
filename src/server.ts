@@ -1,9 +1,9 @@
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot } from "./config.ts";
+import { projectRoot, normalizeStatsConfig } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, STATUS_BLOCK_COUNT, STATUS_BLOCK_MS } from "./monitor.ts";
+import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats } from "./monitor.ts";
 import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 
@@ -78,8 +78,8 @@ export function createServer(cfg: AppConfig) {
         // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
         if (path === "/api/stats/summary") return json(200, getOverview());
         if (path === "/api/stats/blocks") {
-          // 带上块参数，前端标题不再写死「200 分钟/10 分钟」
-          return json(200, { blocks: getStatusBlocks(), blockMs: STATUS_BLOCK_MS, blockCount: STATUS_BLOCK_COUNT });
+          // 块数与粒度来自 config.json 的 stats，前端标题不再写死
+          return json(200, { blocks: getStatusBlocks(), ...getStatsConfig() });
         }
         if (path === "/api/stats/providers") {
           // 请求数来自 monitor；状态来自 Gateway 真实实例健康（不是错误率推算）
@@ -136,6 +136,13 @@ export function createServer(cfg: AppConfig) {
           return json(200, {
             templates, instances,
             gatewayAuth,
+            settings: {
+              bind: cfg.bind,
+              port: cfg.port,
+              strategy: cfg.strategy,
+              cooldownMs: cfg.cooldownMs,
+              stats: getStatsConfig(),
+            },
             models: router.modelList(),       // /v1/models（已过滤）
             perInstance,                      // 面板用：逐实例模型开关
             stickyCount: Object.keys(gw.sticky).length,
@@ -200,6 +207,27 @@ export function createServer(cfg: AppConfig) {
           if (tokens?.length) raw.tokens = tokens; else delete raw.tokens;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, token, tokens: tokens ?? [], note: "需重启服务生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+
+      if (req.method === "POST" && path === "/api/settings/stats") {
+        // 概览状态窗口：写 config.json，并立即应用到当前进程（改粒度会丢弃旧时间桶）
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const stats = normalizeStatsConfig({
+          blockCount: body.blockCount,
+          blockMinutes: body.blockMinutes,
+        });
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.stats = stats;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          cfg.stats = { ...stats };
+          configureStats(stats);
+          return json(200, { ok: true, stats, note: "已写入 config.json 并立即生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
