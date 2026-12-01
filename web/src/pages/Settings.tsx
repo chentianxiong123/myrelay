@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Settings, Activity, Server, CheckCircle, XCircle, Search } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
+import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 import type { ConfigResponse } from '@/lib/types'
 
@@ -41,7 +42,7 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold flex items-center gap-2 mb-6"><Settings className="w-6 h-6 text-emerald-400" /> 设置</h1>
+      <PageHeader icon={Settings} title="设置" subtitle="服务信息、接口地址与供应商开关" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
       <div className="bg-gray-900 border border-gray-800 rounded-lg p-5 space-y-4 max-w-2xl">

@@ -36,10 +36,10 @@ export class QoderTemplate implements Template {
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
       if (ct) h["content-type"] = ct;
-      record(resp.status, this.type);
+      record(resp.status, this.type, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {
-      record(502, this.type, String(e).slice(0, 120));
+      record(502, this.type, String(e).slice(0, 120), instance.id);
       return { status: 502, body: null };
     }
   }
