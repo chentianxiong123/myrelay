@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, AlertCircle } from 'lucide-react'
+import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2, AlertCircle, Radar } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Dialog } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/PageHeader'
@@ -14,8 +14,10 @@ export default function Providers() {
   const [tier, setTier] = useState<'free' | 'paid'>('free')
   const [msg, setMsg] = useState('')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
-  const [draft, setDraft] = useState({ proxy: '', apiKey: '', enabled: true, disabledModels: [] as string[] })
+  const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: true, disabledModels: [] as string[] })
   const [showKey, setShowKey] = useState(false)
+  const [probing, setProbing] = useState(false)
+  const [probeResult, setProbeResult] = useState<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number } | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '' })
 
@@ -24,9 +26,21 @@ export default function Providers() {
 
   const open = (i: InstanceInfo) => {
     setSelected(i)
-    setDraft({ proxy: i.proxy, apiKey: i.apiKey, enabled: i.enabled, disabledModels: i.disabledModels ?? [] })
-    setShowKey(true)
+    setDraft({ ...i, proxy: i.proxy ?? '', apiKey: i.apiKey ?? '', enabled: i.enabled, disabledModels: i.disabledModels ?? [] })
+    setShowKey(false)
   }
+  const probe = async (id: string) => {
+    setProbing(true); setProbeResult(null)
+    try { setProbeResult(await api.probeModels(id)) }
+    catch (e: any) { setProbeResult({ ok: false, url: '', error: e.message }) }
+    setProbing(false)
+  }
+
+  const adoptProbe = () => {
+    if (!probeResult?.models?.length) return
+    setMsg(`已记下 ${probeResult.models.length} 个模型名（模板模型列表在 config.json 里改）`)
+  }
+
   const save = async () => {
     if (!selected) return
     try {
@@ -53,6 +67,8 @@ export default function Providers() {
   }
 
   /** 实例红绿灯：状态胶囊 + 成功/失败计数 */
+  const keyUrl = selected ? cfg?.templates.find(t => t.name === selected.template)?.keyUrl : ''
+
   const Badge = ({ i, tplType }: { i: InstanceInfo; tplType: string }) => {
     const st = i.stats
     if (i.health && i.health.cooldownLeftMs > 0)
@@ -162,17 +178,79 @@ export default function Providers() {
             <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
               <input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />启用此实例
             </label>
-            <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连，http/socks5，支持 ipv6）</label>
-            <input value={draft.proxy} onChange={e => setDraft({ ...draft, proxy: e.target.value })}
-              placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono mb-4" />
-            <label className="text-xs text-gray-400 block mb-1">API 密钥（留空即清空）</label>
-            <div className="relative mb-5">
-              <input type={showKey ? 'text' : 'password'} value={draft.apiKey} onChange={e => setDraft({ ...draft, apiKey: e.target.value })}
-                placeholder="无密钥" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 pr-10 text-sm font-mono" />
-              <button type="button" onClick={() => setShowKey(!showKey)} className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded text-gray-300">
-                {showKey ? '隐藏' : '显示'}
-              </button>
+            {/* 模板特化凭据字段 */}
+            {(cfg?.templates.find(t => t.name === selected.template)?.fields ?? [{ key: 'apiKey', label: 'API 密钥', secret: true }]).map((f) => (
+              <div key={f.key} className="mb-4">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-gray-400">
+                    {f.label}{f.required && <span className="text-red-400 ml-0.5">*</span>}
+                  </label>
+                  {f.key === 'apiKey' && keyUrl && (
+                    <a href={keyUrl} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 hover:underline">获取密钥 ↗</a>
+                  )}
+                </div>
+                {f.secret ? (
+                  <div className="relative">
+                    <input type={showKey ? 'text' : 'password'} value={draft[f.key] ?? ''}
+                      onChange={e => setDraft({ ...draft, [f.key]: e.target.value })}
+                      placeholder={f.placeholder ?? ''}
+                      className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 pr-14 text-sm font-mono" />
+                    <button type="button" onClick={() => setShowKey(!showKey)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded text-gray-300">
+                      {showKey ? '隐藏' : '显示'}
+                    </button>
+                  </div>
+                ) : (
+                  <input value={draft[f.key] ?? ''} onChange={e => setDraft({ ...draft, [f.key]: e.target.value })}
+                    placeholder={f.placeholder ?? ''}
+                    className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
+                )}
+              </div>
+            ))}
+
+            <div className="mb-5">
+              <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连，http/socks5，支持 ipv6）</label>
+              <input value={draft.proxy ?? ''} onChange={e => setDraft({ ...draft, proxy: e.target.value })}
+                placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
             </div>
+            {/* 上游模型探测 */}
+            <div className="mb-4 border border-gray-700 rounded-lg p-3 bg-gray-800/30">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-gray-300 font-semibold">探测上游模型</div>
+                  <div className="text-xs text-gray-500">用当前凭据打上游 /models，看真实可用清单</div>
+                </div>
+                <button onClick={() => probe(selected.id)} disabled={probing}
+                  className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded flex items-center gap-1">
+                  <Radar className="w-3.5 h-3.5" />{probing ? '探测中…' : '探测'}
+                </button>
+              </div>
+              {probeResult && (
+                <div className="mt-2 text-xs">
+                  {probeResult.ok ? (
+                    <>
+                      <div className="text-emerald-400 mb-1">
+                        上游返回 {probeResult.count} 个模型
+                        <span className="text-gray-500 ml-2 font-mono">{probeResult.url}</span>
+                      </div>
+                      <div className="max-h-32 overflow-y-auto bg-gray-900 rounded p-2 font-mono text-gray-400">
+                        {(probeResult.models ?? []).slice(0, 60).map((m: string) => <div key={m}>{m}</div>)}
+                        {(probeResult.models?.length ?? 0) > 60 && <div className="text-gray-600">…还有 {(probeResult.models?.length ?? 0) - 60} 个</div>}
+                      </div>
+                      <button onClick={() => adoptProbe()} className="mt-2 px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-gray-200">
+                        把探测到的模型写入模板
+                      </button>
+                    </>
+                  ) : (
+                    <div className="text-red-400">
+                      探测失败（HTTP {probeResult.status ?? '?'}）：{probeResult.error}
+                      <div className="text-gray-500 font-mono mt-1">{probeResult.url}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* 模型筛选：该实例开放哪些模型 */}
             <div className="mb-5">
               <div className="flex items-center justify-between mb-2">
@@ -189,7 +267,7 @@ export default function Providers() {
                     <label key={m} className="flex items-center justify-between px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-800/50">
                       <span className="font-mono text-emerald-300">{m}</span>
                       <input type="checkbox" checked={on}
-                        onChange={e => setDraft(d => ({ ...d, disabledModels: e.target.checked ? d.disabledModels.filter(x => x !== m) : [...d.disabledModels, m] }))} />
+                        onChange={e => setDraft(d => ({ ...d, disabledModels: e.target.checked ? d.disabledModels.filter((x: string) => x !== m) : [...d.disabledModels, m] }))} />
                     </label>
                   );
                 })}

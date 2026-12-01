@@ -77,6 +77,11 @@ export function chatResToClaude(res: Record<string, any>, model: string): Record
   const choice = res.choices?.[0] ?? {};
   const msg = choice.message ?? {};
   const content: any[] = [];
+  // 推理模型：reasoning_content 映射成 Claude 的 thinking block（放最前）
+  const reasoning = msg.reasoning_content ?? msg.reasoning;
+  if (typeof reasoning === "string" && reasoning) {
+    content.push({ type: "thinking", thinking: reasoning });
+  }
   if (msg.content) content.push({ type: "text", text: String(msg.content) });
   for (const tc of msg.tool_calls ?? []) {
     content.push({
@@ -105,6 +110,7 @@ export function chatStreamToClaude(upstream: ReadableStream<Uint8Array>, model: 
   let started = false;
   let blockIdx = 0;
   let textOpen = false;
+  let thinkOpen = false;
   const toolByKey = new Map<number, { id: string; name: string; args: string }>();
 
   return new ReadableStream<Uint8Array>({
@@ -140,7 +146,21 @@ export function chatStreamToClaude(upstream: ReadableStream<Uint8Array>, model: 
 
             ensureStart();
 
+            // 推理增量 → thinking block（先于正文）
+            const rDelta = delta.reasoning_content ?? delta.reasoning;
+            if (typeof rDelta === "string" && rDelta) {
+              if (!thinkOpen) {
+                thinkOpen = true;
+                send("content_block_start", { type: "content_block_start", index: blockIdx, content_block: { type: "thinking", thinking: "" } });
+              }
+              send("content_block_delta", { type: "content_block_delta", index: blockIdx, delta: { type: "thinking_delta", thinking: rDelta } });
+            }
+
             if (delta.content) {
+              if (thinkOpen) {
+                send("content_block_stop", { type: "content_block_stop", index: blockIdx });
+                thinkOpen = false; blockIdx++;
+              }
               if (!textOpen) {
                 textOpen = true;
                 send("content_block_start", { type: "content_block_start", index: blockIdx, content_block: { type: "text", text: "" } });
@@ -174,6 +194,7 @@ export function chatStreamToClaude(upstream: ReadableStream<Uint8Array>, model: 
             }
 
             if (finish) {
+              if (thinkOpen) { send("content_block_stop", { type: "content_block_stop", index: blockIdx }); thinkOpen = false; blockIdx++; }
               if (textOpen) { send("content_block_stop", { type: "content_block_stop", index: blockIdx }); textOpen = false; }
               for (let i = 0; i < toolByKey.size; i++) {
                 send("content_block_stop", { type: "content_block_stop", index: blockIdx });
@@ -288,6 +309,15 @@ export function chatResToResponses(res: Record<string, any>, model: string): Rec
   const msg = choice.message ?? {};
   const output: any[] = [];
 
+  // 推理模型：reasoning_content → reasoning item（summary）
+  const reasoning = msg.reasoning_content ?? msg.reasoning;
+  if (typeof reasoning === "string" && reasoning) {
+    output.push({
+      type: "reasoning", id: `rs_${Date.now().toString(36)}`,
+      summary: [{ type: "summary_text", text: reasoning }],
+    });
+  }
+
   if (msg.content) {
     output.push({
       type: "message", id: `msg_${Date.now().toString(36)}`, role: "assistant", status: "completed",
@@ -323,6 +353,8 @@ export function chatStreamToResponses(upstream: ReadableStream<Uint8Array>, mode
   let itemIdx = 0;
   let textItemId: string | null = null;
   let textSoFar = "";
+  let reasoningItemId: string | null = null;
+  let reasoningSoFar = "";
   const toolItems = new Map<number, { id: string; callId: string; name: string }>();
 
   return new ReadableStream<Uint8Array>({
@@ -354,6 +386,18 @@ export function chatStreamToResponses(upstream: ReadableStream<Uint8Array>, mode
             const delta = ev.choices?.[0]?.delta ?? {};
             const finish = ev.choices?.[0]?.finish_reason;
             ensureStart();
+
+            // 推理增量 → response.reasoning_summary_text.delta
+            const rDelta = delta.reasoning_content ?? delta.reasoning;
+            if (typeof rDelta === "string" && rDelta) {
+              if (!reasoningItemId) {
+                reasoningItemId = `rs_${Date.now().toString(36)}`;
+                send("response.output_item.added", { output_index: itemIdx, item: { type: "reasoning", id: reasoningItemId, summary: [] } });
+                send("response.reasoning_summary_part.added", { item_id: reasoningItemId, output_index: itemIdx, summary_index: 0, part: { type: "summary_text", text: "" } });
+              }
+              reasoningSoFar += rDelta;
+              send("response.reasoning_summary_text.delta", { item_id: reasoningItemId, output_index: itemIdx, summary_index: 0, delta: rDelta });
+            }
 
             if (delta.content) {
               if (!textItemId) {

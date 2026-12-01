@@ -23,6 +23,8 @@ export const api = {
   getBlocks: () => fetchJSON<StatusBlock[]>('/api/stats/blocks'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
+  probeModels: (instanceId: string) =>
+    postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number }>('/api/models/probe', { instanceId }),
   setGatewayKey: (action: 'generate' | 'set' | 'clear', token?: string) =>
     postJSON<{ ok: boolean; token?: string; note: string }>('/api/gateway/key', { action, token }),
   toggleProvider: (template: string, enabled: boolean) =>

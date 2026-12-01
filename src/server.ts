@@ -104,6 +104,8 @@ export function createServer(cfg: AppConfig) {
         if (path === "/api/config") {
           const templates = Object.entries(cfg.templates).map(([name, t]) => ({
             name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
+            fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
+            keyUrl: t.keyUrl ?? "",
           }));
           const gatewayAuth = { enabled: gatewayKeys.length > 0, keyCount: gatewayKeys.length };
           const gw = router.status();
@@ -142,6 +144,61 @@ export function createServer(cfg: AppConfig) {
         const { testProxy } = await import("./net.ts");
         const r = await testProxy(String(body.proxyUrl ?? ""));
         return json(200, r);
+      }
+
+      if (req.method === "POST" && path === "/api/models/probe") {
+        // 上游模型探测：用实例的凭据打它的 /models，返回真实可用模型清单
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const instId = String(body.instanceId ?? "");
+        const inst = cfg.instances.find(i => i.id === instId);
+        if (!inst) return json(404, { error: `unknown instance: ${instId}` });
+        const tpl = cfg.templates[inst.template];
+        if (!tpl) return json(404, { error: `unknown template: ${inst.template}` });
+
+        // 拼 /models 地址：去掉已知的结尾路径
+        let base = (tpl.upstream ?? "").replace(/\/$/, "");
+        if (tpl.type === "cloudflare" && inst.accountId) {
+          base = base.replace(/\{accountId\}/, String(inst.accountId))
+                     .replace(/\/accounts\/[^/]+\//, `/accounts/${inst.accountId}/`);
+          base = base.replace(/\/ai\/v1$/, "/ai/v1");
+        }
+        // 已有版本段（/v1 /v2 /v4 /v1beta ...）就直接接 /models，否则补 /v1
+        const hasVersion = /\/v\d+[a-z]*$/i.test(base);
+        const url = hasVersion ? `${base}/models` : `${base}/v1/models`;
+
+        const headers: Record<string, string> = {};
+        const key = inst.apiKey || "";
+        if (tpl.type === "anthropic") {
+          if (key) headers["x-api-key"] = key;
+          headers["anthropic-version"] = "2023-06-01";
+        } else if (key) {
+          headers["authorization"] = `Bearer ${key}`;
+        }
+
+        try {
+          const ac = new AbortController();
+          const timer = setTimeout(() => ac.abort(), 15000);
+          const resp = await fetch(url, { headers, signal: ac.signal });
+          clearTimeout(timer);
+          const text = await resp.text();
+          if (!resp.ok) {
+            return json(200, { ok: false, status: resp.status, url, error: text.slice(0, 300) });
+          }
+          let data: any;
+          try { data = JSON.parse(text); } catch { return json(200, { ok: false, url, error: "上游返回的不是 JSON" }); }
+          // 兼容多种信封：{data:[]} / {models:[]} / {result:[]} / []
+          const raw = Array.isArray(data) ? data
+            : Array.isArray(data.data) ? data.data
+            : Array.isArray(data.models) ? data.models
+            : Array.isArray(data.result) ? data.result : [];
+          const models = raw
+            .map((m: any) => (typeof m === "string" ? m : m?.id ?? m?.name ?? m?.model))
+            .filter((x: any) => typeof x === "string" && x);
+          return json(200, { ok: true, url, count: models.length, models: [...new Set(models)].sort() });
+        } catch (e: any) {
+          return json(200, { ok: false, url, error: String(e?.message ?? e).slice(0, 200) });
+        }
       }
 
       if (req.method === "POST" && path === "/api/gateway/key") {
@@ -223,6 +280,11 @@ export function createServer(cfg: AppConfig) {
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
+          // 模板声明的额外凭据字段（accountId 等）也允许写
+          const extraKeys = ["accountId","region","endpoint","baseUrl"];
+          for (const k of extraKeys) {
+            if (body[k] !== undefined) target[k] = String(body[k]);
+          }
           if (body.disabledModels !== undefined) {
             target.disabledModels = Array.isArray(body.disabledModels)
               ? body.disabledModels.map((m: any) => String(m)).filter(Boolean)

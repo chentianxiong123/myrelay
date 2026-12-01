@@ -23,12 +23,24 @@ export interface ProviderStat {
   errors: number;
 }
 
+export interface CredentialField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  secret?: boolean;
+}
+
 export interface TemplateInfo {
   name: string;
   type: string;
   tier: "free" | "paid";
   upstream: string;
   models: string[];
+  /** 该上游需要的凭据字段（特化表单） */
+  fields?: CredentialField[];
+  /** 获取密钥页面 */
+  keyUrl?: string;
 }
 
 export interface InstanceInfo {
