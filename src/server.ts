@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats } from "./monitor.ts";
+import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, STATUS_BLOCK_COUNT, STATUS_BLOCK_MS } from "./monitor.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
@@ -76,7 +76,10 @@ export function createServer(cfg: AppConfig) {
         }
         // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
         if (path === "/api/stats/summary") return json(200, getOverview());
-        if (path === "/api/stats/blocks") return json(200, getStatusBlocks());
+        if (path === "/api/stats/blocks") {
+          // 带上块参数，前端标题不再写死「200 分钟/10 分钟」
+          return json(200, { blocks: getStatusBlocks(), blockMs: STATUS_BLOCK_MS, blockCount: STATUS_BLOCK_COUNT });
+        }
         if (path === "/api/stats/providers") {
           // 请求数来自 monitor；状态来自 Gateway 真实实例健康（不是错误率推算）
           const stats = getProviderStats();
@@ -106,6 +109,7 @@ export function createServer(cfg: AppConfig) {
             name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
             fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
             keyUrl: t.keyUrl ?? "",
+            noKeyRequired: t.noKeyRequired ?? false,
           }));
           const gatewayAuth = { enabled: gatewayKeys.length > 0, keyCount: gatewayKeys.length };
           const gw = router.status();

@@ -60,22 +60,22 @@ export default function Providers() {
     } catch (e: any) { setMsg(`添加失败：${e.message}`) }
   }
 
-  /** 该实例是否已配置：opencodezen 免 key（公共免费层）恒为已配置；其余需 key 或代理 */
-  const isConfigured = (i: InstanceInfo, tplType: string) => {
-    if (tplType === 'opencodezen') return true
+  /** 该实例是否已配置：免密钥上游恒算已配置；其余需 key 或代理（都由后端模板声明决定） */
+  const isConfigured = (i: InstanceInfo, tpl: TemplateInfo | undefined) => {
+    if (tpl?.noKeyRequired) return true
     return !!(i.apiKey || i.proxy)
   }
 
   /** 实例红绿灯：状态胶囊 + 成功/失败计数 */
   const keyUrl = selected ? cfg?.templates.find(t => t.name === selected.template)?.keyUrl : ''
 
-  const Badge = ({ i, tplType }: { i: InstanceInfo; tplType: string }) => {
+  const Badge = ({ i, tpl }: { i: InstanceInfo; tpl: TemplateInfo }) => {
     const st = i.stats
     if (i.health && i.health.cooldownLeftMs > 0)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-red-500/15 text-red-400"><XCircle className="w-3 h-3" />冷却中 {Math.ceil(i.health.cooldownLeftMs / 1000)}s</span>
     if (!i.enabled)
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-gray-500/15 text-gray-400"><PauseCircle className="w-3 h-3" />停用</span>
-    if (!isConfigured(i, tplType))
+    if (!isConfigured(i, tpl))
       return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-500/15 text-amber-400"><AlertCircle className="w-3 h-3" />未配置</span>
     // 已配置：按实例计数显示红绿灯
     const tone = !st || st.total === 0 ? 'bg-gray-500/15 text-gray-400'
@@ -121,7 +121,7 @@ export default function Providers() {
 
       {cfg?.templates.filter(t => (t.tier ?? 'free') === tier).map((t: TemplateInfo) => {
         const insts = cfg.instances.filter(i => i.template === t.name)
-        const ready = insts.filter(i => isConfigured(i, t.type)).length
+        const ready = insts.filter(i => isConfigured(i, t)).length
         return (
           <section key={t.name} className="mb-8">
             {/* 模板层：名字 + 上游 + 实例统计 */}
@@ -137,7 +137,7 @@ export default function Providers() {
             <p className="text-xs text-gray-500 font-mono mb-4">{t.upstream}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {insts.map(i => {
-                const conf = isConfigured(i, t.type)
+                const conf = isConfigured(i, t)
                 return (
                 <div key={i.id} className={`group bg-gray-900 border rounded-lg p-4 transition-colors ${i.enabled === false ? 'opacity-50' : conf ? 'border-gray-800 hover:border-emerald-600' : 'border-amber-900/40 hover:border-amber-600'}`}>
                   <button onClick={() => open(i)} className="w-full text-left">
@@ -152,7 +152,7 @@ export default function Providers() {
                       </div>
                       <Settings2 className="w-4 h-4 text-gray-600 group-hover:text-emerald-400 shrink-0" />
                     </div>
-                    <div className="mt-3"><Badge i={i} tplType={t.type} /></div>
+                    <div className="mt-3"><Badge i={i} tpl={t} /></div>
                   </button>
                   <button onClick={() => remove(i)} className="mt-2 text-xs text-gray-600 hover:text-red-400 flex items-center gap-1"><Trash2 className="w-3 h-3" />删除</button>
                 </div>
