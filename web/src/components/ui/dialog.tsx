@@ -6,18 +6,20 @@ interface DialogProps {
   open: boolean
   onClose: () => void
   title?: string
+  /** 弹窗宽度，默认 max-w-lg */
+  width?: string
   children: ReactNode
 }
 
-export function Dialog({ open, onClose, title, children }: DialogProps) {
+export function Dialog({ open, onClose, title, width = 'max-w-lg', children }: DialogProps) {
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className={cn('w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800')} onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
+      <div className={cn(`w-full ${width} rounded-xl bg-gray-900 border border-gray-700 text-gray-100 p-6 shadow-2xl`)} onClick={e => e.stopPropagation()}>
         {title && (
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-lg font-semibold">{title}</h2>
-            <button onClick={onClose} className="rounded p-1 hover:bg-gray-100 dark:hover:bg-gray-700"><X className="h-4 w-4" /></button>
+            <button onClick={onClose} className="rounded p-1 text-gray-500 hover:text-gray-200 hover:bg-gray-800"><X className="h-4 w-4" /></button>
           </div>
         )}
         {children}
