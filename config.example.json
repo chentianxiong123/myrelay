@@ -295,6 +295,90 @@
       "models": [
         "generalv3.5"
       ]
+    },
+    "deepseek": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.deepseek.com/v1",
+      "models": [
+        "deepseek-chat",
+        "deepseek-reasoner"
+      ]
+    },
+    "moonshot": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.moonshot.cn/v1",
+      "models": [
+        "kimi-k2.6",
+        "moonshot-v1-8k"
+      ]
+    },
+    "dashscope": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "models": [
+        "qwen-max",
+        "qwen-plus"
+      ]
+    },
+    "xai": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.x.ai/v1",
+      "models": [
+        "grok-4.7",
+        "grok-chat-fast"
+      ]
+    },
+    "together": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.together.xyz/v1",
+      "models": [
+        "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+      ]
+    },
+    "fireworks": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.fireworks.ai/inference/v1",
+      "models": [
+        "accounts/fireworks/models/llama-v3p3-70b-instruct"
+      ]
+    },
+    "deepinfra": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.deepinfra.com/v1/openai",
+      "models": [
+        "meta-llama/Llama-3.3-70B-Instruct"
+      ]
+    },
+    "novita": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.novita.ai/v3/openai",
+      "models": [
+        "meta-llama/llama-3.3-70b-instruct"
+      ]
+    },
+    "hyperbolic": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.hyperbolic.xyz/v1",
+      "models": [
+        "meta-llama/Llama-3.3-70B-Instruct"
+      ]
+    },
+    "cerebras": {
+      "type": "openai",
+      "tier": "paid",
+      "upstream": "https://api.cerebras.ai/v1",
+      "models": [
+        "llama-3.3-70b"
+      ]
     }
   },
   "instances": [
@@ -569,6 +653,76 @@
       "id": "xfyun-1",
       "template": "xfyun",
       "name": "xfyun",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "deepseek-1",
+      "template": "deepseek",
+      "name": "deepseek",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "moonshot-1",
+      "template": "moonshot",
+      "name": "moonshot",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "dashscope-1",
+      "template": "dashscope",
+      "name": "dashscope",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "xai-1",
+      "template": "xai",
+      "name": "xai",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "together-1",
+      "template": "together",
+      "name": "together",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "fireworks-1",
+      "template": "fireworks",
+      "name": "fireworks",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "deepinfra-1",
+      "template": "deepinfra",
+      "name": "deepinfra",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "novita-1",
+      "template": "novita",
+      "name": "novita",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "hyperbolic-1",
+      "template": "hyperbolic",
+      "name": "hyperbolic",
+      "enabled": true,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "cerebras-1",
+      "template": "cerebras",
+      "name": "cerebras",
       "enabled": true,
       "apiKey": "YOUR_KEY"
     }
