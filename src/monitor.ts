@@ -33,6 +33,10 @@ export interface InstanceStat {
   status: "healthy" | "degraded" | "error" | "idle";
 }
 
+/** 状态块参数（前端标题据此显示，不再写死） */
+export const STATUS_BLOCK_COUNT = 20;
+export const STATUS_BLOCK_MS = 10 * 60 * 1000;
+
 /** 10 分钟桶 × 20 = 200 分钟滚动窗口（照 CPA recentRequests） */
 const BLOCK_COUNT = 20;
 const BLOCK_MS = 10 * 60 * 1000;

@@ -1,5 +1,11 @@
 // myrelay 面板数据模型（模板 + 多实例）
 
+export interface StatusBlocksResponse {
+  blocks: StatusBlock[];
+  blockMs: number;
+  blockCount: number;
+}
+
 export interface StatusBlock {
   state: 'idle' | 'success' | 'failure' | 'mixed';
   success: number;
@@ -41,6 +47,8 @@ export interface TemplateInfo {
   fields?: CredentialField[];
   /** 获取密钥页面 */
   keyUrl?: string;
+  /** 该上游免密钥即可用（后端声明，别在前端硬编码供应商名） */
+  noKeyRequired?: boolean;
 }
 
 export interface InstanceInfo {

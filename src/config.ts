@@ -32,6 +32,8 @@ export interface TemplateConfig {
   fields?: CredentialField[];
   /** 获取密钥的页面，面板显示成链接 */
   keyUrl?: string;
+  /** 该上游免密钥即可用（如 opencodezen 的公共免费层）。面板据此判断“已配置” */
+  noKeyRequired?: boolean;
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
   upstream?: string;
   /** 伪造的 User-Agent（opencodezen 用） */

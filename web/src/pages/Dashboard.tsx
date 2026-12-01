@@ -33,11 +33,12 @@ export default function Dashboard() {
   const [stats, setStats] = useState<StatsSummary | null>(null)
   const [providers, setProviders] = useState<ProviderStat[]>([])
   const [blocks, setBlocks] = useState<StatusBlock[]>([])
+  const [blockMeta, setBlockMeta] = useState({ blockMs: 600000, blockCount: 20 })
   const [error, setError] = useState('')
 
   const load = () => Promise.all([
     api.getStats(), api.getProviderStats(), api.getBlocks(),
-  ]).then(([s, p, b]) => { setStats(s); setProviders(p); setBlocks(b); setError('') })
+  ]).then(([s, p, b]) => { setStats(s); setProviders(p); setBlocks(b.blocks); setBlockMeta({ blockMs: b.blockMs, blockCount: b.blockCount }); setError('') })
     .catch(e => setError(`加载失败：${e.message}`))
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [])
 
@@ -74,7 +75,9 @@ export default function Dashboard() {
       {/* 运行状态方块（cpa 风格：20 个 10 分钟块） */}
       <div className="rounded-xl border border-gray-800 bg-gray-900 p-5">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-gray-300">运行状态（近 200 分钟 · 每格 10 分钟）</h3>
+          <h3 className="text-sm font-semibold text-gray-300">
+            运行状态（近 {Math.round(blockMeta.blockMs * blockMeta.blockCount / 60000)} 分钟 · 每格 {Math.round(blockMeta.blockMs / 60000)} 分钟）
+          </h3>
           <div className="flex items-center gap-3 text-xs text-gray-500">
             <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />成功</span>
             <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-500" />失败</span>
