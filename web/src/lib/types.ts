@@ -46,6 +46,8 @@ export interface InstanceInfo {
 }
 
 export interface ConfigResponse {
+  /** 本站鉴权状态 */
+  gatewayAuth?: { enabled: boolean; keyCount: number };
   templates: TemplateInfo[];
   instances: InstanceInfo[];
   models: Array<{ id: string; object: string; owned_by: string }>;

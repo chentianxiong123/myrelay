@@ -23,6 +23,8 @@ export const api = {
   getBlocks: () => fetchJSON<StatusBlock[]>('/api/stats/blocks'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
+  setGatewayKey: (action: 'generate' | 'set' | 'clear', token?: string) =>
+    postJSON<{ ok: boolean; token?: string; note: string }>('/api/gateway/key', { action, token }),
   toggleProvider: (template: string, enabled: boolean) =>
     postJSON<{ ok: boolean; template: string; enabled: boolean; instances: number; note: string }>('/api/provider/toggle', { template, enabled }),
   updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean; disabledModels?: string[] }) =>
