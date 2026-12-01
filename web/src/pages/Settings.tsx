@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
@@ -10,10 +10,23 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [panel, setPanel] = useState(false)      // 供应商面板弹窗
+  const [keyDraft, setKeyDraft] = useState('')
+  const [generatedKey, setGeneratedKey] = useState('')
+  const auth = cfg?.gatewayAuth
   const [q, setQ] = useState('')                // 搜索
 
   const load = () => api.getConfig().then(setCfg).catch(e => setMsg(`加载失败：${e.message}`))
   useEffect(() => { load() }, [])
+
+  const saveKey = async (action: 'generate' | 'set' | 'clear') => {
+    try {
+      const r = await api.setGatewayKey(action, keyDraft)
+      setMsg(`API 密钥：${r.note}`)
+      setGeneratedKey(r.token && action === 'generate' ? r.token : '')
+      if (action === 'clear') setKeyDraft('')
+      load()
+    } catch (e: any) { setMsg(`操作失败：${e.message}`) }
+  }
 
   const toggle = async (template: string, enabled: boolean) => {
     setBusy(template)
@@ -56,6 +69,35 @@ export default function SettingsPage() {
             className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
             <Settings className="w-4 h-4" />打开
           </button>
+        </div>
+
+        {/* 本站鉴权密钥 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2"><Key className="w-4 h-4" />本站 API 密钥</div>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${auth?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
+              {auth?.enabled ? `已启用（${auth.keyCount} 个）` : '未启用 · 任何人可调用'}
+            </span>
+          </div>
+          <p className="text-xs text-gray-500 mb-3">
+            空密钥 = 不鉴权（局域网放心用）。设置后客户端需带 <code className="text-emerald-300">Authorization: Bearer &lt;key&gt;</code> 或 <code className="text-emerald-300">x-api-key</code>。
+          </p>
+          <div className="flex gap-2">
+            <input value={keyDraft} onChange={e => setKeyDraft(e.target.value)}
+              placeholder="手动填写密钥（留空点保存即关闭鉴权）"
+              className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
+            <button onClick={() => saveKey('set')} className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded">保存</button>
+            <button onClick={() => saveKey('generate')} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">生成</button>
+            {auth?.enabled && (
+              <button onClick={() => saveKey('clear')} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded">关闭</button>
+            )}
+          </div>
+          {generatedKey && (
+            <div className="mt-2 p-2 bg-emerald-900/20 border border-emerald-800 rounded text-xs">
+              <div className="text-emerald-300 mb-1">已生成，重启后生效：</div>
+              <code className="block text-emerald-200 font-mono break-all">{generatedKey}</code>
+            </div>
+          )}
         </div>
 
         <div className="border-t border-gray-800 pt-4">

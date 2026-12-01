@@ -23,9 +23,25 @@ function json(status: number, obj: unknown): Response {
 export function createServer(cfg: AppConfig) {
   const router = buildRouter(cfg);
 
-  const authed = (req: Request): boolean => {
-    if (!cfg.token) return true;
-    return req.headers.get("authorization") === `Bearer ${cfg.token}`;
+  /** 本站密钥集合（token + tokens，去空去重） */
+  const gatewayKeys = (() => {
+    const list = [cfg.token, ...(cfg.tokens ?? [])]
+      .map(k => (k ?? "").trim())
+      .filter(Boolean);
+    return [...new Set(list)];
+  })();
+
+  /**
+   * 鉴权：空密钥 = 不鉴权（局域网放心用）。
+   * 认两种头：Authorization: Bearer <key>（OpenAI 风格）和 x-api-key（Claude 风格）。
+   * 面板与管理 API 不受限制，否则设了 key 就打不开面板了。
+   */
+  const authed = (req: Request, path: string): boolean => {
+    if (gatewayKeys.length === 0) return true;              // 未设密钥 → 全放行
+    if (!path.startsWith("/v1/")) return true;               // 面板 / 管理 API 放行
+    const bearer = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    const xkey = (req.headers.get("x-api-key") ?? "").trim();
+    return gatewayKeys.includes(bearer) || (xkey !== "" && gatewayKeys.includes(xkey));
   };
 
   return Bun.serve({
@@ -35,7 +51,7 @@ export function createServer(cfg: AppConfig) {
       const url = new URL(req.url);
       const path = url.pathname;
 
-      if (!authed(req)) return json(401, { error: "unauthorized" });
+      if (!authed(req, path)) return json(401, { error: { message: "invalid api key", type: "invalid_request_error" } });
 
       // ---- 管理面板静态页（web/dist）----
       if (req.method === "GET" && (path === "/" || path === "/panel" || path.startsWith("/assets/"))) {
@@ -89,6 +105,7 @@ export function createServer(cfg: AppConfig) {
           const templates = Object.entries(cfg.templates).map(([name, t]) => ({
             name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
           }));
+          const gatewayAuth = { enabled: gatewayKeys.length > 0, keyCount: gatewayKeys.length };
           const gw = router.status();
           const instStats = new Map(getInstanceStats().map(s => [s.id, s]));
           const instances = cfg.instances.map(i => ({
@@ -110,6 +127,7 @@ export function createServer(cfg: AppConfig) {
           });
           return json(200, {
             templates, instances,
+            gatewayAuth,
             models: router.modelList(),       // /v1/models（已过滤）
             perInstance,                      // 面板用：逐实例模型开关
             stickyCount: Object.keys(gw.sticky).length,
@@ -124,6 +142,40 @@ export function createServer(cfg: AppConfig) {
         const { testProxy } = await import("./net.ts");
         const r = await testProxy(String(body.proxyUrl ?? ""));
         return json(200, r);
+      }
+
+      if (req.method === "POST" && path === "/api/gateway/key") {
+        // 设置/生成本站密钥。body: { action: "generate" | "set" | "clear", token?: string }
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const action = String(body.action ?? "set");
+          if (action === "generate") {
+            // 生成 sk-myrelay-<32 hex>
+            const key = `sk-myrelay-${[...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("")}`;
+            raw.token = key;
+            delete raw.tokens;
+            writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+            return json(200, { ok: true, token: key, note: "需重启服务生效" });
+          }
+          if (action === "clear") {
+            raw.token = "";
+            delete raw.tokens;
+            writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+            return json(200, { ok: true, token: "", note: "已关闭鉴权，需重启服务生效" });
+          }
+          // set：传 token 或 tokens 数组
+          const token = String(body.token ?? "").trim();
+          const tokens = Array.isArray(body.tokens) ? body.tokens.map((t: any) => String(t).trim()).filter(Boolean) : undefined;
+          raw.token = token;
+          if (tokens?.length) raw.tokens = tokens; else delete raw.tokens;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, token, tokens: tokens ?? [], note: "需重启服务生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
       }
 
       if (req.method === "POST" && path === "/api/provider/toggle") {
