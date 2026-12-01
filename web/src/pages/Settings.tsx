@@ -66,8 +66,12 @@ export default function SettingsPage() {
         </div>
         <div className="border-t border-gray-800 pt-4">
           <div className="text-sm font-semibold text-gray-300 mb-2">接口地址</div>
-          <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/chat/completions</code>
-          <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm mt-2">GET&nbsp; {window.location.origin}/v1/models</code>
+          <div className="space-y-2">
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/chat/completions</code>
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/messages<span className="text-gray-500">　Claude 协议</span></code>
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/responses<span className="text-gray-500">　Responses 协议</span></code>
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">GET&nbsp; {window.location.origin}/v1/models</code>
+          </div>
         </div>
         <div className="border-t border-gray-800 pt-4">
           <div className="text-sm font-semibold text-gray-300 mb-2">配置说明</div>
