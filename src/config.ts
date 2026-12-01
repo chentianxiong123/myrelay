@@ -6,11 +6,32 @@ import { fileURLToPath } from "node:url";
  * 模板 = 一种供应商的"怎么转发"逻辑（opencodezen 自带 CLI 指纹）。
  * 同一模板可以开多个实例，每个实例有自己的代理 / 密钥。
  */
+/** 一个凭据字段的声明 */
+export interface CredentialField {
+  /** 存到实例上的字段名：apiKey / proxy / 或自定义（如 accountId） */
+  key: string;
+  /** 面板显示名 */
+  label: string;
+  /** 占位提示 */
+  placeholder?: string;
+  /** 是否必填 */
+  required?: boolean;
+  /** 是否敏感（显示时打码） */
+  secret?: boolean;
+}
+
 export interface TemplateConfig {
   /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
   type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic";
   /** free（默认）/ paid —— 面板分组用 */
   tier?: "free" | "paid";
+  /**
+   * 该上游需要哪些凭据字段（面板据此特化表单）。
+   * 不给则默认只要 apiKey。例：cloudflare 要 accountId + apiKey；qoder 要 PAT。
+   */
+  fields?: CredentialField[];
+  /** 获取密钥的页面，面板显示成链接 */
+  keyUrl?: string;
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
   upstream?: string;
   /** 伪造的 User-Agent（opencodezen 用） */
@@ -32,6 +53,8 @@ export interface InstanceConfig {
   apiKeys?: string[];
   /** 该实例禁用的模型（不对外提供）；空 = 全部开放。颗粒度是实例级，不是网关级 */
   disabledModels?: string[];
+  /** 模板要求的额外凭据字段（如 cloudflare 的 accountId），按 TemplateConfig.fields 声明 */
+  [extra: string]: any;
   /** 兼容旧配置：单代理 */
   proxy?: string;
   /** 兼容旧配置：单 key */
