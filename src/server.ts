@@ -4,6 +4,7 @@ import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, STATUS_BLOCK_COUNT, STATUS_BLOCK_MS } from "./monitor.ts";
+import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
@@ -117,6 +118,7 @@ export function createServer(cfg: AppConfig) {
           const instances = cfg.instances.map(i => ({
             ...i,
             apiKey: i.apiKey ?? "",
+            templateModels: cfg.templates[i.template]?.models ?? [],
             health: gw.health[i.id] ?? null,
             stats: instStats.get(i.id) ?? { success: 0, failure: 0, total: 0, error_rate: 0, status: "idle" },
           }));
@@ -151,7 +153,7 @@ export function createServer(cfg: AppConfig) {
       }
 
       if (req.method === "POST" && path === "/api/models/probe") {
-        // 上游模型探测：用实例的凭据打它的 /models，返回真实可用模型清单
+        // 上游模型探测：每个上游的 /models 路径规则不同，见 src/probe.ts
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const instId = String(body.instanceId ?? "");
@@ -160,51 +162,13 @@ export function createServer(cfg: AppConfig) {
         const tpl = cfg.templates[inst.template];
         if (!tpl) return json(404, { error: `unknown template: ${inst.template}` });
 
-        // 拼 /models 地址：去掉已知的结尾路径
-        let base = (tpl.upstream ?? "").replace(/\/$/, "");
-        if (tpl.type === "cloudflare" && inst.accountId) {
-          base = base.replace(/\{accountId\}/, String(inst.accountId))
-                     .replace(/\/accounts\/[^/]+\//, `/accounts/${inst.accountId}/`);
-          base = base.replace(/\/ai\/v1$/, "/ai/v1");
-        }
-        // 已有版本段（/v1 /v2 /v4 /v1beta ...）就直接接 /models，否则补 /v1
-        const hasVersion = /\/v\d+[a-z]*$/i.test(base);
-        const url = hasVersion ? `${base}/models` : `${base}/v1/models`;
+        // 支持面板里未保存的临时凭据（先探测再保存）
+        const probeInst = body.apiKey !== undefined || body.accountId !== undefined
+          ? { ...inst, ...(body.apiKey !== undefined ? { apiKey: String(body.apiKey) } : {}),
+                       ...(body.accountId !== undefined ? { accountId: String(body.accountId) } : {}) }
+          : inst;
 
-        // 优先用实例自己的 key 探测：上游按账号决定展示哪些模型，
-        // 带 key 拿到的清单才是这个账号真实可用的
-        const headers: Record<string, string> = {};
-        const key = inst.apiKey || "";
-        if (tpl.type === "anthropic") {
-          if (key) headers["x-api-key"] = key;
-          headers["anthropic-version"] = "2023-06-01";
-        } else if (key) {
-          headers["authorization"] = `Bearer ${key}`;
-        }
-
-        try {
-          const ac = new AbortController();
-          const timer = setTimeout(() => ac.abort(), 15000);
-          const resp = await fetch(url, { headers, signal: ac.signal });
-          clearTimeout(timer);
-          const text = await resp.text();
-          if (!resp.ok) {
-            return json(200, { ok: false, status: resp.status, url, error: text.slice(0, 300) });
-          }
-          let data: any;
-          try { data = JSON.parse(text); } catch { return json(200, { ok: false, url, error: "上游返回的不是 JSON" }); }
-          // 兼容多种信封：{data:[]} / {models:[]} / {result:[]} / []
-          const raw = Array.isArray(data) ? data
-            : Array.isArray(data.data) ? data.data
-            : Array.isArray(data.models) ? data.models
-            : Array.isArray(data.result) ? data.result : [];
-          const models = raw
-            .map((m: any) => (typeof m === "string" ? m : m?.id ?? m?.name ?? m?.model))
-            .filter((x: any) => typeof x === "string" && x);
-          return json(200, { ok: true, url, count: models.length, models: [...new Set(models)].sort() });
-        } catch (e: any) {
-          return json(200, { ok: false, url, error: String(e?.message ?? e).slice(0, 200) });
-        }
+        return json(200, await probeUpstream(tpl, probeInst));
       }
 
       if (req.method === "POST" && path === "/api/gateway/key") {
@@ -298,6 +262,9 @@ export function createServer(cfg: AppConfig) {
               : [];
           }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          // 同步内存里的配置，否则 /api/config 仍返回旧值
+          const live = cfg.instances.find(i => i.id === id);
+          if (live) Object.assign(live, target);
           return json(200, { ok: true, note: "需重启服务生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
@@ -338,6 +305,30 @@ export function createServer(cfg: AppConfig) {
           if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           return json(200, { ok: true, note: "需重启服务生效" });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
+      if (req.method === "POST" && path === "/api/template/models") {
+        // 保存模板的模型清单（探测结果勾选后写回 config.json）
+        // body: { template: string, models: string[] }
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const tplName = String(body.template ?? "");
+        const models = Array.isArray(body.models)
+          ? [...new Set(body.models.filter((m: any) => typeof m === "string" && m.trim()).map((m: string) => m.trim()))]
+          : null;
+        if (!models) return json(400, { error: "models must be an array" });
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const tpl = raw.templates?.[tplName];
+          if (!tpl) return json(404, { error: `unknown template: ${tplName}` });
+          tpl.models = models.sort();
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          // 同步内存里的配置，否则 /api/config 仍返回旧值
+          const live = cfg.templates[tplName];
+          if (live) live.models = [...tpl.models];
+          return json(200, { ok: true, template: tplName, count: tpl.models.length, note: "需重启服务生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
