@@ -1,0 +1,283 @@
+import { describe, expect, it } from "bun:test";
+import {
+  claudeReqToChat, chatResToClaude, chatStreamToClaude,
+  responsesReqToChat, chatResToResponses, chatStreamToResponses,
+} from "../src/protocols.ts";
+
+/* ───────────── /v1/messages ───────────── */
+
+describe("Claude 协议：请求转换", () => {
+  it("system 抽成 system 消息", () => {
+    const chat = claudeReqToChat({
+      model: "claude-x",
+      system: "be brief",
+      messages: [{ role: "user", content: "hi" }],
+      max_tokens: 100,
+    });
+    expect(chat.messages[0]).toEqual({ role: "system", content: "be brief" });
+    expect(chat.messages[1]).toEqual({ role: "user", content: "hi" });
+    expect(chat.max_tokens).toBe(100);
+  });
+
+  it("数组形式 system 拼接", () => {
+    const chat = claudeReqToChat({
+      model: "m", system: [{ type: "text", text: "a" }, { type: "text", text: "b" }], messages: [],
+    });
+    expect(chat.messages[0].content).toBe("a\nb");
+  });
+
+  it("tool_use → OpenAI tool_calls", () => {
+    const chat = claudeReqToChat({
+      model: "m",
+      messages: [{
+        role: "assistant",
+        content: [{ type: "tool_use", id: "tu1", name: "get_weather", input: { city: "SH" } }],
+      }],
+    });
+    const msg = chat.messages[0];
+    expect(msg.tool_calls[0].function.name).toBe("get_weather");
+    expect(JSON.parse(msg.tool_calls[0].function.arguments)).toEqual({ city: "SH" });
+  });
+
+  it("tool_result → OpenAI tool 消息", () => {
+    const chat = claudeReqToChat({
+      model: "m",
+      messages: [{
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "tu1", content: "42" }],
+      }],
+    });
+    expect(chat.messages[0]).toEqual({ role: "tool", tool_call_id: "tu1", content: "42" });
+  });
+
+  it("base64 图片 → data URI", () => {
+    const chat = claudeReqToChat({
+      model: "m",
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "ABC" } }] }],
+    });
+    expect(chat.messages[0].content[0].image_url.url).toBe("data:image/png;base64,ABC");
+  });
+
+  it("Claude tools → OpenAI tools", () => {
+    const chat = claudeReqToChat({
+      model: "m", messages: [],
+      tools: [{ name: "f", description: "d", input_schema: { type: "object" } }],
+    });
+    expect(chat.tools[0].function.name).toBe("f");
+    expect(chat.tools[0].function.parameters).toEqual({ type: "object" });
+  });
+});
+
+describe("Claude 协议：响应转换", () => {
+  it("chat 响应 → Claude message", () => {
+    const out = chatResToClaude({
+      id: "c1", choices: [{ message: { content: "hello" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 5, completion_tokens: 2 },
+    }, "claude-x");
+    expect(out.content[0]).toEqual({ type: "text", text: "hello" });
+    expect(out.stop_reason).toBe("end_turn");
+    expect(out.usage.input_tokens).toBe(5);
+  });
+
+  it("tool_calls → tool_use", () => {
+    const out = chatResToClaude({
+      choices: [{
+        message: { content: null, tool_calls: [{ id: "t1", function: { name: "f", arguments: '{"a":1}' } }] },
+        finish_reason: "tool_calls",
+      }],
+    }, "m");
+    expect(out.content[0].type).toBe("tool_use");
+    expect(out.content[0].input).toEqual({ a: 1 });
+    expect(out.stop_reason).toBe("tool_use");
+  });
+
+  it("length → max_tokens", () => {
+    const out = chatResToClaude({ choices: [{ message: { content: "x" }, finish_reason: "length" }] }, "m");
+    expect(out.stop_reason).toBe("max_tokens");
+  });
+});
+
+/* ───────────── /v1/responses ───────────── */
+
+describe("Responses 协议：请求转换", () => {
+  it("字符串 input → user 消息", () => {
+    const chat = responsesReqToChat({ model: "m", input: "hello" });
+    expect(chat.messages[0]).toEqual({ role: "user", content: [{ type: "text", text: "hello" }] });
+  });
+
+  it("instructions → system", () => {
+    const chat = responsesReqToChat({ model: "m", instructions: "be brief", input: "hi" });
+    expect(chat.messages[0]).toEqual({ role: "system", content: "be brief" });
+  });
+
+  it("function_call → tool_calls", () => {
+    const chat = responsesReqToChat({
+      model: "m",
+      input: [
+        { type: "message", role: "user", content: [{ type: "input_text", text: "weather?" }] },
+        { type: "function_call", call_id: "c1", name: "get_weather", arguments: '{"city":"SH"}' },
+      ],
+    });
+    const asst = chat.messages.find((m: any) => m.role === "assistant");
+    expect(asst.tool_calls[0].id).toBe("c1");
+    expect(asst.tool_calls[0].function.name).toBe("get_weather");
+  });
+
+  it("function_call_output → tool 消息", () => {
+    const chat = responsesReqToChat({
+      model: "m",
+      input: [
+        { type: "function_call", call_id: "c1", name: "f", arguments: "{}" },
+        { type: "function_call_output", call_id: "c1", output: "42" },
+      ],
+    });
+    expect(chat.messages.find((m: any) => m.role === "tool")).toEqual({ role: "tool", tool_call_id: "c1", content: "42" });
+  });
+
+  it("reasoning 项被跳过", () => {
+    const chat = responsesReqToChat({
+      model: "m",
+      input: [{ type: "reasoning", summary: [] }, { type: "message", role: "user", content: "hi" }],
+    });
+    expect(chat.messages).toHaveLength(1);
+  });
+
+  it("max_output_tokens → max_tokens", () => {
+    const chat = responsesReqToChat({ model: "m", input: "x", max_output_tokens: 256 });
+    expect(chat.max_tokens).toBe(256);
+  });
+
+  it("tools 只保留 function 类型", () => {
+    const chat = responsesReqToChat({
+      model: "m", input: "x",
+      tools: [{ type: "function", name: "f", parameters: {} }, { type: "web_search" }],
+    });
+    expect(chat.tools).toHaveLength(1);
+    expect(chat.tools[0].function.name).toBe("f");
+  });
+
+  it("非法 arguments 不死循环，回落 {}", () => {
+    const chat = responsesReqToChat({
+      model: "m",
+      input: [{ type: "function_call", call_id: "c1", name: "f", arguments: "not json" }],
+    });
+    const asst = chat.messages.find((m: any) => m.role === "assistant");
+    expect(asst.tool_calls[0].function.arguments).toBe("{}");
+  });
+});
+
+describe("Responses 协议：响应转换", () => {
+  it("chat 响应 → responses 对象", () => {
+    const out = chatResToResponses({
+      id: "c1", choices: [{ message: { content: "hello" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+    }, "gpt-x");
+    expect(out.object).toBe("response");
+    expect(out.output_text).toBe("hello");
+    expect(out.output[0].content[0].type).toBe("output_text");
+    expect(out.usage.total_tokens).toBe(7);
+  });
+
+  it("tool_calls → function_call 输出项", () => {
+    const out = chatResToResponses({
+      choices: [{
+        message: { content: null, tool_calls: [{ id: "t1", function: { name: "f", arguments: '{"a":1}' } }] },
+        finish_reason: "tool_calls",
+      }],
+    }, "m");
+    expect(out.output[0].type).toBe("function_call");
+    expect(out.output[0].call_id).toBe("t1");
+  });
+});
+
+/* ───────────── 流式 ───────────── */
+
+const makeOpenAIStream = (chunks: any[]): ReadableStream<Uint8Array> => {
+  const enc = new TextEncoder();
+  return new ReadableStream({
+    start(ctrl) {
+      for (const c of chunks) ctrl.enqueue(enc.encode(`data: ${JSON.stringify(c)}\n\n`));
+      ctrl.enqueue(enc.encode("data: [DONE]\n\n"));
+      ctrl.close();
+    },
+  });
+};
+
+const collectSSE = async (stream: ReadableStream<Uint8Array>): Promise<Array<{ event: string; data: any }>> => {
+  const dec = new TextDecoder();
+  let text = "";
+  const reader = stream.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += dec.decode(value, { stream: true });
+  }
+  return text.split("\n\n").filter(Boolean).map(block => {
+    const evLine = block.split("\n").find(l => l.startsWith("event:"));
+    const dataLine = block.split("\n").find(l => l.startsWith("data:"));
+    return {
+      event: evLine?.slice(6).trim() ?? "",
+      data: dataLine ? JSON.parse(dataLine.slice(5).trim()) : null,
+    };
+  });
+};
+
+describe("Claude 协议：流式输出", () => {
+  it("文本流转成 Claude 事件序列", async () => {
+    const up = makeOpenAIStream([
+      { choices: [{ delta: { role: "assistant", content: "" } }] },
+      { choices: [{ delta: { content: "Hello" } }] },
+      { choices: [{ delta: { content: " world" }, finish_reason: "stop" }] },
+    ]);
+    const events = await collectSSE(chatStreamToClaude(up, "claude-x"));
+    const types = events.map(e => e.event);
+    expect(types).toContain("message_start");
+    expect(types).toContain("content_block_delta");
+    expect(types).toContain("message_stop");
+    const texts = events.filter(e => e.event === "content_block_delta").map(e => e.data.delta.text).join("");
+    expect(texts).toBe("Hello world");
+  });
+
+  it("tool_calls 流转成 tool_use block", async () => {
+    const up = makeOpenAIStream([
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: "t1", function: { name: "f", arguments: '{"a"' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ":1}" } }] }, finish_reason: "tool_calls" }] },
+    ]);
+    const events = await collectSSE(chatStreamToClaude(up, "m"));
+    const start = events.find(e => e.event === "content_block_start");
+    expect(start?.data.content_block.type).toBe("tool_use");
+    const deltas = events.filter(e => e.event === "content_block_delta").map(e => e.data.delta.partial_json ?? "").join("");
+    expect(deltas).toBe('{"a":1}');
+    const stop = events.find(e => e.event === "message_delta");
+    expect(stop?.data.delta.stop_reason).toBe("tool_use");
+  });
+});
+
+describe("Responses 协议：流式输出", () => {
+  it("文本流转成 responses 事件序列", async () => {
+    const up = makeOpenAIStream([
+      { choices: [{ delta: { content: "Hi" } }] },
+      { choices: [{ delta: { content: " there" }, finish_reason: "stop" }] },
+    ]);
+    const events = await collectSSE(chatStreamToResponses(up, "gpt-x"));
+    const types = events.map(e => e.event);
+    expect(types).toContain("response.created");
+    expect(types).toContain("response.output_text.delta");
+    expect(types).toContain("response.completed");
+    const text = events.filter(e => e.event === "response.output_text.delta").map(e => e.data.delta).join("");
+    expect(text).toBe("Hi there");
+    const completed = events.find(e => e.event === "response.completed");
+    expect(completed?.data.response.output_text).toBe("Hi there");
+    expect(completed?.data.response.status).toBe("completed");
+  });
+
+  it("sequence_number 单调递增", async () => {
+    const up = makeOpenAIStream([
+      { choices: [{ delta: { content: "a" } }] },
+      { choices: [{ delta: { content: "b" }, finish_reason: "stop" }] },
+    ]);
+    const events = await collectSSE(chatStreamToResponses(up, "m"));
+    const seqs = events.map(e => e.data.sequence_number);
+    for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBeGreaterThan(seqs[i - 1]);
+  });
+});

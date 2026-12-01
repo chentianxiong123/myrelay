@@ -4,6 +4,7 @@ import { join, extname } from "node:path";
 import { projectRoot } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats } from "./monitor.ts";
+import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   return new Router(cfg);
@@ -282,7 +283,132 @@ export function createServer(cfg: AppConfig) {
         });
       }
 
+      /* ── /v1/messages：Claude Messages API 对外 ── */
+      if (req.method === "POST" && (path === "/v1/messages" || path === "/messages")) {
+        let body: Record<string, any>;
+        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
+
+        const rawHeaders: Record<string, string> = {};
+        req.headers.forEach((v, k) => { rawHeaders[k] = v; });
+        const session = rawHeaders["x-session-id"] || "claude-default";
+
+        const chat = claudeReqToChat(body);
+        const wantStream = body.stream === true;
+        const resolved = router.pick(String(chat.model ?? ""), session);
+        if (!resolved) return claudeError(404, `unknown model: ${chat.model}`);
+
+        const result = await router.chat(resolved, chat, rawHeaders, session);
+
+        if (result.status !== 200 || !result.body) {
+          let text = "";
+          try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+          return claudeError(result.status, text || `upstream ${result.status}`);
+        }
+
+        // 上游一律流式；客户端要非流式就聚合
+        if (!wantStream) {
+          const aggregated = await aggregateSSE(result.body);
+          return json(200, chatResToClaude(aggregated, String(chat.model)));
+        }
+        return new Response(chatStreamToClaude(result.body, String(chat.model)), {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
+        });
+      }
+
+      /* ── /v1/responses：OpenAI Responses API 对外 ── */
+      if (req.method === "POST" && (path === "/v1/responses" || path === "/responses")) {
+        let body: Record<string, any>;
+        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
+
+        const rawHeaders: Record<string, string> = {};
+        req.headers.forEach((v, k) => { rawHeaders[k] = v; });
+        const session = rawHeaders["x-session-id"] || "responses-default";
+
+        const chat = responsesReqToChat(body);
+        const wantStream = body.stream === true;
+        const resolved = router.pick(String(chat.model ?? ""), session);
+        if (!resolved) return json(404, { error: { message: `unknown model: ${chat.model}`, type: "invalid_request_error" } });
+
+        const result = await router.chat(resolved, chat, rawHeaders, session);
+
+        if (result.status !== 200 || !result.body) {
+          let text = "";
+          try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+          return new Response(text || JSON.stringify({ error: { message: `upstream ${result.status}` } }), {
+            status: result.status, headers: { "content-type": "application/json" },
+          });
+        }
+
+        if (!wantStream) {
+          const aggregated = await aggregateSSE(result.body);
+          return json(200, chatResToResponses(aggregated, String(chat.model)));
+        }
+        return new Response(chatStreamToResponses(result.body, String(chat.model)), {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
+        });
+      }
+
       return json(404, { error: "not found" });
     },
   });
+}
+
+/** Claude 协议的错误体 */
+function claudeError(status: number, message: string): Response {
+  const type = status === 404 ? "not_found_error" : status === 401 ? "authentication_error" : "api_error";
+  return new Response(JSON.stringify({ type: "error", error: { type, message } }), {
+    status, headers: { "content-type": "application/json" },
+  });
+}
+
+/** 把 OpenAI SSE 流聚合成一个非流式 chat 响应对象 */
+async function aggregateSSE(stream: ReadableStream<Uint8Array>): Promise<any> {
+  const dec = new TextDecoder();
+  const reader = stream.getReader();
+  let buf = "";
+  let content = "";
+  let finish: string | null = null;
+  const toolCalls: any[] = [];
+  let usage: any = null;
+  let id = `chatcmpl-${Date.now().toString(36)}`;
+  let model = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t.startsWith("data:")) continue;
+      const data = t.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      let ev: any;
+      try { ev = JSON.parse(data); } catch { continue; }
+      if (ev.id) id = ev.id;
+      if (ev.model) model = ev.model;
+      if (ev.usage) usage = ev.usage;
+      const ch = ev.choices?.[0];
+      if (!ch) continue;
+      if (ch.delta?.content) content += ch.delta.content;
+      for (const tc of ch.delta?.tool_calls ?? []) {
+        const idx = tc.index ?? 0;
+        if (!toolCalls[idx]) toolCalls[idx] = { id: tc.id, type: "function", function: { name: tc.function?.name ?? "", arguments: "" } };
+        if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
+      }
+      if (ch.finish_reason) finish = ch.finish_reason;
+    }
+  }
+
+  const message: any = { role: "assistant", content: content || null };
+  const calls = toolCalls.filter(Boolean);
+  if (calls.length) message.tool_calls = calls;
+  return {
+    id, object: "chat.completion", model, created: Math.floor(Date.now() / 1000),
+    choices: [{ index: 0, message, finish_reason: finish ?? "stop" }],
+    usage: usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+  };
 }
