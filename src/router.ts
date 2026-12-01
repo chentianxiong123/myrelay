@@ -6,6 +6,7 @@ import { OpenAITemplate } from "./providers/openai.ts";
 import { CloudflareTemplate } from "./providers/cloudflare.ts";
 import { CodeBuddyTemplate } from "./providers/codebuddy.ts";
 import { QoderTemplate } from "./providers/qoder.ts";
+import { AnthropicTemplate } from "./providers/anthropic.ts";
 
 export interface Resolved {
   template: Template;
@@ -25,6 +26,7 @@ function makeTemplate(type: string, cfg: any): Template {
   if (type === "cloudflare") return new CloudflareTemplate(cfg);
   if (type === "codebuddy" || type === "workbuddy") return new CodeBuddyTemplate(cfg);
   if (type === "qoder") return new QoderTemplate(cfg);
+  if (type === "anthropic") return new AnthropicTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 
