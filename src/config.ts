@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
  * 同一模板可以开多个实例，每个实例有自己的代理 / 密钥。
  */
 export interface TemplateConfig {
-  /** 模板类型：目前 opencodezen；未来 workbuddy / qoder */
-  type: "opencodezen" | "openai";
+  /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
+  type: "opencodezen" | "openai" | "cloudflare";
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
   upstream?: string;
   /** 伪造的 User-Agent（opencodezen 用） */

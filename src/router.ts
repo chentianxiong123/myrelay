@@ -3,6 +3,7 @@ import type { AppConfig, InstanceConfig } from "./config.ts";
 import { Gateway } from "./gateway.ts";
 import { OpencodeZenTemplate } from "./providers/opencodezen.ts";
 import { OpenAITemplate } from "./providers/openai.ts";
+import { CloudflareTemplate } from "./providers/cloudflare.ts";
 
 export interface Resolved {
   template: Template;
@@ -15,6 +16,7 @@ export interface Resolved {
 function makeTemplate(type: string, cfg: any): Template {
   if (type === "opencodezen" || type === "zen") return new OpencodeZenTemplate(cfg);
   if (type === "openai") return new OpenAITemplate(cfg);
+  if (type === "cloudflare") return new CloudflareTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 
@@ -35,20 +37,21 @@ export class Router {
     this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs);
   }
 
-  /** 模型名 → 它属于哪个模板（支持 template/model 前缀） */
+  /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */
   private templateFor(model: string): { tpl: Template; name: string; bare: string } | null {
-    let name: string, bare: string;
-    if (model.includes("/")) {
-      const i = model.indexOf("/");
-      name = model.slice(0, i); bare = model.slice(i + 1);
-      const tpl = this.templates.get(name);
-      return tpl ? { tpl, name, bare } : null;
+    // 1) 显式模板前缀：逐个试已知模板名（长的优先，避免前缀歧义）
+    const names = [...this.templates.keys()].sort((a, b) => b.length - a.length);
+    for (const n of names) {
+      if (model.startsWith(n + "/")) {
+        const tpl = this.templates.get(n)!;
+        return { tpl, name: n, bare: model.slice(n.length + 1) };
+      }
     }
-    // 裸名：遍历所有模板，谁声明了这个模型
+    // 2) 裸名：遍历所有模板，谁声明了这个模型
     for (const [n, tpl] of this.templates) {
       if (tpl.models().includes(model)) return { tpl, name: n, bare: model };
     }
-    // 兜底默认模板
+    // 3) 兜底默认模板
     const tpl = this.templates.get(this.cfg.default);
     return tpl ? { tpl, name: this.cfg.default, bare: model } : null;
   }
