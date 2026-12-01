@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  */
 export interface TemplateConfig {
   /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
-  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder";
+  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic";
   /** free（默认）/ paid —— 面板分组用 */
   tier?: "free" | "paid";
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
