@@ -52,6 +52,8 @@ export interface TemplateInfo {
 }
 
 export interface InstanceInfo {
+  /** 该实例所属模板已配置的模型清单 */
+  templateModels?: string[];
   id: string;
   template: string;
   name: string;

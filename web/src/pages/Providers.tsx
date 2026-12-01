@@ -3,6 +3,7 @@ import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2
 import { api } from '@/lib/api'
 import { Dialog } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/PageHeader'
+import ModelManager from '@/components/ModelManager'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
 /**
@@ -16,8 +17,7 @@ export default function Providers() {
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
   const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: true, disabledModels: [] as string[] })
   const [showKey, setShowKey] = useState(false)
-  const [probing, setProbing] = useState(false)
-  const [probeResult, setProbeResult] = useState<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number } | null>(null)
+  const [modelMgr, setModelMgr] = useState<InstanceInfo | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '' })
 
@@ -29,18 +29,6 @@ export default function Providers() {
     setDraft({ ...i, proxy: i.proxy ?? '', apiKey: i.apiKey ?? '', enabled: i.enabled, disabledModels: i.disabledModels ?? [] })
     setShowKey(false)
   }
-  const probe = async (id: string) => {
-    setProbing(true); setProbeResult(null)
-    try { setProbeResult(await api.probeModels(id)) }
-    catch (e: any) { setProbeResult({ ok: false, url: '', error: e.message }) }
-    setProbing(false)
-  }
-
-  const adoptProbe = () => {
-    if (!probeResult?.models?.length) return
-    setMsg(`已记下 ${probeResult.models.length} 个模型名（模板模型列表在 config.json 里改）`)
-  }
-
   const save = async () => {
     if (!selected) return
     try {
@@ -184,6 +172,11 @@ export default function Providers() {
       )}
       <p className="mt-2 text-xs text-gray-600">全部改动写入 config.json，需重启服务生效。健康检查由网关自身管理（失败自动冷却）。</p>
 
+      {modelMgr && (
+        <ModelManager instance={modelMgr} onClose={() => setModelMgr(null)}
+          onSaved={m => { setMsg(m); load() }} />
+      )}
+
       {selected && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setSelected(null)}>
           <div className="bg-gray-900 border border-gray-700 rounded-lg p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
@@ -232,42 +225,12 @@ export default function Providers() {
               <input value={draft.proxy ?? ''} onChange={e => setDraft({ ...draft, proxy: e.target.value })}
                 placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
             </div>
-            {/* 上游模型探测 */}
-            <div className="mb-4 border border-gray-700 rounded-lg p-3 bg-gray-800/30">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs text-gray-300 font-semibold">探测上游模型</div>
-                  <div className="text-xs text-gray-500">用当前凭据打上游 /models，看真实可用清单</div>
-                </div>
-                <button onClick={() => probe(selected.id)} disabled={probing}
-                  className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded flex items-center gap-1">
-                  <Radar className="w-3.5 h-3.5" />{probing ? '探测中…' : '探测'}
-                </button>
-              </div>
-              {probeResult && (
-                <div className="mt-2 text-xs">
-                  {probeResult.ok ? (
-                    <>
-                      <div className="text-emerald-400 mb-1">
-                        上游返回 {probeResult.count} 个模型
-                        <span className="text-gray-500 ml-2 font-mono">{probeResult.url}</span>
-                      </div>
-                      <div className="max-h-32 overflow-y-auto bg-gray-900 rounded p-2 font-mono text-gray-400">
-                        {(probeResult.models ?? []).slice(0, 60).map((m: string) => <div key={m}>{m}</div>)}
-                        {(probeResult.models?.length ?? 0) > 60 && <div className="text-gray-600">…还有 {(probeResult.models?.length ?? 0) - 60} 个</div>}
-                      </div>
-                      <button onClick={() => adoptProbe()} className="mt-2 px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-gray-200">
-                        把探测到的模型写入模板
-                      </button>
-                    </>
-                  ) : (
-                    <div className="text-red-400">
-                      探测失败（HTTP {probeResult.status ?? '?'}）：{probeResult.error}
-                      <div className="text-gray-500 font-mono mt-1">{probeResult.url}</div>
-                    </div>
-                  )}
-                </div>
-              )}
+            <div className="mb-4 flex items-center justify-between">
+              <div className="text-xs text-gray-400">模型清单</div>
+              <button onClick={() => setModelMgr(selected)}
+                className="px-2.5 py-1 text-xs bg-gray-700 hover:bg-gray-600 rounded flex items-center gap-1">
+                <Radar className="w-3.5 h-3.5" />管理上游模型
+              </button>
             </div>
 
             {/* 模型筛选：该实例开放哪些模型 */}
