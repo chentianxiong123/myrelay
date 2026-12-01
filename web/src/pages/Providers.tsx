@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Layers, Server, CheckCircle, XCircle, PauseCircle, RefreshCw, Settings2, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
+import { Dialog } from '@/components/ui/dialog'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
 /**
@@ -105,27 +106,11 @@ export default function Providers() {
                   <button onClick={() => remove(i)} className="mt-2 text-xs text-gray-600 hover:text-red-400 flex items-center gap-1"><Trash2 className="w-3 h-3" />删除</button>
                 </div>
               ))}
-              {/* 添加实例 */}
-              {adding === t.name ? (
-                <div className="bg-gray-900 border border-emerald-600 rounded-lg p-4">
-                  <div className="text-sm font-semibold mb-3">新实例 · {t.name}</div>
-                  <input value={newDraft.name} onChange={e => setNewDraft({ ...newDraft, name: e.target.value })}
-                    placeholder="名称（如 匿名ipv6）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm mb-2" />
-                  <input value={newDraft.proxy} onChange={e => setNewDraft({ ...newDraft, proxy: e.target.value })}
-                    placeholder="代理 URL（空=直连）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono mb-2" />
-                  <input value={newDraft.apiKey} onChange={e => setNewDraft({ ...newDraft, apiKey: e.target.value })}
-                    placeholder="API 密钥（可空）" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono mb-3" />
-                  <div className="flex gap-2">
-                    <button onClick={() => add(t.name)} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded text-sm">添加</button>
-                    <button onClick={() => setAdding(null)} className="px-3 py-1.5 bg-gray-800 rounded text-sm">取消</button>
-                  </div>
-                </div>
-              ) : (
-                <button onClick={() => setAdding(t.name)}
-                  className="min-h-24 border border-dashed border-gray-700 hover:border-emerald-500 text-gray-500 hover:text-emerald-300 rounded-lg flex flex-col items-center justify-center gap-1 text-sm">
-                  <Plus className="w-5 h-5" /> 添加实例
-                </button>
-              )}
+              {/* 添加实例：点开弹窗 */}
+              <button onClick={() => { setAdding(t.name); setNewDraft({ name: '', proxy: '', apiKey: '' }) }}
+                className="min-h-24 border border-dashed border-gray-700 hover:border-emerald-500 text-gray-500 hover:text-emerald-300 rounded-lg flex flex-col items-center justify-center gap-1 text-sm">
+                <Plus className="w-5 h-5" /> 添加实例
+              </button>
             </div>
           </section>
         )
@@ -180,6 +165,31 @@ export default function Providers() {
           </div>
         </div>
       )}
+
+      {/* 添加实例弹窗 */}
+      <Dialog open={!!adding} onClose={() => setAdding(null)} title={adding ? `新实例 · ${adding}` : ''}>
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-gray-400 block mb-1">名称</label>
+            <input value={newDraft.name} onChange={e => setNewDraft({ ...newDraft, name: e.target.value })}
+              placeholder="如 匿名ipv6" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连）</label>
+            <input value={newDraft.proxy} onChange={e => setNewDraft({ ...newDraft, proxy: e.target.value })}
+              placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
+          </div>
+          <div>
+            <label className="text-xs text-gray-400 block mb-1">API 密钥（可空）</label>
+            <input value={newDraft.apiKey} onChange={e => setNewDraft({ ...newDraft, apiKey: e.target.value })}
+              placeholder="留空则用公共免费层" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
+          </div>
+        </div>
+        <div className="flex gap-2 justify-end mt-5 pt-4 border-t border-gray-800">
+          <button onClick={() => setAdding(null)} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm">取消</button>
+          <button onClick={() => adding && add(adding)} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-sm">添加</button>
+        </div>
+      </Dialog>
     </div>
   )
 }
