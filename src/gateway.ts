@@ -89,9 +89,10 @@ export class Gateway {
     return k;
   }
 
-  /** 从代理池按策略选一个 proxy（轮询）。空池返回 undefined（= 直连） */
-  pickProxy(instanceId: string, proxies: string[] | undefined): string | undefined {
+  /** 从代理池按策略选一个 proxy（轮询/随机）。空池返回 undefined（= 直连） */
+  pickProxy(instanceId: string, proxies: string[] | undefined, strategy: "round-robin" | "random" = "round-robin"): string | undefined {
     if (!proxies || proxies.length === 0) return undefined;
+    if (strategy === "random") return proxies[Math.floor(Math.random() * proxies.length)];
     const st = this.proxyIdx.get(instanceId) ?? 0;
     const p = proxies[st % proxies.length];
     this.proxyIdx.set(instanceId, st + 1);

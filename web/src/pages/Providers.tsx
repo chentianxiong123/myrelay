@@ -62,11 +62,12 @@ function FilterChips<T extends string>({ value, options, onChange }: {
 }
 
 /** 出口代理输入 + 「测试」按钮：测试走该代理的真实出口 IP，对照直连确认没泄 IP。 */
-function ProxyField({ value, onChange, ipFamily, onIpFamilyChange }: {
+function ProxyField({ value, onChange, ipFamily, onIpFamilyChange, disabled }: {
   value: string
   onChange: (v: string) => void
   ipFamily?: string
   onIpFamilyChange?: (v: string) => void
+  disabled?: boolean
 }) {
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.testProxy>> | null>(null)
@@ -105,13 +106,14 @@ function ProxyField({ value, onChange, ipFamily, onIpFamilyChange }: {
         <input
           value={value}
           onChange={e => { onChange(e.target.value); setResult(null) }}
-          placeholder="[CONNECTION_STRING]"
-          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
+          placeholder={disabled ? '使用命名代理池' : '[CONNECTION_STRING]'}
+          disabled={disabled}
+          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm disabled:opacity-40"
         />
         <button
           type="button"
           onClick={runTest}
-          disabled={testing}
+          disabled={testing || disabled}
           className="shrink-0 rounded border border-gray-700 bg-gray-800 px-3 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
         >
           {testing ? '测试中…' : '测试'}
@@ -342,6 +344,15 @@ export default function Providers() {
   const [newDraft, setNewDraft] = useState<Record<string, any>>({ name: '', proxy: '', apiKey: '', enabled: false })
   const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
+  // 命名代理池（供实例选择引用）
+  const [poolNames, setPoolNames] = useState<string[]>([])
+
+  const loadPools = async () => {
+    try {
+      const r = await api.getProxyPools()
+      setPoolNames(Object.keys(r.pools ?? {}))
+    } catch { /* 池读取失败不阻塞页面 */ }
+  }
 
   const load = async () => {
     try {
@@ -354,7 +365,7 @@ export default function Providers() {
     }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load(); loadPools() }, [])
 
   const summaries = useMemo(() => cfg ? summarizeTemplates(cfg) : [], [cfg])
   const shownTemplates = useMemo(
@@ -669,11 +680,23 @@ export default function Providers() {
               </div>
             ))}
 
+            <div>
+              <label className="mb-1 block text-xs text-gray-400" title="命名池优先于内联代理；选择后内联代理禁用">命名代理池</label>
+              <select
+                value={draft.proxyPool ?? ''}
+                onChange={e => setDraft({ ...draft, proxyPool: e.target.value })}
+                className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+              >
+                <option value="">无（用下方内联代理）</option>
+                {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
             <ProxyField
               value={draft.proxy ?? ''}
               onChange={v => setDraft({ ...draft, proxy: v })}
               ipFamily={draft.ipFamily}
               onIpFamilyChange={v => setDraft({ ...draft, ipFamily: v })}
+              disabled={!!draft.proxyPool}
             />
 
             <div>
@@ -787,11 +810,23 @@ export default function Providers() {
             </div>
           ))}
 
+          <div>
+            <label className="mb-1 block text-xs text-gray-400" title="命名池优先于内联代理；选择后内联代理禁用">命名代理池</label>
+            <select
+              value={newDraft.proxyPool ?? ''}
+              onChange={e => setNewDraft({ ...newDraft, proxyPool: e.target.value })}
+              className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+            >
+              <option value="">无（用下方内联代理）</option>
+              {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
           <ProxyField
             value={newDraft.proxy ?? ''}
             onChange={v => setNewDraft({ ...newDraft, proxy: v })}
             ipFamily={newDraft.ipFamily}
             onIpFamilyChange={v => setNewDraft({ ...newDraft, ipFamily: v })}
+            disabled={!!newDraft.proxyPool}
           />
 
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">

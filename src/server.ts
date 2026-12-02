@@ -225,6 +225,58 @@ export function createServer(cfg: AppConfig) {
         return json(200, r);
       }
 
+      if (path === "/api/proxy-pools") {
+        if (req.method === "GET") {
+          const pools = liveCfg.proxyPools ?? {};
+          return json(200, {
+            pools: Object.fromEntries(Object.entries(pools).map(([name, p]) => [name, {
+              proxies: p?.proxies ?? [],
+              strategy: p?.strategy ?? "round-robin",
+              count: (p?.proxies ?? []).length,
+            }])),
+          });
+        }
+        return json(405, { error: "method not allowed" });
+      }
+
+      // 池级操作：save / import / delete。写 config.json，热重载。
+      if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/import", "/api/proxy-pool/delete"].includes(path)) {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.proxyPools = raw.proxyPools ?? {};
+          const name = String(body.name ?? "").trim();
+          if (!name) return json(400, { error: "pool name required" });
+          if (path === "/api/proxy-pool/delete") {
+            delete raw.proxyPools[name];
+          } else if (path === "/api/proxy-pool/save") {
+            raw.proxyPools[name] = {
+              proxies: Array.isArray(body.proxies) ? body.proxies.map((p: any) => String(p)).filter(Boolean) : [],
+              strategy: body.strategy === "random" ? "random" : "round-robin",
+            };
+          } else if (path === "/api/proxy-pool/import") {
+            const { parseProxyBatch } = await import("./net.ts");
+            const scheme = String(body.scheme ?? "http");
+            const added = parseProxyBatch(String(body.text ?? ""), scheme);
+            const cur = raw.proxyPools[name];
+            const merged = cur?.proxies ?? [];
+            for (const p of added) if (!merged.includes(p)) merged.push(p);
+            raw.proxyPools[name] = {
+              proxies: merged,
+              strategy: cur?.strategy === "random" ? "random" : (body.strategy === "random" ? "random" : "round-robin"),
+            };
+            writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+            reloadRuntime();
+            return json(200, { ok: true, name, count: merged.length, added: added.length });
+          }
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          reloadRuntime();
+          return json(200, { ok: true, name });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
       if (req.method === "POST" && path === "/api/models/probe") {
         // 上游模型探测：每个上游的 /models 路径规则不同，见 src/probe.ts
         let body: any;
@@ -372,6 +424,7 @@ export function createServer(cfg: AppConfig) {
           if (!target) return json(404, { error: `unknown instance: ${id}` });
           if (body.name !== undefined) target.name = String(body.name).trim();
           if (body.proxy !== undefined) target.proxy = String(body.proxy);
+          if (body.proxyPool !== undefined) target.proxyPool = String(body.proxyPool).trim();
           if (body.strictProxy !== undefined) target.strictProxy = !!body.strictProxy;
           if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
           if (body.ipFamily !== undefined) {
@@ -419,6 +472,7 @@ export function createServer(cfg: AppConfig) {
             id, template, name: String(body.name ?? id),
             enabled: body.enabled === true,
             proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
+            proxyPool: String(body.proxyPool ?? "").trim(),
             ipFamily: body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto",
           };
           // 模板声明的额外凭据字段（如 Cloudflare accountId）在添加时一并保存。
