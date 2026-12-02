@@ -221,19 +221,16 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
         <article className="rounded-xl border border-gray-800 bg-gray-900 p-5">
           <span className="flex items-center gap-2 text-xs font-semibold text-gray-400"><Layers className="h-4 w-4" />模板</span>
           <strong className="mt-2 block text-3xl font-semibold tabular-nums text-gray-100">{enabledTemplateList.length}</strong>
-          <span className="mt-3 block text-xs text-gray-500">仅显示已启用模板</span>
         </article>
 
         <article className="rounded-xl border border-gray-800 bg-gray-900 p-5">
           <span className="flex items-center gap-2 text-xs font-semibold text-gray-400"><Server className="h-4 w-4" />实例</span>
           <strong className="mt-2 block text-3xl font-semibold tabular-nums text-gray-100">{enabledInstances}</strong>
-          <span className="mt-3 block text-xs text-gray-500">{disabledInstances} 个停用实例不计入</span>
         </article>
 
         <article className="rounded-xl border border-gray-800 bg-gray-900 p-5">
           <span className="flex items-center gap-2 text-xs font-semibold text-gray-400"><Activity className="h-4 w-4" />模型</span>
           <strong className="mt-2 block text-3xl font-semibold tabular-nums text-gray-100">{modelCount}</strong>
-          <span className="mt-3 block text-xs text-gray-500">网关当前对外暴露</span>
         </article>
       </section>
 
@@ -241,10 +238,9 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
       <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
           <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">实时流量</span>
-          <h2 className="text-2xl font-bold text-gray-100">以 {blockMinutes} 分钟为粒度的吞吐</h2>
-          <p className="max-w-2xl text-sm text-gray-400">
-            {windowLabel(windowMinutes)}的成功与失败次数，每格 {blockMinutes} 分钟。悬停任一柱可查看精确构成。
-          </p>
+          <h2 className="text-2xl font-bold text-gray-100" title={`${windowLabel(windowMinutes)} · 每格 ${blockMinutes} 分钟 · 悬停柱体查看构成`}>
+            以 {blockMinutes} 分钟为粒度的吞吐
+          </h2>
         </header>
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
           <ThroughputChart blocks={blocks} blockMinutes={blockMinutes} />
@@ -255,8 +251,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
       <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
           <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">供应商</span>
-          <h2 className="text-2xl font-bold text-gray-100">模板横向对比</h2>
-          <p className="max-w-2xl text-sm text-gray-400">同一窗口内各模板的请求量与健康状态；未记录到流量的模板排在后面。</p>
+          <h2 className="text-2xl font-bold text-gray-100" title="同一窗口内各模板的请求量与健康状态；未记录到流量的模板排在后面。">模板横向对比</h2>
         </header>
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
           {!fleet.length ? (
@@ -269,7 +264,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-gray-100">{row.name}</div>
                     <div className="text-xs text-gray-500">
-                      {row.models} 模型 · {row.enabledInstances}/{row.instances} 实例启用
+                      {row.models} 模型 · {row.enabledInstances}/{row.instances} 实例
                     </div>
                   </div>
                   <div className="flex items-center gap-6">
@@ -319,7 +314,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
               <b className="tabular-nums text-gray-200">{summary?.error_count ?? 0}</b>
             </li>
           </ul>
-          <p className="mt-4 text-xs text-gray-500">失败累计另存 logs/errors.log；面板计数重启不清零。</p>
+
         </div>
 
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
@@ -349,9 +344,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
         </div>
       </section>
 
-      <p className="text-xs text-gray-600">
-        计数只记录成功/失败次数，不统计 token 或用量；状态窗口在设置页可改，改时间粒度会立即重置时间轴。
-      </p>
+
     </div>
   )
 }
