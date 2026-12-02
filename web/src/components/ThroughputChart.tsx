@@ -30,7 +30,6 @@ export function ThroughputChart({ blocks, blockMinutes }: Props) {
     return (
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-6 text-center">
         <p className="text-sm text-gray-300">暂无流量数据</p>
-        <p className="mt-1 text-xs text-gray-500">代理处理首个请求后即会出现计数。</p>
       </div>
     )
   }
