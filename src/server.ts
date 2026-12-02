@@ -372,6 +372,8 @@ export function createServer(cfg: AppConfig) {
           if (!target) return json(404, { error: `unknown instance: ${id}` });
           if (body.name !== undefined) target.name = String(body.name).trim();
           if (body.proxy !== undefined) target.proxy = String(body.proxy);
+          if (body.strictProxy !== undefined) target.strictProxy = !!body.strictProxy;
+          if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
           if (body.apiKey !== undefined) {
             // 传空串 = 清空密钥（用户明确留空）
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
