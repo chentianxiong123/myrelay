@@ -61,6 +61,68 @@ function FilterChips<T extends string>({ value, options, onChange }: {
   )
 }
 
+/** 出口代理输入 + 「测试」按钮：测试走该代理的真实出口 IP，对照直连确认没泄 IP。 */
+function ProxyField({ value, onChange }: {
+  value: string
+  onChange: (v: string) => void
+}) {
+  const [testing, setTesting] = useState(false)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof api.testProxy>> | null>(null)
+
+  async function runTest() {
+    setTesting(true)
+    setResult(null)
+    try {
+      setResult(await api.testProxy(value))
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  return (
+    <div>
+      <label className="mb-1 block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
+      <div className="flex gap-2">
+        <input
+          value={value}
+          onChange={e => { onChange(e.target.value); setResult(null) }}
+          placeholder="[CONNECTION_STRING]"
+          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
+        />
+        <button
+          type="button"
+          onClick={runTest}
+          disabled={testing}
+          className="shrink-0 rounded border border-gray-700 bg-gray-800 px-3 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+        >
+          {testing ? '测试中…' : '测试'}
+        </button>
+      </div>
+      {result && (
+        <div className={`mt-1.5 rounded border px-2 py-1.5 text-xs ${
+          result.ok ? 'border-emerald-800 bg-emerald-900/20 text-emerald-300' : 'border-red-800 bg-red-900/20 text-red-300'
+        }`}>
+          {result.ok ? (
+            <>
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                <span>出口 IP: <b className="font-mono">{result.ip}</b></span>
+                {result.via && <span className="font-mono text-gray-400">{result.via}</span>}
+                {typeof result.latencyMs === 'number' && <span className="text-gray-400">{result.latencyMs}ms</span>}
+              </div>
+              {result.directIp && (
+                <div className="mt-0.5 text-gray-400">直连对照: <span className="font-mono">{result.directIp}</span></div>
+              )}
+              {result.warning && <div className="mt-0.5 text-amber-300">⚠ {result.warning}</div>}
+            </>
+          ) : (
+            <div>✗ {result.error || '测试失败'}</div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function SearchBox({ value, onChange, placeholder }: {
   value: string
   onChange: (value: string) => void
@@ -588,15 +650,7 @@ export default function Providers() {
               </div>
             ))}
 
-            <div>
-              <label className="mb-1 block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
-              <input
-                value={draft.proxy ?? ''}
-                onChange={e => setDraft({ ...draft, proxy: e.target.value })}
-                placeholder="[CONNECTION_STRING]"
-                className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
-              />
-            </div>
+            <ProxyField value={draft.proxy ?? ''} onChange={v => setDraft({ ...draft, proxy: v })} />
 
             <div>
               <div className="mb-2 flex items-center justify-between">
@@ -709,15 +763,7 @@ export default function Providers() {
             </div>
           ))}
 
-          <div>
-            <label className="mb-1 block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
-            <input
-              value={newDraft.proxy ?? ''}
-              onChange={e => setNewDraft({ ...newDraft, proxy: e.target.value })}
-              placeholder="[CONNECTION_STRING]"
-              className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
-            />
-          </div>
+          <ProxyField value={newDraft.proxy ?? ''} onChange={v => setNewDraft({ ...newDraft, proxy: v })} />
 
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">
             <span>添加后启用</span>

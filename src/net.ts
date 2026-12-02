@@ -160,17 +160,89 @@ export async function fetchVia(
 }
 
 /** 测试一个代理是否可用（面板用） */
-export async function testProxy(proxyUrl: string): Promise<{ ok: boolean; status?: number; error?: string }> {
+/** IP 回显端点（按顺序尝试，全部 HTTPS）。 */
+const ECHO_ENDPOINTS = [
+  "https://www.cloudflare.com/cdn-cgi/trace",
+  "https://api.ipify.org",
+  "https://ifconfig.me/ip",
+];
+
+/** 从回显响应文本里提取公网 IP（支持 Cloudflare trace 的 ip= 行和纯文本）。 */
+function parseEgressIp(text: string): string {
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*ip=(\S+)/);
+    if (m) return m[1];
+  }
+  const t = text.trim();
+  if (t.length > 3 && /^[0-9a-fA-F:.\[\]]+$/.test(t) && (t.includes(".") || t.includes(":"))) {
+    return t;
+  }
+  return "";
+}
+
+/** 通过指定出口（空=直连）查询公网 IP；strictProxy 强制走代理。 */
+async function probeEgressIp(
+  proxyUrl: string,
+  opts?: ProxyOpts,
+): Promise<{ ip: string; status: number; latencyMs: number }> {
+  let lastErr: unknown;
+  for (const ep of ECHO_ENDPOINTS) {
+    try {
+      const t0 = Date.now();
+      // 走与真实请求相同的出口：fetchVia（http/https→Bun 原生，socks→wreq）
+      const resp = await fetchVia(ep, { method: "GET" }, proxyUrl, opts);
+      const latencyMs = Date.now() - t0;
+      if (!resp.ok) { lastErr = new Error(`egress probe status ${resp.status}`); continue; }
+      const ip = parseEgressIp(await resp.text());
+      if (ip) return { ip, status: resp.status, latencyMs };
+      lastErr = new Error("egress probe returned no IP");
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr ?? new Error("all egress IP probes failed");
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  status?: number;
+  /** 走该出口观察到的公网 IP */
+  ip?: string;
+  /** 直连（无代理）的公网 IP，用于对照是否走了代理 */
+  directIp?: string;
+  /** 使用的代理标识（scheme://host:port，不含凭据）；直连为 null */
+  via?: string | null;
+  /** 出口延迟 */
+  latencyMs?: number;
+  /** 出口 IP 与直连一致：代理可能未生效或透明 */
+  warning?: string;
+  error?: string;
+}
+
+/** 测试一个代理：返回出口公网 IP，并直连对照，确认真走了代理没泄真实 IP。 */
+export async function testProxy(proxyUrl: string): Promise<ProxyTestResult> {
+  const url = String(proxyUrl ?? "").trim();
   try {
-    const { response } = await netFetch("https://opencode.ai/inference/openai/v1/models",
-      { headers: { Authorization: "Bearer public" } }, proxyUrl);
-    return { ok: response.status === 200, status: response.status };
+    const via = url ? proxyKey(url) : null;
+    const proxied = await probeEgressIp(url, url ? { strictProxy: true } : undefined);
+    let directIp: string | undefined;
+    if (url) {
+      try { directIp = (await probeEgressIp("")).ip; } catch { /* 直连失败不算测试失败 */ }
+    }
+    const leak = url && directIp !== undefined && directIp === proxied.ip;
+    return {
+      ok: true,
+      status: proxied.status,
+      ip: proxied.ip,
+      directIp,
+      via,
+      latencyMs: proxied.latencyMs,
+      ...(leak ? { warning: "出口 IP 与直连一致：代理可能未生效或为透明代理" } : {}),
+    };
   } catch (e: any) {
-    return { ok: false, error: String(e.message ?? e).slice(0, 120) };
+    return { ok: false, error: String(e.message ?? e).slice(0, 160) };
   }
 }
 
-export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy, schemeOf, noProxyMatch };
+export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy, schemeOf, noProxyMatch, parseEgressIp };
 
 export function resetNetState(): void {
   for (const p of sessionsByProxy.values()) p?.then?.((s: any) => s?.close?.()).catch(() => {});
