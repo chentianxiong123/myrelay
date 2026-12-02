@@ -77,7 +77,7 @@ export class OpencodeZenTemplate implements Template {
     try {
       const result = await netFetch(url, {
         method: "POST", headers: wireHeaders, body: JSON.stringify(built.body),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy });
+      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       resp = result.response;
       via = result.via;
     } catch (e) {

@@ -6,6 +6,8 @@
  * 与 Bun ClientHello 的 cipher hash 5b57614c22b0 一致）。
  * 其他 provider 若不需要指纹，可直接用 Bun 原生 fetch + undici。
  */
+import { resolve4, resolve6 } from "node:dns/promises";
+
 const OPENCODE_CIPHER_LIST = [
   "TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256",
   "ECDHE-ECDSA-AES128-GCM-SHA256", "ECDHE-RSA-AES128-GCM-SHA256", "ECDHE-ECDSA-AES256-GCM-SHA384",
@@ -53,7 +55,9 @@ export async function netFetch(
   opts?: ProxyOpts,
 ): Promise<{ response: Response; via: string | null }> {
   const egress = resolveEgress(url, proxyUrl, opts);
-  if (egress.mode === "direct") return { response: await fetch(url, init), via: null };
+  if (egress.mode === "direct") {
+    return { response: await pinFetch(url, init, opts?.ipFamily ?? "auto"), via: null };
+  }
   const session = await getSession(egress.proxyUrl);
   const headers: Record<string, string> = {};
   if (init.headers) {
@@ -107,6 +111,67 @@ export interface ProxyOpts {
   strictProxy?: boolean;
   /** 直连白名单（逗号分隔），命中则绕过代理 */
   noProxy?: string;
+  /**
+   * 直连时的出口 IP 族：auto(默认)|ipv4|ipv6。只作用于直连（无代理）；
+   * 有代理时出口族由代理决定，这里忽略。ipv4/ipv6 会自解析 A/AAAA 并
+   * 钉扎到 IP 字面量（Bun fetch 无 family 选项），无对应记录则抛错。
+   */
+  ipFamily?: "auto" | "ipv4" | "ipv6";
+}
+
+/** 解析 host 到指定 IP 族的第一个地址；auto 原样返回 host。 */
+async function resolveHostToIp(host: string, family: "auto" | "ipv4" | "ipv6"): Promise<string> {
+  if (family === "auto") return host;
+  if (family === "ipv4") {
+    const ips = await resolve4(host);
+    if (!ips.length) throw new Error(`no A record for ${host} (ipFamily=ipv4)`);
+    return ips[0];
+  }
+  const ips = await resolve6(host);
+  if (!ips.length) throw new Error(`no AAAA record for ${host} (ipFamily=ipv6)`);
+  return ips[0];
+}
+
+/**
+ * 按 IP 族钉扎的 fetch（仅直连）。Bun 原生 fetch 没有 family/lookup 选项，
+ * 所以自解析并改用 IP 字面量 URL，同时带上 Host 头 + tls.serverName 保证
+ * SNI 与证书校验按真实主机名走。手动跟随重定向（每跳重新解析钉扎）。
+ * family 为 auto 时等价于裸 fetch。
+ */
+async function pinFetch(
+  url: string,
+  init: RequestInit,
+  family: "auto" | "ipv4" | "ipv6",
+  remaining = 5,
+): Promise<Response> {
+  if (family === "auto") return fetch(url, init);
+  const u = new URL(url);
+  const host = u.hostname;
+  const ip = await resolveHostToIp(host, family);
+  // IPv6 字面量需要方括号
+  u.hostname = ip.includes(":") ? `[${ip}]` : ip;
+  const headers = new Headers(init.headers ?? {});
+  if (!headers.has("Host")) headers.set("Host", host);
+  const resp = await fetch(u.toString(), {
+    ...init,
+    headers,
+    tls: { serverName: host },
+    proxy: false,
+    redirect: "manual",
+  });
+  if (remaining > 0 && [301, 302, 303, 307, 308].includes(resp.status)) {
+    const loc = resp.headers.get("location");
+    if (loc) {
+      // 303 按规范转 GET，其余保持原方法
+      const next = new URL(loc, url).toString();
+      const nextInit: RequestInit =
+        resp.status === 303
+          ? { ...init, method: "GET", body: undefined }
+          : init;
+      return pinFetch(next, nextInit, family, remaining - 1);
+    }
+  }
+  return resp;
 }
 
 /** 决定出站模式：直连 或 走代理。严格模式缺代理会抛错（不偷偷直连）。 */
@@ -148,7 +213,7 @@ export async function fetchVia(
   opts?: ProxyOpts,
 ): Promise<Response> {
   const egress = resolveEgress(url, proxyUrl, opts);
-  if (egress.mode === "direct") return fetch(url, init);
+  if (egress.mode === "direct") return pinFetch(url, init, opts?.ipFamily ?? "auto");
   const scheme = schemeOf(egress.proxyUrl);
   if (scheme === "http:" || scheme === "https:") {
     // 对象形式 + respectNoProxy:false：机器 NO_PROXY 不能绕过显式代理（否则泄 IP）
@@ -218,14 +283,18 @@ export interface ProxyTestResult {
 }
 
 /** 测试一个代理：返回出口公网 IP，并直连对照，确认真走了代理没泄真实 IP。 */
-export async function testProxy(proxyUrl: string): Promise<ProxyTestResult> {
+export async function testProxy(
+  proxyUrl: string,
+  ipFamily: "auto" | "ipv4" | "ipv6" = "auto",
+): Promise<ProxyTestResult> {
   const url = String(proxyUrl ?? "").trim();
+  const family = ipFamily || "auto";
   try {
     const via = url ? proxyKey(url) : null;
-    const proxied = await probeEgressIp(url, url ? { strictProxy: true } : undefined);
+    const proxied = await probeEgressIp(url, { ...(url ? { strictProxy: true } : {}), ipFamily: family });
     let directIp: string | undefined;
     if (url) {
-      try { directIp = (await probeEgressIp("")).ip; } catch { /* 直连失败不算测试失败 */ }
+      try { directIp = (await probeEgressIp("", { ipFamily: family })).ip; } catch { /* 直连失败不算测试失败 */ }
     }
     const leak = url && directIp !== undefined && directIp === proxied.ip;
     return {

@@ -221,7 +221,7 @@ export function createServer(cfg: AppConfig) {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const { testProxy } = await import("./net.ts");
-        const r = await testProxy(String(body.proxyUrl ?? ""));
+        const r = await testProxy(String(body.proxyUrl ?? ""), body.ipFamily ?? "auto");
         return json(200, r);
       }
 
@@ -374,6 +374,10 @@ export function createServer(cfg: AppConfig) {
           if (body.proxy !== undefined) target.proxy = String(body.proxy);
           if (body.strictProxy !== undefined) target.strictProxy = !!body.strictProxy;
           if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
+          if (body.ipFamily !== undefined) {
+            const v = String(body.ipFamily);
+            target.ipFamily = v === "ipv4" || v === "ipv6" ? v : "auto";
+          }
           if (body.apiKey !== undefined) {
             // 传空串 = 清空密钥（用户明确留空）
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
@@ -415,6 +419,7 @@ export function createServer(cfg: AppConfig) {
             id, template, name: String(body.name ?? id),
             enabled: body.enabled === true,
             proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
+            ipFamily: body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto",
           };
           // 模板声明的额外凭据字段（如 Cloudflare accountId）在添加时一并保存。
           for (const field of tpl.fields ?? []) {
