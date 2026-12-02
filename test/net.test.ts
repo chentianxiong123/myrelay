@@ -24,4 +24,18 @@ describe("极简网络层", () => {
     expect(__test__.schemeOf("")).toBe("");
     expect(__test__.schemeOf("not a url")).toBe("");
   });
+
+  it("noProxyMatch：* 全匹配、.域含子域、裸域含子域、空列表不匹配", () => {
+    const m = __test__.noProxyMatch;
+    expect(m("api.example.com", "*")).toBe(true);
+    expect(m("example.com", ".example.com")).toBe(true);
+    expect(m("a.example.com", ".example.com")).toBe(true);
+    expect(m("example.com", "example.com")).toBe(true);
+    expect(m("a.example.com", "example.com")).toBe(true);
+    expect(m("other.com", "example.com")).toBe(false);
+    expect(m("example.com", "api.other.com, other.com")).toBe(false);
+    expect(m("other.com", "api.other.com, other.com")).toBe(true);
+    expect(m("example.com", "")).toBe(false);
+    expect(m("example.com", "  ,  ")).toBe(false);
+  });
 });
