@@ -1,7 +1,7 @@
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats } from "./monitor.ts";
 import { probeUpstream } from "./probe.ts";
@@ -22,15 +22,30 @@ function json(status: number, obj: unknown): Response {
  * Bun.serve 入口。上游响应体原样管道给下游，不做任何缓冲——SSE 才能实时流。
  */
 export function createServer(cfg: AppConfig) {
-  const router = buildRouter(cfg);
+  let liveCfg = cfg;
+  let router = buildRouter(liveCfg);
 
   /** 本站密钥集合（token + tokens，去空去重） */
-  const gatewayKeys = (() => {
-    const list = [cfg.token, ...(cfg.tokens ?? [])]
+  const gatewayKeysOf = (c: AppConfig): string[] => {
+    const list = [c.token, ...(c.tokens ?? [])]
       .map(k => (k ?? "").trim())
       .filter(Boolean);
     return [...new Set(list)];
-  })();
+  };
+  let gatewayKeys = gatewayKeysOf(liveCfg);
+
+  /**
+   * 热重载：读 config.json → 重建 Router + 应用 stats。
+   * 适用于开关 provider、加/删实例、改模型等写 config 的操作。
+   */
+  const reloadRuntime = (): AppConfig => {
+    const next = loadConfig();
+    liveCfg = next;
+    configureStats(next.stats);
+    router = buildRouter(next);
+    gatewayKeys = gatewayKeysOf(next);
+    return next;
+  };
 
   /**
    * 鉴权：空密钥 = 不鉴权（局域网放心用）。
@@ -45,9 +60,9 @@ export function createServer(cfg: AppConfig) {
     return gatewayKeys.includes(bearer) || (xkey !== "" && gatewayKeys.includes(xkey));
   };
 
-  return Bun.serve({
-    hostname: cfg.bind,
-    port: cfg.port,
+  const server = Bun.serve({
+    hostname: liveCfg.bind,
+    port: liveCfg.port,
     async fetch(req) {
       const url = new URL(req.url);
       const path = url.pathname;
@@ -73,7 +88,7 @@ export function createServer(cfg: AppConfig) {
           return json(200, { object: "list", data: router.modelList() });
         }
         if (path === "/health" || path === "/__health") {
-          return json(200, { status: "ok", templates: [...router.templates.keys()], instances: cfg.instances.length });
+          return json(200, { status: "ok", templates: [...router.templates.keys()], instances: liveCfg.instances.length });
         }
         // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
         if (path === "/api/stats/summary") return json(200, getOverview());
@@ -86,7 +101,7 @@ export function createServer(cfg: AppConfig) {
           const stats = getProviderStats();
           const gw = router.status();
           const byTemplate = new Map<string, { cooling: number; failed: number; total: number }>();
-          for (const inst of cfg.instances) {
+          for (const inst of liveCfg.instances) {
             const s = byTemplate.get(inst.template) ?? { cooling: 0, failed: 0, total: 0 };
             s.total++;
             const h = gw.health[inst.id];
@@ -106,7 +121,7 @@ export function createServer(cfg: AppConfig) {
           return json(200, out);
         }
         if (path === "/api/config") {
-          const templates = Object.entries(cfg.templates).map(([name, t]) => ({
+          const templates = Object.entries(liveCfg.templates).map(([name, t]) => ({
             name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
             fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
             keyUrl: t.keyUrl ?? "",
@@ -115,17 +130,17 @@ export function createServer(cfg: AppConfig) {
           const gatewayAuth = { enabled: gatewayKeys.length > 0, keyCount: gatewayKeys.length };
           const gw = router.status();
           const instStats = new Map(getInstanceStats().map(s => [s.id, s]));
-          const instances = cfg.instances.map(i => ({
+          const instances = liveCfg.instances.map(i => ({
             ...i,
             enabled: i.enabled === true,
             apiKey: i.apiKey ?? "",
-            templateModels: cfg.templates[i.template]?.models ?? [],
+            templateModels: liveCfg.templates[i.template]?.models ?? [],
             health: gw.health[i.id] ?? null,
             stats: instStats.get(i.id) ?? { success: 0, failure: 0, total: 0, error_rate: 0, status: "idle" },
           }));
           // 模型页：按实例分组，每个实例有自己的模型开关（颗粒度在实例级）
-          const perInstance = cfg.instances.map(i => {
-            const tplModels = cfg.templates[i.template]?.models ?? [];
+          const perInstance = liveCfg.instances.map(i => {
+            const tplModels = liveCfg.templates[i.template]?.models ?? [];
             const disabled = i.disabledModels ?? [];
             return {
               instanceId: i.id,
@@ -138,10 +153,10 @@ export function createServer(cfg: AppConfig) {
             templates, instances,
             gatewayAuth,
             settings: {
-              bind: cfg.bind,
-              port: cfg.port,
-              strategy: cfg.strategy,
-              cooldownMs: cfg.cooldownMs,
+              bind: liveCfg.bind,
+              port: liveCfg.port,
+              strategy: liveCfg.strategy,
+              cooldownMs: liveCfg.cooldownMs,
               stats: getStatsConfig(),
             },
             models: router.modelList(),       // /v1/models（已过滤）
@@ -165,9 +180,9 @@ export function createServer(cfg: AppConfig) {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const instId = String(body.instanceId ?? "");
-        const inst = cfg.instances.find(i => i.id === instId);
+        const inst = liveCfg.instances.find(i => i.id === instId);
         if (!inst) return json(404, { error: `unknown instance: ${instId}` });
-        const tpl = cfg.templates[inst.template];
+        const tpl = liveCfg.templates[inst.template];
         if (!tpl) return json(404, { error: `unknown template: ${inst.template}` });
 
         // 支持面板里未保存的临时凭据（先探测再保存）
@@ -193,13 +208,15 @@ export function createServer(cfg: AppConfig) {
             raw.token = key;
             delete raw.tokens;
             writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-            return json(200, { ok: true, token: key, note: "需重启服务生效" });
+            reloadRuntime();
+            return json(200, { ok: true, token: key, note: "已热重载生效" });
           }
           if (action === "clear") {
             raw.token = "";
             delete raw.tokens;
             writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-            return json(200, { ok: true, token: "", note: "已关闭鉴权，需重启服务生效" });
+            reloadRuntime();
+            return json(200, { ok: true, token: "", note: "已关闭鉴权，已热重载生效" });
           }
           // set：传 token 或 tokens 数组
           const token = String(body.token ?? "").trim();
@@ -207,7 +224,8 @@ export function createServer(cfg: AppConfig) {
           raw.token = token;
           if (tokens?.length) raw.tokens = tokens; else delete raw.tokens;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          return json(200, { ok: true, token, tokens: tokens ?? [], note: "需重启服务生效" });
+          reloadRuntime();
+          return json(200, { ok: true, token, tokens: tokens ?? [], note: "已热重载生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
@@ -226,12 +244,37 @@ export function createServer(cfg: AppConfig) {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
           raw.stats = stats;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          cfg.stats = { ...stats };
+          liveCfg.stats = { ...stats };
           configureStats(stats);
           return json(200, { ok: true, stats, note: "已写入 config.json 并立即生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
+      }
+
+      if (req.method === "POST" && path === "/api/server/reload") {
+        // 热重载：不重启进程，重新读 config.json 并重建 Router
+        try {
+          const next = reloadRuntime();
+          return json(200, {
+            ok: true,
+            note: "配置已热重载",
+            templates: Object.keys(next.templates).length,
+            instances: next.instances.length,
+            models: router.modelList().length,
+          });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+
+      if (req.method === "POST" && path === "/api/server/restart") {
+        // 完整重启：退出进程，Supervisor/启动脚本负责拉起
+        setTimeout(() => {
+          try { server.stop(true); } catch { /* ignore */ }
+          process.exit(0);
+        }, 250);
+        return json(200, { ok: true, note: "服务正在重启，请稍候 1-2 秒" });
       }
 
       if (req.method === "POST" && path === "/api/provider/toggle") {
@@ -256,7 +299,7 @@ export function createServer(cfg: AppConfig) {
           }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           // 同步内存：开关立即生效，不用为了开一个供应商重启服务
-          for (const live of cfg.instances) {
+          for (const live of liveCfg.instances) {
             if (live.template === name) live.enabled = enabled;
           }
           return json(200, { ok: true, template: name, enabled, instances: n, note: enabled ? "已启用并立即生效" : "已停用并立即生效" });
@@ -296,7 +339,7 @@ export function createServer(cfg: AppConfig) {
           }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           // 同步内存里的配置，否则 /api/config 仍返回旧值
-          const live = cfg.instances.find(i => i.id === id);
+          const live = liveCfg.instances.find(i => i.id === id);
           if (live) Object.assign(live, target);
           return json(200, { ok: true, note: "已生效" });
         } catch (e) {
@@ -322,7 +365,8 @@ export function createServer(cfg: AppConfig) {
 
           });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          return json(200, { ok: true, id, note: "需重启服务生效" });
+          reloadRuntime();
+          return json(200, { ok: true, id, note: "已热重载生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
@@ -337,7 +381,8 @@ export function createServer(cfg: AppConfig) {
           raw.instances = (raw.instances ?? []).filter((i: any) => i.id !== id);
           if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          return json(200, { ok: true, note: "需重启服务生效" });
+          reloadRuntime();
+          return json(200, { ok: true, note: "已热重载生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
@@ -359,9 +404,10 @@ export function createServer(cfg: AppConfig) {
           tpl.models = models.sort();
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           // 同步内存里的配置，否则 /api/config 仍返回旧值
-          const live = cfg.templates[tplName];
+          const live = liveCfg.templates[tplName];
           if (live) live.models = [...tpl.models];
-          return json(200, { ok: true, template: tplName, count: tpl.models.length, note: "需重启服务生效" });
+          reloadRuntime();
+          return json(200, { ok: true, template: tplName, count: tpl.models.length, note: "已热重载生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
@@ -498,6 +544,8 @@ export function createServer(cfg: AppConfig) {
       return json(404, { error: "not found" });
     },
   });
+
+  return server;
 }
 
 /** Claude 协议的错误体 */
