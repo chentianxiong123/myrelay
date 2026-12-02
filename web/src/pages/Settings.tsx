@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
@@ -18,8 +18,14 @@ export default function SettingsPage() {
   const [countDraft, setCountDraft] = useState('20')
   const [minutesDraft, setMinutesDraft] = useState('10')
   const currentStats = cfg?.settings?.stats
+  const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
+  const [restarting, setRestarting] = useState(false)
+  const [reloading, setReloading] = useState(false)
 
-  const load = () => api.getConfig().then(setCfg).catch(e => setMsg(`加载失败：${e.message}`))
+  const load = async () => {
+    try { const c = await api.getConfig(); setCfg(c); return c }
+    catch (e: any) { setMsg(`加载失败：${e.message}`); return null }
+  }
   useEffect(() => { load() }, [])
   // 后端配置可能重启/被改，确保弹窗草稿跟当前窗口一致
   useEffect(() => {
@@ -54,14 +60,46 @@ export default function SettingsPage() {
     } catch (e: any) { setMsg(`操作失败：${e.message}`) }
   }
 
-  const toggle = async (template: string, enabled: boolean) => {
+  const reloadConfig = async () => {
+    setReloading(true)
+    try {
+      const r = await api.reloadServer()
+      setMsg(`${r.note}：${r.templates ?? 0} 模板 / ${r.instances ?? 0} 实例 / ${r.models ?? 0} 模型`)
+      await load()
+    } catch (e: any) {
+      setMsg(`热重载失败：${e.message}`)
+    } finally { setReloading(false) }
+  }
+
+  const restartService = async () => {
+    if (!confirm('完整重启会短暂中断服务，确定现在重启？')) return
+    setRestarting(true)
+    try {
+      const r = await api.restartServer()
+      setMsg(`${r.note}，正在等待面板自动恢复…`)
+      setTimeout(() => load(), 2500)
+    } catch (e: any) {
+      setMsg('重启指令已发送，正在等待面板自动恢复…')
+      setTimeout(() => load(), 2500)
+    } finally { setRestarting(false) }
+  }
+
+  /** 乐观开关：点下去 UI 立刻变，失败再回滚 */
+  const toggle = async (template: string, next: boolean) => {
+    const prev = pendingToggle[template] ?? providers.find(p => p.name === template)?.enabled ?? false
+    setPendingToggle(m => ({ ...m, [template]: next }))
     setBusy(template)
     try {
-      const r = await api.toggleProvider(template, enabled)
-      setMsg(`${template} 已${enabled ? '启用' : '停用'}（${r.instances} 个实例，${r.note}）`)
-      load()
-    } catch (e: any) { setMsg(`操作失败：${e.message}`) }
-    setBusy(null)
+      const r = await api.toggleProvider(template, next)
+      setMsg(`${template} 已${next ? '启用' : '停用'}（${r.instances} 个实例，${r.note}）`)
+      await load()
+    } catch (e: any) {
+      setPendingToggle(m => ({ ...m, [template]: prev }))
+      setMsg(`${template} 开关失败，已回滚到${prev ? '启用' : '停用'}：${e.message}`)
+    } finally {
+      setPendingToggle(m => { const { [template]: _, ...rest } = m; return rest })
+      setBusy(null)
+    }
   }
 
   // 按供应商（模板）聚合：任一实例启用即视为启用
@@ -77,7 +115,11 @@ export default function SettingsPage() {
     () => providers.filter(p => !q || p.name.toLowerCase().includes(q.toLowerCase()) || (p.upstream ?? '').toLowerCase().includes(q.toLowerCase())),
     [providers, q],
   )
-  const onCount = providers.filter(p => p.enabled).length
+
+  const isProviderOn = (p: { name: string; enabled: boolean }) =>
+    pendingToggle[p.name] ?? p.enabled
+
+  const onCount = providers.filter(isProviderOn).length
 
   return (
     <div>
@@ -137,10 +179,30 @@ export default function SettingsPage() {
           </div>
           {generatedKey && (
             <div className="mt-2 p-2 bg-emerald-900/20 border border-emerald-800 rounded text-xs">
-              <div className="text-emerald-300 mb-1">已生成，重启后生效：</div>
+              <div className="text-emerald-300 mb-1">已生成并立即生效（请保存）：</div>
               <code className="block text-emerald-200 font-mono break-all">{generatedKey}</code>
             </div>
           )}
+        </div>
+
+        {/* 热重载 / 完整重启 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2"><RefreshCw className="w-4 h-4" />应用配置</div>
+              <div className="text-xs text-gray-500">开关默认热生效；若手动改过 config.json 或界面不同步，用这里一键应用。</div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={reloadConfig} disabled={reloading}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60 flex items-center gap-1">
+                <RefreshCw className={`w-4 h-4 ${reloading ? 'animate-spin' : ''}`} />热重载
+              </button>
+              <button onClick={restartService} disabled={restarting}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 hover:text-red-300 rounded disabled:opacity-60 flex items-center gap-1">
+                <Power className="w-4 h-4" />完整重启
+              </button>
+            </div>
+          </div>
         </div>
 
         <div className="border-t border-gray-800 pt-4">
@@ -162,7 +224,7 @@ export default function SettingsPage() {
           <div className="text-sm font-semibold text-gray-300 mb-2">配置说明</div>
           <p className="text-sm text-gray-400">
             提供商 / 模型 / 鉴权在 <code className="text-emerald-300">config.json</code> 里改（已 gitignore）。
-            改动后需重启服务生效。
+            面板改动能热生效；手动改文件后点“热重载”或“完整重启”。
           </p>
         </div>
       </div>
@@ -175,21 +237,36 @@ export default function SettingsPage() {
             className="w-full bg-gray-800 border border-gray-700 rounded pl-8 pr-2 py-1.5 text-sm" />
         </div>
         <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-800 -mx-6 px-6">
-          {shown.map(p => (
-            <label key={p.name} className="flex items-center justify-between py-2 cursor-pointer hover:bg-gray-700/30 px-1 rounded">
-              <div className="flex items-center gap-2 min-w-0">
-                {p.enabled
-                  ? <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                  : <XCircle className="w-4 h-4 text-gray-600 shrink-0" />}
-                <div className="min-w-0">
-                  <div className="text-sm text-gray-200 truncate">{p.name}</div>
-                  <div className="text-xs text-gray-500 truncate">{p.upstream || p.type}{p.count > 1 ? ` · ${p.count} 实例` : ''}</div>
+          {shown.map(p => {
+            const on = isProviderOn(p)
+            const rowBusy = busy === p.name
+            return (
+              <div key={p.name} className="flex items-center justify-between gap-3 py-2 hover:bg-gray-700/30 px-1 rounded">
+                <div className="flex items-center gap-2 min-w-0">
+                  {on
+                    ? <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                    : <XCircle className="w-4 h-4 text-gray-600 shrink-0" />}
+                  <div className="min-w-0">
+                    <div className="text-sm text-gray-200 truncate">{p.name}</div>
+                    <div className="text-xs text-gray-500 truncate">{p.upstream || p.type}{p.count > 1 ? ` · ${p.count} 实例` : ''}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`text-xs ${on ? 'text-emerald-400' : 'text-gray-500'}`}>{on ? '已启用' : '已停用'}</span>
+                  <button
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={`${p.name} ${on ? '已启用' : '已停用'}`}
+                    disabled={rowBusy}
+                    onClick={() => toggle(p.name, !on)}
+                    className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors ${on ? 'bg-emerald-500' : 'bg-gray-700'} ${rowBusy ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                  >
+                    <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : 'translate-x-1'}`} />
+                  </button>
                 </div>
               </div>
-              <input type="checkbox" checked={p.enabled} disabled={busy === p.name}
-                onChange={e => toggle(p.name, e.target.checked)} className="shrink-0" />
-            </label>
-          ))}
+            )
+          })}
           {!shown.length && <div className="text-gray-500 text-sm py-6 text-center">没有匹配的供应商</div>}
         </div>
         <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">

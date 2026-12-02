@@ -25,6 +25,14 @@ export const api = {
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   updateStats: (stats: { blockCount: number; blockMinutes: number }) =>
     postJSON<{ ok: boolean; stats: SettingsStats; note: string }>('/api/settings/stats', stats),
+
+  /** 热重载：读 config.json 并重建路由，不重启进程 */
+  reloadServer: () =>
+    postJSON<{ ok: boolean; note: string; templates?: number; instances?: number; models?: number }>('/api/server/reload', {}),
+
+  /** 完整重启：退出进程，由 Supervisor / 启动脚本拉起 */
+  restartServer: () =>
+    postJSON<{ ok: boolean; note: string }>('/api/server/restart', {}),
   probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string }) =>
     postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean }>(
       '/api/models/probe', { instanceId, ...(creds ?? {}) }),
