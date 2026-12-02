@@ -38,4 +38,13 @@ describe("极简网络层", () => {
     expect(m("example.com", "")).toBe(false);
     expect(m("example.com", "  ,  ")).toBe(false);
   });
+
+  it("parseEgressIp：cloudflare trace 的 ip= 行与纯文本都识别，无关文本返回空", () => {
+    const p = __test__.parseEgressIp;
+    expect(p("ip=1.2.3.4\nts=1720000000\n")).toBe("1.2.3.4");
+    expect(p("ip=2606:4700::1111\n")).toBe("2606:4700::1111");
+    expect(p("1.2.3.4\n")).toBe("1.2.3.4");
+    expect(p("<!DOCTYPE html><html>nope</html>")).toBe("");
+    expect(p("")).toBe("");
+  });
 });
