@@ -83,11 +83,14 @@ export class Router {
 
   /** 实际转发；失败时标记实例不健康 */
   async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string): Promise<ChatResult> {
-    // 从账号池/代理池各选一个（兼容旧单值字段）
+    // 从账号池/代理池各选一个（兼容旧单值字段；命名池优先于内联）
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
-    const proxies = resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []);
+    const pool = resolved.instance.proxyPool ? this.cfg.proxyPools?.[resolved.instance.proxyPool] : undefined;
+    const proxies = pool?.proxies?.length
+      ? pool.proxies
+      : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
     const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
-    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies);
+    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, pool?.strategy ?? "round-robin");
     // 构造本次实际使用的实例视图
     const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
     const result = await resolved.template.chat(resolved.model, body, headers, inst);

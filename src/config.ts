@@ -52,6 +52,8 @@ export interface InstanceConfig {
   enabled?: boolean;
   /** 出口代理池（空=直连；http/socks5，支持 ipv6）。多个则按策略轮换 */
   proxies?: string[];
+  /** 引用命名代理池（proxyPools 里的 key）。优先于内联 proxies/proxy */
+  proxyPool?: string;
   /** 账号池（opencode 免费层留空 = Bearer public）。多个则按策略轮换 */
   apiKeys?: string[];
   /** 该实例禁用的模型（不对外提供）；空 = 全部开放。颗粒度是实例级，不是网关级 */
@@ -104,6 +106,14 @@ export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsCo
   };
 }
 
+/** 命名代理池：跨实例复用的代理集合。 */
+export interface ProxyPoolConfig {
+  /** 池内代理连接串（http/socks5） */
+  proxies: string[];
+  /** 轮换策略（默认 round-robin） */
+  strategy?: "round-robin" | "random";
+}
+
 export interface AppConfig {
   bind: string;
   port: number;
@@ -119,6 +129,8 @@ export interface AppConfig {
   stats: StatsConfig;
   templates: Record<string, TemplateConfig>;
   instances: InstanceConfig[];
+  /** 命名代理池（key = 池名），实例通过 proxyPool 引用 */
+  proxyPools?: Record<string, ProxyPoolConfig>;
 }
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -178,5 +190,6 @@ export function loadConfig(): AppConfig {
     stats: normalizeStatsConfig(raw.stats),
     templates,
     instances,
+    proxyPools: raw.proxyPools ?? {},
   };
 }

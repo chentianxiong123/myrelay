@@ -282,6 +282,45 @@ export interface ProxyTestResult {
   error?: string;
 }
 
+/**
+ * 批量解析代理列表文本（每行一个）。每行两种格式：
+ *  - 自带 scheme（如 `http://user:pass@1.2.3.4:8080`、`socks5://...`）→ 原样保留并校验
+ *  - 裸 `host:port[:user:pass]` → 用默认 scheme 补全（默认 http）
+ * 非法/空行跳过。返回去重后的连接串列表。
+ */
+export function parseProxyBatch(text: string, scheme = "http"): string[] {
+  const defaultScheme = (scheme || "http").replace(/:$/, "").toLowerCase();
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s || s.startsWith("#")) continue;
+    let conn: string;
+    if (s.includes("://")) {
+      try {
+        const u = new URL(s);
+        if (!u.hostname) continue;
+        conn = s;
+      } catch { continue; }
+    } else {
+      // host:port[:user:pass]（pass 可含冒号）
+      const m = s.match(/^([^:\s]+):(\d{1,5})(?::(.+))?$/);
+      if (!m) continue;
+      const host = m[1], port = m[2], rest = m[3];
+      let auth = "";
+      if (rest) {
+        const at = rest.split(":");
+        const user = at[0];
+        const pass = at.slice(1).join(":");
+        auth = `${encodeURIComponent(user)}:${encodeURIComponent(pass)}@`;
+      }
+      conn = `${defaultScheme}://${auth}${host}:${port}`;
+    }
+    if (!seen.has(conn)) { seen.add(conn); out.push(conn); }
+  }
+  return out;
+}
+
 /** 测试一个代理：返回出口公网 IP，并直连对照，确认真走了代理没泄真实 IP。 */
 export async function testProxy(
   proxyUrl: string,
@@ -311,7 +350,7 @@ export async function testProxy(
   }
 }
 
-export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy, schemeOf, noProxyMatch, parseEgressIp };
+export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy, schemeOf, noProxyMatch, parseEgressIp, parseProxyBatch };
 
 export function resetNetState(): void {
   for (const p of sessionsByProxy.values()) p?.then?.((s: any) => s?.close?.()).catch(() => {});

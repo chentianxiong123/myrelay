@@ -54,4 +54,12 @@ export const api = {
     postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
   testProxy: (proxyUrl: string, ipFamily?: string) =>
     postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/proxy/test', { proxyUrl, ipFamily }),
+  getProxyPools: () =>
+    fetchJSON<{ pools: Record<string, { proxies: string[]; strategy: string; count: number }> }>('/api/proxy-pools'),
+  saveProxyPool: (name: string, proxies: string[], strategy?: string) =>
+    postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/save', { name, proxies, strategy }),
+  importProxyPool: (name: string, text: string, scheme?: string, strategy?: string) =>
+    postJSON<{ ok: boolean; name: string; count: number; added: number }>('/api/proxy-pool/import', { name, text, scheme, strategy }),
+  deleteProxyPool: (name: string) =>
+    postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
 }
