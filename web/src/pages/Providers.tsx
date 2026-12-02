@@ -94,7 +94,8 @@ export default function Providers() {
       <PageHeader
         icon={Server}
         title="供应商"
-        subtitle="每种模板可开多个实例，各自独立代理与密钥。同一会话固定用一个实例。"
+        subtitle="模板与实例"
+        hint="每种模板可开多个实例，各自独立代理与密钥；停用实例默认隐藏。"
         actions={
           <button onClick={load} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
             <RefreshCw className="w-4 h-4" />刷新
@@ -166,11 +167,8 @@ export default function Providers() {
         )
       })}
       {hiddenCount > 0 && (
-        <p className="mt-3 text-xs text-gray-600">
-          已隐藏 {hiddenCount} 个停用实例。要重新启用，去「设置 → 供应商管理」打开。
-        </p>
+        <p className="mt-3 text-xs text-gray-600">已隐藏 {hiddenCount} 个停用实例</p>
       )}
-      <p className="mt-2 text-xs text-gray-600">全部改动写入 config.json，需重启服务生效。健康检查由网关自身管理（失败自动冷却）。</p>
 
       {modelMgr && (
         <ModelManager instance={modelMgr} onClose={() => setModelMgr(null)}
@@ -184,7 +182,7 @@ export default function Providers() {
             <div className="mb-4">
               <label className="text-xs text-gray-400 block mb-1">实例名称</label>
               <input value={draft.name ?? ''} onChange={e => setDraft({ ...draft, name: e.target.value })}
-                placeholder="给它起个名字，如 主力 / 备用"
+                placeholder="如 主力 / 备用"
                 className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm" />
             </div>
             <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
@@ -221,7 +219,7 @@ export default function Providers() {
             ))}
 
             <div className="mb-5">
-              <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连，http/socks5，支持 ipv6）</label>
+              <label className="text-xs text-gray-400 block mb-1" title="空=直连，支持 http/socks5">出口代理</label>
               <input value={draft.proxy ?? ''} onChange={e => setDraft({ ...draft, proxy: e.target.value })}
                 placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
             </div>
@@ -236,7 +234,7 @@ export default function Providers() {
             {/* 模型筛选：该实例开放哪些模型 */}
             <div className="mb-5">
               <div className="flex items-center justify-between mb-2">
-                <label className="text-xs text-gray-400">开放模型</label>
+                <label className="text-xs text-gray-400" title="只影响此实例对外暴露的模型">开放模型</label>
                 <span className="text-xs text-gray-500">
                   已开放 {(cfg?.templates.find(t => t.name === selected.template)?.models ?? []).filter(m => !draft.disabledModels.includes(m)).length}
                   / {(cfg?.templates.find(t => t.name === selected.template)?.models ?? []).length}
@@ -272,16 +270,16 @@ export default function Providers() {
               placeholder="如 匿名ipv6" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm" />
           </div>
           <div>
-            <label className="text-xs text-gray-400 block mb-1">出口代理（空=直连）</label>
+            <label className="text-xs text-gray-400 block mb-1" title="空=直连">出口代理</label>
             <input value={newDraft.proxy} onChange={e => setNewDraft({ ...newDraft, proxy: e.target.value })}
               placeholder="http://user:pass@1.2.3.4:8080" className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono" />
           </div>
           <div>
-            <label className="text-xs text-gray-400 block mb-1">API 密钥（可空）</label>
+            <label className="text-xs text-gray-400 block mb-1" title="可空；部分上游留空走公共层">API 密钥</label>
             <div className="relative">
               <input type={showKey ? 'text' : 'password'} value={newDraft.apiKey}
                 onChange={e => setNewDraft({ ...newDraft, apiKey: e.target.value })}
-                placeholder="留空则用公共免费层"
+                placeholder="可空"
                 className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-2 pr-14 text-sm font-mono" />
               <button type="button" onClick={() => setShowKey(!showKey)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded text-gray-300">

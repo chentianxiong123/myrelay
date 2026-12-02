@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
+import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 import type { ConfigResponse } from '@/lib/types'
@@ -183,15 +184,18 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader icon={Settings} title="设置" subtitle="服务信息、接口地址与供应商开关" />
+      <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
       <div className="bg-gray-900 border border-gray-800 rounded-lg p-5 space-y-4 max-w-2xl">
         {/* 供应商管理：按钮 → 弹出面板 */}
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2"><Server className="w-4 h-4" />供应商管理</div>
-            <div className="text-xs text-gray-500">启用/停用供应商，共 {providers.length} 个（已启用 {onCount}）</div>
+            <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+              <Server className="w-4 h-4" />供应商管理
+              <InfoHint text="开关立即生效；停用模板不进路由、模型列表与概览。" />
+            </div>
+            <div className="text-xs text-gray-500">供应商 {providers.length} · 已启用 {onCount}</div>
           </div>
           <button onClick={() => setPanel(true)}
             className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
@@ -203,9 +207,12 @@ export default function SettingsPage() {
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
             <div>
-              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2"><Clock className="w-4 h-4" />状态窗口统计</div>
+              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+                <Clock className="w-4 h-4" />状态窗口统计
+                <InfoHint text="只影响概览时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。" />
+              </div>
               <div className="text-xs text-gray-500">
-                当前：{currentStats ? `${currentStats.blockCount} 格 × ${currentStats.blockMinutes} 分钟 = ${currentStats.blockCount * currentStats.blockMinutes} 分钟` : '默认 20 格 × 10 分钟'}
+                当前 {currentStats ? `${currentStats.blockCount} × ${currentStats.blockMinutes} 分钟` : '20 × 10 分钟'}
               </div>
             </div>
             <button onClick={() => setStatsOpen(true)}
@@ -213,22 +220,21 @@ export default function SettingsPage() {
               <Settings className="w-4 h-4" />打开
             </button>
           </div>
-          <p className="text-xs text-gray-500">只影响概览状态时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。</p>
         </div>
 
         {/* 本站鉴权密钥 */}
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
-            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2"><Key className="w-4 h-4" />本站 API 密钥（唯一）</div>
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+              <Key className="w-4 h-4" />本站 API 密钥
+              <InfoHint text="只保留一个密钥；保存或替换后旧密钥立即失效。客户端带 Authorization: Bearer <key> 或 x-api-key。" />
+            </div>
             <span className={`text-xs px-2 py-0.5 rounded-full ${auth?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
               {auth?.enabled ? '已启用' : '未启用 · 任何人可调用'}
             </span>
           </div>
-          <p className="text-xs text-gray-500 mb-3">
-            本站只保留一个密钥；保存配置或生成替换都会让旧密钥立即失效。设置后客户端需带 <code className="text-emerald-300">Authorization: Bearer &lt;key&gt;</code> 或 <code className="text-emerald-300">x-api-key</code>。
-          </p>
           <div className="mb-3">
-            <label className="block text-xs text-gray-400 mb-1">当前密钥（可反复查看 / 复制）</label>
+            <label className="block text-xs text-gray-400 mb-1">当前密钥</label>
             <div className="flex gap-2">
               <input readOnly value={currentKey ? (showKey ? currentKey : '•'.repeat(currentKey.length)) : '未配置'}
                 onFocus={e => e.currentTarget.select()}
@@ -246,11 +252,11 @@ export default function SettingsPage() {
 
           <div className="flex gap-2">
             <input value={keyDraft} onChange={e => setKeyDraft(e.target.value)}
-              placeholder="配置新密钥（留空保存 = 关闭鉴权）"
+              placeholder="粘贴或输入新密钥"
               className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
-            <button onClick={saveConfiguredKey} disabled={keyBusy}
+            <button onClick={saveConfiguredKey} disabled={keyBusy} title="留空保存 = 关闭鉴权"
               className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-60">保存配置</button>
-            <button onClick={replaceKey} disabled={keyBusy}
+            <button onClick={replaceKey} disabled={keyBusy} title="生成新密钥并替换当前唯一密钥"
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">生成替换</button>
             {auth?.enabled && (
               <button onClick={disableAuth} disabled={keyBusy}
@@ -263,8 +269,10 @@ export default function SettingsPage() {
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2"><RefreshCw className="w-4 h-4" />应用配置</div>
-              <div className="text-xs text-gray-500">开关默认热生效；若手动改过 config.json 或界面不同步，用这里一键应用。</div>
+              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+                <RefreshCw className="w-4 h-4" />应用配置
+                <InfoHint text="热重载 = 不重启进程，重新读 config.json 并重建路由；完整重启 = 退出进程由 Supervisor 拉起。" />
+              </div>
             </div>
             <div className="flex gap-2">
               <button onClick={reloadConfig} disabled={reloading}
@@ -280,9 +288,9 @@ export default function SettingsPage() {
         </div>
 
         <div className="border-t border-gray-800 pt-4">
-          <div className="text-sm font-semibold text-gray-300 mb-2 flex items-center gap-2"><Activity className="w-4 h-4" />服务状态</div>
-          <div className="text-sm text-gray-400">
-            成功/失败次数为内存统计（进程重启清零），不记录 token 用量。
+          <div className="text-sm font-semibold text-gray-300 mb-2 flex items-center gap-2">
+            <Activity className="w-4 h-4" />服务状态
+            <InfoHint text="成功/失败次数为内存统计，重启清零；不记录 token 用量。" />
           </div>
         </div>
         <div className="border-t border-gray-800 pt-4">
@@ -294,13 +302,7 @@ export default function SettingsPage() {
             <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">GET&nbsp; {window.location.origin}/v1/models</code>
           </div>
         </div>
-        <div className="border-t border-gray-800 pt-4">
-          <div className="text-sm font-semibold text-gray-300 mb-2">配置说明</div>
-          <p className="text-sm text-gray-400">
-            提供商 / 模型 / 鉴权在 <code className="text-emerald-300">config.json</code> 里改（已 gitignore）。
-            面板改动能热生效；手动改文件后点“热重载”或“完整重启”。
-          </p>
-        </div>
+
       </div>
 
       {/* 弹出的供应商面板 */}
@@ -345,32 +347,25 @@ export default function SettingsPage() {
         </div>
         <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">
           <span>显示 {shown.length} / {providers.length}</span>
-          <span>开关立即生效；config.json 仍同步</span>
         </div>
       </Dialog>
 
       {/* 状态窗口统计弹窗 */}
       <Dialog open={statsOpen} onClose={() => setStatsOpen(false)} title="状态窗口统计">
         <div className="space-y-4">
-          <p className="text-sm text-gray-400">
-            概览时间轴由 <b>{countDraft || '0'}</b> 格组成，每格 <b>{minutesDraft || '0'}</b> 分钟。
-            设置只影响显示窗口，不影响累计成功/失败次数与日志。
-          </p>
-
-          <label className="block text-sm text-gray-300">
+          <label className="block text-sm text-gray-300" title="正整数；决定概览时间轴格数">
             状态块数量
             <input value={countDraft} onChange={e => setCountDraft(e.target.value)} inputMode="numeric"
               placeholder="20" className="mt-1 w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
           </label>
 
-          <label className="block text-sm text-gray-300">
+          <label className="block text-sm text-gray-300" title="改每格分钟会重置时间轴；累计次数不受影响">
             每块分钟数
             <input value={minutesDraft} onChange={e => setMinutesDraft(e.target.value)} inputMode="numeric"
               placeholder="10" className="mt-1 w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
           </label>
 
-          <div className="flex items-center justify-between pt-2">
-            <span className="text-xs text-gray-500">正整数，过低会显著增加渲染量和磁盘写入。</span>
+          <div className="flex items-center justify-end pt-2">
             <div className="flex gap-2">
               <button onClick={() => setStatsOpen(false)}
                 className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">取消</button>

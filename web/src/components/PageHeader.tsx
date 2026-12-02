@@ -1,19 +1,22 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
+import InfoHint from '@/components/ui/InfoHint'
 
 /**
  * 统一的页面头部：左侧 [图标 + 标题 + 副标题]，右侧操作区。
- * 所有页面都用它，保证标题层级、间距、字号一致。
+ * 副标题/说明尽量短；长说明用 hint 走悬浮提示，不占界面空间。
  */
 export function PageHeader({
   icon: Icon,
   title,
   subtitle,
+  hint,
   actions,
 }: {
   icon: LucideIcon
   title: string
-  subtitle?: string
+  subtitle?: ReactNode
+  hint?: string
   actions?: ReactNode
 }) {
   return (
@@ -22,6 +25,7 @@ export function PageHeader({
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Icon className="w-6 h-6 text-emerald-400" />
           {title}
+          {hint && <InfoHint text={hint} />}
         </h1>
         {subtitle && <p className="text-sm text-gray-400 mt-1">{subtitle}</p>}
       </div>
