@@ -214,19 +214,7 @@ export function createServer(cfg: AppConfig) {
             loadedAt: new Date().toISOString(), // 配置快照时间，面板用来判断数据新鲜度
           });
         }
-        return json(404, { error: "not found" });
-      }
-
-      if (req.method === "POST" && path === "/api/proxy/test") {
-        let body: any;
-        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-        const { testProxy } = await import("./net.ts");
-        const r = await testProxy(String(body.proxyUrl ?? ""), body.ipFamily ?? "auto");
-        return json(200, r);
-      }
-
-      if (path === "/api/proxy-pools") {
-        if (req.method === "GET") {
+        if (path === "/api/proxy-pools") {
           const pools = liveCfg.proxyPools ?? {};
           return json(200, {
             pools: Object.fromEntries(Object.entries(pools).map(([name, p]) => [name, {
@@ -236,7 +224,15 @@ export function createServer(cfg: AppConfig) {
             }])),
           });
         }
-        return json(405, { error: "method not allowed" });
+        return json(404, { error: "not found" });
+      }
+
+      if (req.method === "POST" && path === "/api/proxy/test") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const { testProxy } = await import("./net.ts");
+        const r = await testProxy(String(body.proxyUrl ?? ""), body.ipFamily ?? "auto");
+        return json(200, r);
       }
 
       // 池级操作：save / import / delete。写 config.json，热重载。
