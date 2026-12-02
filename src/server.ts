@@ -1,5 +1,5 @@
 import { Router } from "./router.ts";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig } from "./config.ts";
 import type { AppConfig } from "./config.ts";
@@ -16,6 +16,20 @@ function json(status: number, obj: unknown): Response {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+/**
+ * 面板用的模型数：默认模板的模型会在 /v1/models 里出两份
+ * （`opencodezen/big-pickle` + 裸 `big-pickle`），KPI 不该重复计数。
+ * 裸名是带前缀名的别名，去重后按带前缀名的条目数算。
+ */
+export function countDistinctModels(models: { id: string; owned_by: string }[]): number {
+  const seen = new Set<string>();
+  for (const m of models) {
+    const prefix = `${m.owned_by}/`;
+    seen.add(m.id.startsWith(prefix) ? m.id : `${m.owned_by}/${m.id}`);
+  }
+  return seen.size;
 }
 
 /**
@@ -46,6 +60,30 @@ export function createServer(cfg: AppConfig) {
   };
 
   /**
+   * 自动感知：config.json 被外部改动（手改文件、别的进程）时，mtime 变了就热重载。
+   * 否则面板会一直显示过期快照（比如文件里全关，界面还显示 23 个启用）。
+   */
+  let lastConfigMtime = 0;
+  const configMtime = (): number => {
+    try {
+      return statSync(join(projectRoot(), "config.json")).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  const syncConfigIfChanged = (): void => {
+    const m = configMtime();
+    if (m === 0 || m === lastConfigMtime) return;
+    lastConfigMtime = m;
+    try {
+      reloadRuntime();
+    } catch {
+      // 配置写坏时保持旧配置运行，不要把服务打挂
+    }
+  };
+  lastConfigMtime = configMtime();
+
+  /**
    * 鉴权：空密钥 = 不鉴权（局域网放心用）。
    * 认两种头：Authorization: Bearer <key>（OpenAI 风格）和 x-api-key（Claude 风格）。
    * 面板与管理 API 不受限制，否则设了 key 就打不开面板了。
@@ -64,6 +102,9 @@ export function createServer(cfg: AppConfig) {
     async fetch(req) {
       const url = new URL(req.url);
       const path = url.pathname;
+
+      // 外部改了 config.json 就热重载，保证面板看到的是最新配置
+      syncConfigIfChanged();
 
       if (!authed(req, path)) return json(401, { error: { message: "invalid api key", type: "invalid_request_error" } });
 
@@ -166,9 +207,11 @@ export function createServer(cfg: AppConfig) {
               cooldownMs: liveCfg.cooldownMs,
               stats: getStatsConfig(),
             },
-            models: router.modelList(),       // /v1/models（已过滤）
+            models: router.modelList(),       // /v1/models（含默认模板的裸名别名）
+            modelCount: countDistinctModels(router.modelList()),
             perInstance,                      // 面板用：逐实例模型开关
             stickyCount: Object.keys(gw.sticky).length,
+            loadedAt: new Date().toISOString(), // 配置快照时间，面板用来判断数据新鲜度
           });
         }
         return json(404, { error: "not found" });

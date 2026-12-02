@@ -100,7 +100,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
   const templateList = cfg?.templates ?? []
   const instanceList = cfg?.instances ?? []
   const enabledInstances = instanceList.filter(i => i.enabled === true).length
-  const modelCount = cfg?.models?.length ?? 0
+  const modelCount = cfg?.modelCount ?? cfg?.models?.length ?? 0
   const enabledTemplateList = useMemo(() => {
     const active = new Set(instanceList.filter(i => i.enabled === true).map(i => i.template))
     return templateList.filter(t => active.has(t.name))
@@ -114,7 +114,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
     const byName = new Map(providers.map(p => [p.name, p]))
     return enabledTemplateList.map(t => {
       const stat = byName.get(t.name)
-      const insts = instanceList.filter(i => i.template === t.name)
+      const insts = instanceList.filter(i => i.template === t.name && i.enabled === true)
       const total = stat?.total_requests ?? 0
       const errors = stat?.errors ?? 0
       const errorRate = stat?.error_rate ?? 0
@@ -124,7 +124,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
         name: t.name,
         models: t.models?.length ?? 0,
         instances: insts.length,
-        enabledInstances: insts.filter(i => i.enabled === true).length,
+        enabledInstances: insts.length,
         total,
         errors,
         errorRate,
@@ -217,17 +217,17 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
           </span>
         </article>
 
-        <article className="rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <article className="rounded-xl border border-gray-800 bg-gray-900 p-5" title="至少有 1 个启用实例的模板数">
           <span className="flex items-center gap-2 text-xs font-semibold text-gray-400"><Layers className="h-4 w-4" />模板</span>
           <strong className="mt-2 block text-3xl font-semibold tabular-nums text-gray-100">{enabledTemplateList.length}</strong>
         </article>
 
-        <article className="rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <article className="rounded-xl border border-gray-800 bg-gray-900 p-5" title="已启用的实例数">
           <span className="flex items-center gap-2 text-xs font-semibold text-gray-400"><Server className="h-4 w-4" />实例</span>
           <strong className="mt-2 block text-3xl font-semibold tabular-nums text-gray-100">{enabledInstances}</strong>
         </article>
 
-        <article className="rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <article className="rounded-xl border border-gray-800 bg-gray-900 p-5" title="网关当前对外暴露的模型数（默认模板的裸名别名不重复计）">
           <span className="flex items-center gap-2 text-xs font-semibold text-gray-400"><Activity className="h-4 w-4" />模型</span>
           <strong className="mt-2 block text-3xl font-semibold tabular-nums text-gray-100">{modelCount}</strong>
         </article>
