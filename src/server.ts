@@ -437,27 +437,45 @@ export function createServer(cfg: AppConfig) {
       }
 
       if (req.method === "POST" && path === "/api/template/models") {
-        // 保存模板的模型清单（探测结果勾选后写回 config.json）
+        // 保存模板的模型清单（勾选 = 增加，取消勾选 = 移除，垃圾箱 = 从清单删掉）
         // body: { template: string, models: string[] }
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const tplName = String(body.template ?? "");
-        const models = Array.isArray(body.models)
-          ? [...new Set(body.models.filter((m: any) => typeof m === "string" && m.trim()).map((m: string) => m.trim()))]
+        const models: string[] | null = Array.isArray(body.models)
+          ? [...new Set<string>(body.models.filter((m: any) => typeof m === "string" && m.trim()).map((m: string) => m.trim()))]
           : null;
         if (!models) return json(400, { error: "models must be an array" });
+        if (models.length === 0) return json(400, { error: "至少保留一个模型，否则该模板不提供任何模型" });
         const cfgPath = join(projectRoot(), "config.json");
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
           const tpl = raw.templates?.[tplName];
           if (!tpl) return json(404, { error: `unknown template: ${tplName}` });
+          const beforeModels: string[] = Array.isArray(tpl.models)
+            ? [...new Set<string>(tpl.models.filter((m: any) => typeof m === "string" && m.trim()).map((m: string) => m.trim()))]
+            : [];
+          const before = new Set(beforeModels);
           tpl.models = models.sort();
+          // 模板模型被移除后，实例上残留的 disabledModels 同名项清掉，避免留下垃圾配置
+          const kept = new Set<string>(tpl.models);
+          for (const inst of raw.instances ?? []) {
+            if (inst.template !== tplName || !Array.isArray(inst.disabledModels)) continue;
+            inst.disabledModels = inst.disabledModels.filter((m: any) => kept.has(m));
+          }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           // 同步内存里的配置，否则 /api/config 仍返回旧值
           const live = liveCfg.templates[tplName];
           if (live) live.models = [...tpl.models];
           reloadRuntime();
-          return json(200, { ok: true, template: tplName, count: tpl.models.length, note: "已热重载生效" });
+          return json(200, {
+            ok: true,
+            template: tplName,
+            count: tpl.models.length,
+            added: models.filter((m: string) => !before.has(m)).length,
+            removed: beforeModels.filter((m: string) => !kept.has(m)).length,
+            note: "已热重载生效",
+          });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
