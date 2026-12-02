@@ -40,6 +40,8 @@ export const api = {
     postJSON<{ ok: boolean; template: string; count: number; note: string }>('/api/template/models', { template, models }),
   setGatewayKey: (action: 'generate' | 'set' | 'clear', token?: string) =>
     postJSON<{ ok: boolean; token?: string; note: string }>('/api/gateway/key', { action, token }),
+  getGatewayKey: () =>
+    fetchJSON<{ ok: boolean; token: string; enabled: boolean; note: string }>('/api/gateway/key'),
   toggleProvider: (template: string, enabled: boolean) =>
     postJSON<{ ok: boolean; template: string; enabled: boolean; instances: number; note: string }>('/api/provider/toggle', { template, enabled }),
   updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean; disabledModels?: string[] }) =>

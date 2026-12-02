@@ -25,11 +25,9 @@ export function createServer(cfg: AppConfig) {
   let liveCfg = cfg;
   let router = buildRouter(liveCfg);
 
-  /** 本站密钥集合（token + tokens，去空去重） */
+  /** 本站密钥集合：只支持一个 token，去空去重 */
   const gatewayKeysOf = (c: AppConfig): string[] => {
-    const list = [c.token, ...(c.tokens ?? [])]
-      .map(k => (k ?? "").trim())
-      .filter(Boolean);
+    const list = [(c.token ?? "").trim()].filter(Boolean);
     return [...new Set(list)];
   };
   let gatewayKeys = gatewayKeysOf(liveCfg);
@@ -194,6 +192,16 @@ export function createServer(cfg: AppConfig) {
         return json(200, await probeUpstream(tpl, probeInst));
       }
 
+      if (req.method === "GET" && path === "/api/gateway/key") {
+        // 面板要能反复查看当前唯一密钥；仅返回给已能打开面板的本机/局域网用户。
+        return json(200, {
+          ok: true,
+          token: liveCfg.token,
+          enabled: gatewayKeys.length > 0,
+          note: liveCfg.token ? "本站已启用密钥" : "当前未启用鉴权",
+        });
+      }
+
       if (req.method === "POST" && path === "/api/gateway/key") {
         // 设置/生成本站密钥。body: { action: "generate" | "set" | "clear", token?: string }
         let body: any;
@@ -218,14 +226,14 @@ export function createServer(cfg: AppConfig) {
             reloadRuntime();
             return json(200, { ok: true, token: "", note: "已关闭鉴权，已热重载生效" });
           }
-          // set：传 token 或 tokens 数组
+          // set：只接受一个 token；本站密钥永远只有一个
+          if (body.tokens !== undefined) return json(400, { error: "本站只支持一个密钥，请只传 token" });
           const token = String(body.token ?? "").trim();
-          const tokens = Array.isArray(body.tokens) ? body.tokens.map((t: any) => String(t).trim()).filter(Boolean) : undefined;
           raw.token = token;
-          if (tokens?.length) raw.tokens = tokens; else delete raw.tokens;
+          delete raw.tokens;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
-          return json(200, { ok: true, token, tokens: tokens ?? [], note: "已热重载生效" });
+          return json(200, { ok: true, token, note: "已热重载生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }

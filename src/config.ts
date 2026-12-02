@@ -90,10 +90,8 @@ export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsCo
 export interface AppConfig {
   bind: string;
   port: number;
-  /** 本站 API 密钥（空 = 不鉴权，谁都能用）。等价于 tokens 只有一项 */
+  /** 本站 API 密钥（空 = 不鉴权，谁都能用）。本站只允许一个密钥。 */
   token: string;
-  /** 多个本站密钥（可选）；与 token 合并生效 */
-  tokens?: string[];
   /** 默认模板名（裸模型名走它） */
   default: string;
   /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
