@@ -44,9 +44,9 @@ export const api = {
     fetchJSON<{ ok: boolean; token: string; enabled: boolean; note: string }>('/api/gateway/key'),
   toggleProvider: (template: string, enabled: boolean) =>
     postJSON<{ ok: boolean; template: string; enabled: boolean; instances: number; note: string }>('/api/provider/toggle', { template, enabled }),
-  updateInstance: (id: string, fields: { proxy?: string; apiKey?: string; enabled?: boolean; disabledModels?: string[] }) =>
+  updateInstance: (id: string, fields: { name?: string; proxy?: string; apiKey?: string; enabled?: boolean; disabledModels?: string[]; [key: string]: unknown }) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/update', { id, ...fields }),
-  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string }) =>
+  addInstance: (fields: { template: string; name?: string; proxy?: string; apiKey?: string; enabled?: boolean; [key: string]: unknown }) =>
     postJSON<{ ok: boolean; id?: string; note: string }>('/api/instance/add', fields),
   toggleModel: (instanceId: string, modelId: string, enabled: boolean) =>
     postJSON<{ ok: boolean; disabledModels: string[] }>('/api/models/toggle', { instanceId, modelId, enabled }),
