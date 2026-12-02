@@ -52,6 +52,6 @@ export const api = {
     postJSON<{ ok: boolean; disabledModels: string[] }>('/api/models/toggle', { instanceId, modelId, enabled }),
   deleteInstance: (id: string) =>
     postJSON<{ ok: boolean; note: string }>('/api/instance/delete', { id }),
-  testProxy: (proxyUrl: string) =>
-    postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/proxy/test', { proxyUrl }),
+  testProxy: (proxyUrl: string, ipFamily?: string) =>
+    postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/proxy/test', { proxyUrl, ipFamily }),
 }

@@ -37,7 +37,7 @@ export class CloudflareTemplate implements Template {
     try {
       const resp = await fetchVia(this.endpoint(), {
         method: "POST", headers, body: JSON.stringify({ ...body, model }),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy });
+      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");

@@ -68,6 +68,11 @@ export interface InstanceConfig {
    * 支持 `*`、`.example.com`（含子域）、`example.com`（含子域）。
    */
   noProxy?: string;
+  /**
+   * 直连出口 IP 族：auto(默认)|ipv4|ipv6。只作用于直连（无代理）；
+   * 有代理时出口族由代理决定。ipv4/ipv6 会自解析并钉扎到 IP 字面量。
+   */
+  ipFamily?: "auto" | "ipv4" | "ipv6";
   /** 模板要求的额外凭据字段（如 cloudflare 的 accountId），按 TemplateConfig.fields 声明 */
   [extra: string]: any;
   /** 兼容旧配置：单代理 */

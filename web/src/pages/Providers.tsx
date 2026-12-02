@@ -62,9 +62,11 @@ function FilterChips<T extends string>({ value, options, onChange }: {
 }
 
 /** 出口代理输入 + 「测试」按钮：测试走该代理的真实出口 IP，对照直连确认没泄 IP。 */
-function ProxyField({ value, onChange }: {
+function ProxyField({ value, onChange, ipFamily, onIpFamilyChange }: {
   value: string
   onChange: (v: string) => void
+  ipFamily?: string
+  onIpFamilyChange?: (v: string) => void
 }) {
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.testProxy>> | null>(null)
@@ -73,7 +75,7 @@ function ProxyField({ value, onChange }: {
     setTesting(true)
     setResult(null)
     try {
-      setResult(await api.testProxy(value))
+      setResult(await api.testProxy(value, ipFamily))
     } finally {
       setTesting(false)
     }
@@ -81,7 +83,24 @@ function ProxyField({ value, onChange }: {
 
   return (
     <div>
-      <label className="mb-1 block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
+      <div className="mb-1 flex items-center justify-between">
+        <label className="block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
+        {onIpFamilyChange && (
+          <div className="flex items-center gap-1 text-xs" title="只作用于直连（无代理时）；有代理时由代理决定出口族">
+            <span className="text-gray-500">出口IP族</span>
+            {['auto', 'ipv4', 'ipv6'].map(v => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => onIpFamilyChange(v)}
+                className={`rounded px-1.5 py-0.5 ${(ipFamily || 'auto') === v ? 'bg-emerald-600/30 text-emerald-300' : 'text-gray-500 hover:bg-gray-800'}`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="flex gap-2">
         <input
           value={value}
@@ -650,7 +669,12 @@ export default function Providers() {
               </div>
             ))}
 
-            <ProxyField value={draft.proxy ?? ''} onChange={v => setDraft({ ...draft, proxy: v })} />
+            <ProxyField
+              value={draft.proxy ?? ''}
+              onChange={v => setDraft({ ...draft, proxy: v })}
+              ipFamily={draft.ipFamily}
+              onIpFamilyChange={v => setDraft({ ...draft, ipFamily: v })}
+            />
 
             <div>
               <div className="mb-2 flex items-center justify-between">
@@ -763,7 +787,12 @@ export default function Providers() {
             </div>
           ))}
 
-          <ProxyField value={newDraft.proxy ?? ''} onChange={v => setNewDraft({ ...newDraft, proxy: v })} />
+          <ProxyField
+            value={newDraft.proxy ?? ''}
+            onChange={v => setNewDraft({ ...newDraft, proxy: v })}
+            ipFamily={newDraft.ipFamily}
+            onIpFamilyChange={v => setNewDraft({ ...newDraft, ipFamily: v })}
+          />
 
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">
             <span>添加后启用</span>
