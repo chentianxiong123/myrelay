@@ -1,5 +1,6 @@
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 
 /** 通用 OpenAI 兼容模板 —— 普通转发，不需要特殊 TLS 指纹。 */
@@ -20,11 +21,12 @@ export class OpenAITemplate implements Template {
     const key = instance.apiKey || "";
     if (key) headers.authorization = `Bearer ${key}`;
     const t0 = Date.now();
-    // 通用上游用普通 fetch（instance.proxy 走 netFetch 的 wreq 也行，但通用场景直连优先）
+    // 通用上游走 fetchVia：空代理直连，http/https 用 Bun 原生 proxy 选项，
+    // socks5 走 wreq-js。此前用裸 fetch 忽略了 instance.proxy（bug）。
     try {
-      const resp = await fetch(`${this.base}/chat/completions`, {
+      const resp = await fetchVia(`${this.base}/chat/completions`, {
         method: "POST", headers, body: JSON.stringify({ ...body, model }),
-      });
+      }, instance.proxy || "");
       const ms = Date.now() - t0;
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");

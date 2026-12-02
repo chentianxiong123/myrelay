@@ -71,6 +71,36 @@ export async function netFetch(
   };
 }
 
+/** 取代理 URL 的协议（小写，含冒号）；解析失败返回空串。 */
+function schemeOf(proxyUrl: string): string {
+  try { return new URL(proxyUrl).protocol.toLowerCase(); } catch { return ""; }
+}
+
+/**
+ * 通用 provider 出站：不带指纹、按代理协议分流。
+ *  - 空代理      → Bun 原生 fetch（直连，行为与以前完全一致）
+ *  - http/https  → Bun 原生 fetch + `proxy` 选项（Bun 支持，不改 TLS 指纹）
+ *  - socks5/其它 → wreq-js（Bun 原生 fetch 的 proxy 选项只认 http/https）
+ *
+ * 只有 opencodezen 需要 opencode 指纹，所以它继续走 netFetch；这里供
+ * openai/anthropic/cloudflare/codebuddy/qoder 等普通 provider 使用，
+ * 让面板里填的出口代理真正生效（此前它们用裸 fetch 忽略了 instance.proxy）。
+ */
+export async function fetchVia(
+  url: string,
+  init: RequestInit,
+  proxyUrl?: string,
+): Promise<Response> {
+  if (!proxyUrl) return fetch(url, init);
+  const scheme = schemeOf(proxyUrl);
+  if (scheme === "http:" || scheme === "https:") {
+    return fetch(url, { ...init, proxy: proxyUrl });
+  }
+  // socks5 / socks5h / 其他 → wreq-js（自带 opencode 指纹，Bun proxy 选项不支持 socks）
+  const { response } = await netFetch(url, init, proxyUrl);
+  return response;
+}
+
 /** 测试一个代理是否可用（面板用） */
 export async function testProxy(proxyUrl: string): Promise<{ ok: boolean; status?: number; error?: string }> {
   try {
@@ -82,7 +112,7 @@ export async function testProxy(proxyUrl: string): Promise<{ ok: boolean; status
   }
 }
 
-export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy };
+export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy, schemeOf };
 
 export function resetNetState(): void {
   for (const p of sessionsByProxy.values()) p?.then?.((s: any) => s?.close?.()).catch(() => {});

@@ -1,5 +1,6 @@
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 
 /**
@@ -37,9 +38,9 @@ export class CodeBuddyTemplate implements Template {
     const payload = { ...body, model, stream: true };
     const t0 = Date.now();
     try {
-      const resp = await fetch(`${this.base}/chat/completions`, {
+      const resp = await fetchVia(`${this.base}/chat/completions`, {
         method: "POST", headers, body: JSON.stringify(payload),
-      });
+      }, instance.proxy || "");
       const ms = Date.now() - t0;
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");

@@ -1,5 +1,6 @@
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 
 /**
@@ -34,9 +35,9 @@ export class CloudflareTemplate implements Template {
     if (key) headers.authorization = `Bearer ${key}`;
     const t0 = Date.now();
     try {
-      const resp = await fetch(this.endpoint(), {
+      const resp = await fetchVia(this.endpoint(), {
         method: "POST", headers, body: JSON.stringify({ ...body, model }),
-      });
+      }, instance.proxy || "");
       const ms = Date.now() - t0;
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
