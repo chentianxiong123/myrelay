@@ -118,6 +118,15 @@ export function createServer(cfg: AppConfig) {
           });
           return json(200, out);
         }
+        if (path === "/api/gateway/key") {
+          // 当前唯一密钥，供面板反复查看/复制
+          return json(200, {
+            ok: true,
+            token: liveCfg.token,
+            enabled: gatewayKeys.length > 0,
+            note: liveCfg.token ? "本站已启用密钥" : "当前未启用鉴权",
+          });
+        }
         if (path === "/api/config") {
           const templates = Object.entries(liveCfg.templates).map(([name, t]) => ({
             name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
@@ -190,16 +199,6 @@ export function createServer(cfg: AppConfig) {
           : inst;
 
         return json(200, await probeUpstream(tpl, probeInst));
-      }
-
-      if (req.method === "GET" && path === "/api/gateway/key") {
-        // 面板要能反复查看当前唯一密钥；仅返回给已能打开面板的本机/局域网用户。
-        return json(200, {
-          ok: true,
-          token: liveCfg.token,
-          enabled: gatewayKeys.length > 0,
-          note: liveCfg.token ? "本站已启用密钥" : "当前未启用鉴权",
-        });
       }
 
       if (req.method === "POST" && path === "/api/gateway/key") {
