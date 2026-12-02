@@ -99,11 +99,11 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
 
   const templateList = cfg?.templates ?? []
   const instanceList = cfg?.instances ?? []
-  const enabledInstances = instanceList.filter(i => i.enabled !== false).length
+  const enabledInstances = instanceList.filter(i => i.enabled === true).length
   const disabledInstances = instanceList.length - enabledInstances
   const modelCount = cfg?.models?.length ?? 0
   const enabledTemplateList = useMemo(() => {
-    const active = new Set(instanceList.filter(i => i.enabled !== false).map(i => i.template))
+    const active = new Set(instanceList.filter(i => i.enabled === true).map(i => i.template))
     return templateList.filter(t => active.has(t.name))
   }, [templateList, instanceList])
 
@@ -125,7 +125,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
         name: t.name,
         models: t.models?.length ?? 0,
         instances: insts.length,
-        enabledInstances: insts.filter(i => i.enabled !== false).length,
+        enabledInstances: insts.filter(i => i.enabled === true).length,
         total,
         errors,
         errorRate,

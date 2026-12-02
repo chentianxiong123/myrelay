@@ -615,7 +615,7 @@
       "id": "oz-pool",
       "template": "opencodezen",
       "name": "匿名池(多key多代理)",
-      "enabled": true,
+      "enabled": false,
       "apiKeys": [
         "",
         ""
@@ -630,329 +630,329 @@
       "id": "cf-1",
       "template": "cloudflare",
       "name": "Cloudflare免费",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_CF_TOKEN"
     },
     {
       "id": "cb-1",
       "template": "codebuddy",
       "name": "CodeBuddy",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_CODEBUDDY_TOKEN"
     },
     {
       "id": "qd-1",
       "template": "qoder",
       "name": "Qoder",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "pt-YOUR_QODER_PAT"
     },
     {
       "id": "or-1",
       "template": "openrouter",
       "name": "OpenRouter",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "sk-or-..."
     },
     {
       "id": "nv-1",
       "template": "nvidia",
       "name": "NVIDIA NIM",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "nvapi-..."
     },
     {
       "id": "gq-1",
       "template": "groq",
       "name": "Groq",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "gsk_..."
     },
     {
       "id": "ms-1",
       "template": "mistral",
       "name": "Mistral",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "..."
     },
     {
       "id": "sb-1",
       "template": "sambanova",
       "name": "SambaNova",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "..."
     },
     {
       "id": "dreamprompting-1",
       "template": "dreamprompting",
       "name": "dreamprompting",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "inferbase-1",
       "template": "inferbase",
       "name": "inferbase",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "logfare-1",
       "template": "logfare",
       "name": "logfare",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "waterfall-1",
       "template": "waterfall",
       "name": "waterfall",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "plugsky-1",
       "template": "plugsky",
       "name": "plugsky",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "gizmo-1",
       "template": "gizmo",
       "name": "gizmo",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "freeai-1",
       "template": "freeai",
       "name": "freeai",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "blockrun-1",
       "template": "blockrun",
       "name": "blockrun",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "septor-1",
       "template": "septor",
       "name": "septor",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "lucidity-1",
       "template": "lucidity",
       "name": "lucidity",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "simplellm-1",
       "template": "simplellm",
       "name": "simplellm",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "modelscope-1",
       "template": "modelscope",
       "name": "modelscope",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "zhipu-1",
       "template": "zhipu",
       "name": "zhipu",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "airforce-1",
       "template": "airforce",
       "name": "airforce",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "llmtr-1",
       "template": "llmtr",
       "name": "llmtr",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "electronhub-1",
       "template": "electronhub",
       "name": "electronhub",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "router9-1",
       "template": "router9",
       "name": "router9",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "gem-1",
       "template": "gemini",
       "name": "Gemini(需支持地区)",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_GEMINI_KEY"
     },
     {
       "id": "agnes-1",
       "template": "agnes",
       "name": "agnes",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "bazaarlink-1",
       "template": "bazaarlink",
       "name": "bazaarlink",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "byteplus-1",
       "template": "byteplus",
       "name": "byteplus",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "kilo-1",
       "template": "kilo",
       "name": "kilo",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "kimchi-1",
       "template": "kimchi",
       "name": "kimchi",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "poolside-1",
       "template": "poolside",
       "name": "poolside",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "longcat-1",
       "template": "longcat",
       "name": "longcat",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "siliconflow-1",
       "template": "siliconflow",
       "name": "siliconflow",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "qianfan-1",
       "template": "qianfan",
       "name": "qianfan",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "volcengine-1",
       "template": "volcengine",
       "name": "volcengine",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "xfyun-1",
       "template": "xfyun",
       "name": "xfyun",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "deepseek-1",
       "template": "deepseek",
       "name": "deepseek",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "moonshot-1",
       "template": "moonshot",
       "name": "moonshot",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "dashscope-1",
       "template": "dashscope",
       "name": "dashscope",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "xai-1",
       "template": "xai",
       "name": "xai",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "together-1",
       "template": "together",
       "name": "together",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "fireworks-1",
       "template": "fireworks",
       "name": "fireworks",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "deepinfra-1",
       "template": "deepinfra",
       "name": "deepinfra",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "novita-1",
       "template": "novita",
       "name": "novita",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "hyperbolic-1",
       "template": "hyperbolic",
       "name": "hyperbolic",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     },
     {
       "id": "cerebras-1",
       "template": "cerebras",
       "name": "cerebras",
-      "enabled": true,
+      "enabled": false,
       "apiKey": "YOUR_KEY"
     }
   ]

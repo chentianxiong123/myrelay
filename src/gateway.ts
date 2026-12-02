@@ -37,12 +37,12 @@ export class Gateway {
   healthy(instances: InstanceConfig[]): InstanceConfig[] {
     const now = Date.now();
     const out = instances.filter(i => {
-      if (i.enabled === false) return false;
+      if (i.enabled !== true) return false;
       const h = this.health.get(i.id);
       return !h || h.cooldownUntil <= now;
     });
     // 全部冷却时，放行全部（避免全挂）—— 这是网关兜底，不是模型健康管理
-    return out.length ? out : instances.filter(i => i.enabled !== false);
+    return out.length ? out : instances.filter(i => i.enabled === true);
   }
 
   /**

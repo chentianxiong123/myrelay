@@ -117,6 +117,7 @@ export function createServer(cfg: AppConfig) {
           const instStats = new Map(getInstanceStats().map(s => [s.id, s]));
           const instances = cfg.instances.map(i => ({
             ...i,
+            enabled: i.enabled === true,
             apiKey: i.apiKey ?? "",
             templateModels: cfg.templates[i.template]?.models ?? [],
             health: gw.health[i.id] ?? null,
@@ -254,7 +255,11 @@ export function createServer(cfg: AppConfig) {
             n = 1;
           }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-          return json(200, { ok: true, template: name, enabled, instances: n, note: "需重启服务生效" });
+          // 同步内存：开关立即生效，不用为了开一个供应商重启服务
+          for (const live of cfg.instances) {
+            if (live.template === name) live.enabled = enabled;
+          }
+          return json(200, { ok: true, template: name, enabled, instances: n, note: enabled ? "已启用并立即生效" : "已停用并立即生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
@@ -293,7 +298,7 @@ export function createServer(cfg: AppConfig) {
           // 同步内存里的配置，否则 /api/config 仍返回旧值
           const live = cfg.instances.find(i => i.id === id);
           if (live) Object.assign(live, target);
-          return json(200, { ok: true, note: "需重启服务生效" });
+          return json(200, { ok: true, note: "已生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
@@ -312,7 +317,7 @@ export function createServer(cfg: AppConfig) {
           raw.instances = raw.instances ?? [];
           raw.instances.push({
             id, template, name: String(body.name ?? id),
-            enabled: body.enabled !== false,
+            enabled: body.enabled === true,
             proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
 
           });
