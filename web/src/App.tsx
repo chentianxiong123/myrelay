@@ -32,7 +32,7 @@ export default function App() {
             <Activity className="w-6 h-6 text-emerald-400" />
             myrelay
           </div>
-          <div className="text-xs text-gray-500 mt-1">通用反代网关 · 每个供应商独立</div>
+          <div className="text-xs text-gray-500 mt-1">通用反代网关</div>
         </div>
         <nav className="p-3 space-y-1 flex-1">
           {NAV.map(item => {
