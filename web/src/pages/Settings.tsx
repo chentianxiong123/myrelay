@@ -69,7 +69,7 @@ export default function SettingsPage() {
     const insts = (cfg?.instances ?? []).filter(i => i.template === t.name)
     return {
       name: t.name, tier: t.tier ?? 'free', type: t.type, upstream: t.upstream,
-      count: insts.length, enabled: insts.some(i => i.enabled !== false),
+      count: insts.length, enabled: insts.some(i => i.enabled === true),
     }
   }), [cfg])
 
@@ -194,7 +194,7 @@ export default function SettingsPage() {
         </div>
         <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">
           <span>显示 {shown.length} / {providers.length}</span>
-          <span>改动写入 config.json，重启生效</span>
+          <span>开关立即生效；config.json 仍同步</span>
         </div>
       </Dialog>
 

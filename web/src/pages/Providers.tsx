@@ -15,11 +15,11 @@ export default function Providers() {
   const [tier, setTier] = useState<'free' | 'paid'>('free')
   const [msg, setMsg] = useState('')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
-  const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: true, disabledModels: [] as string[] })
+  const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: false, disabledModels: [] as string[] })
   const [showKey, setShowKey] = useState(false)
   const [modelMgr, setModelMgr] = useState<InstanceInfo | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
-  const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '' })
+  const [newDraft, setNewDraft] = useState({ name: '', proxy: '', apiKey: '', enabled: false })
 
   const load = () => api.getConfig().then(setCfg).catch(e => setMsg(`加载失败：${e.message}`))
   useEffect(() => { load() }, [])
@@ -44,7 +44,7 @@ export default function Providers() {
   const add = async (template: string) => {
     try {
       const r = await api.addInstance({ template, ...newDraft })
-      setMsg(`已添加实例 ${r.id}：${r.note}`); setAdding(null); setNewDraft({ name: '', proxy: '', apiKey: '' }); load()
+      setMsg(`已添加实例 ${r.id}：${r.note}`); setAdding(null); setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false }); load()
     } catch (e: any) { setMsg(`添加失败：${e.message}`) }
   }
 
@@ -58,7 +58,7 @@ export default function Providers() {
   const keyUrl = selected ? cfg?.templates.find(t => t.name === selected.template)?.keyUrl : ''
   // 当前分页下被隐藏的停用实例数量
   const hiddenCount = (cfg?.instances ?? []).filter(i => {
-    if (i.enabled !== false) return false
+    if (i.enabled !== true) return false
     const t = cfg?.templates.find(x => x.name === i.template)
     return (t?.tier ?? 'free') === tier
   }).length
@@ -115,7 +115,7 @@ export default function Providers() {
 
       {cfg?.templates
         .filter(t => (t.tier ?? 'free') === tier)
-        .map((t: TemplateInfo) => ({ t, insts: cfg.instances.filter(i => i.template === t.name && i.enabled !== false) }))
+        .map((t: TemplateInfo) => ({ t, insts: cfg.instances.filter(i => i.template === t.name && i.enabled === true) }))
         // 停用的不显示：模板下没有启用实例就整段跳过
         .filter(({ insts }) => insts.length > 0)
         .map(({ t, insts }) => {
@@ -137,7 +137,7 @@ export default function Providers() {
               {insts.map(i => {
                 const conf = isConfigured(i, t)
                 return (
-                <div key={i.id} className={`group bg-gray-900 border rounded-lg p-4 transition-colors ${i.enabled === false ? 'opacity-50' : conf ? 'border-gray-800 hover:border-emerald-600' : 'border-amber-900/40 hover:border-amber-600'}`}>
+                <div key={i.id} className={`group bg-gray-900 border rounded-lg p-4 transition-colors ${!i.enabled ? 'opacity-50' : conf ? 'border-gray-800 hover:border-emerald-600' : 'border-amber-900/40 hover:border-amber-600'}`}>
                   <button onClick={() => open(i)} className="w-full text-left">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -157,7 +157,7 @@ export default function Providers() {
                 )
               })}
               {/* 添加实例：点开弹窗 */}
-              <button onClick={() => { setAdding(t.name); setNewDraft({ name: '', proxy: '', apiKey: '' }); setShowKey(false) }}
+              <button onClick={() => { setAdding(t.name); setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false }); setShowKey(false) }}
                 className="min-h-24 border border-dashed border-gray-700 hover:border-emerald-500 text-gray-500 hover:text-emerald-300 rounded-lg flex flex-col items-center justify-center gap-1 text-sm">
                 <Plus className="w-5 h-5" /> 添加实例
               </button>

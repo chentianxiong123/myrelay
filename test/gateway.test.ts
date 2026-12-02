@@ -57,6 +57,26 @@ describe("Gateway：健康 + 黏性联动", () => {
   });
 });
 
+describe("Gateway：默认停用", () => {
+  it("enabled 缺失即停用，不参与选路", () => {
+    const g = new Gateway("sticky", 100);
+    const onlyDefault: InstanceConfig[] = [
+      { id: "a", template: "opencodezen", name: "缺省", proxy: "" },
+    ];
+    expect(g.healthy(onlyDefault)).toEqual([]);
+    expect(g.select("session-A", onlyDefault)).toBe(null);
+  });
+
+  it("显式 true 才启用", () => {
+    const g = new Gateway("sticky", 100);
+    const enabled: InstanceConfig[] = [
+      { id: "a", template: "opencodezen", name: "手动开", enabled: true, proxy: "" },
+    ];
+    expect(g.healthy(enabled).map(i => i.id)).toEqual(["a"]);
+    expect(g.select("session-A", enabled)?.id).toBe("a");
+  });
+});
+
 describe("Gateway：其他策略", () => {
   it("round-robin 依次选", () => {
     const g = new Gateway("round-robin", 100);

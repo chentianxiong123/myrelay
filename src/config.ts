@@ -48,6 +48,7 @@ export interface InstanceConfig {
   /** 引用的模板名 */
   template: string;
   name?: string;
+  /** 手动开关；缺省即停用。只有显式 true 才参与路由 */
   enabled?: boolean;
   /** 出口代理池（空=直连；http/socks5，支持 ipv6）。多个则按策略轮换 */
   proxies?: string[];
@@ -137,7 +138,7 @@ export function loadConfig(): AppConfig {
       };
       if (instances.length === 0) {
         instances.push({
-          id: `${name}-default`, template: name, name, enabled: true,
+          id: `${name}-default`, template: name, name, enabled: p.enabled === true,
           proxy: p.proxy, apiKey: p.api_key,
         });
       }
@@ -148,7 +149,7 @@ export function loadConfig(): AppConfig {
   // 若某个模板没有任何实例，补一个默认实例
   for (const [name] of Object.entries(templates)) {
     if (!instances.some(i => i.template === name)) {
-      instances.push({ id: `${name}-default`, template: name, name, enabled: true });
+      instances.push({ id: `${name}-default`, template: name, name, enabled: false });
     }
   }
 

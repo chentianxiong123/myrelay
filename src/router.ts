@@ -73,7 +73,7 @@ export class Router {
     // 模型颗粒度在实例级：只在该模型未被此实例禁用的实例中选（9router disabledModels）
     const instances = this.cfg.instances.filter(i => {
       if (i.template !== found.name) return false;
-      if (i.enabled === false) return false;
+      if (i.enabled !== true) return false;
       return !(i.disabledModels ?? []).includes(found.bare);
     });
     const instance = this.gateway.select(session, instances);
@@ -105,7 +105,7 @@ export class Router {
       for (const m of tpl.models()) {
         // 只要有一个启用的实例没禁用它，就对外列出
         const offered = this.cfg.instances.some(i =>
-          i.template === name && i.enabled !== false && !(i.disabledModels ?? []).includes(m));
+          i.template === name && i.enabled === true && !(i.disabledModels ?? []).includes(m));
         if (!offered) continue;
         const full = `${name}/${m}`;
         if (!seen.has(full)) { out.push({ id: full, object: "model", owned_by: name }); seen.add(full); }
