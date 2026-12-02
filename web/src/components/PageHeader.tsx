@@ -20,16 +20,16 @@ export function PageHeader({
   actions?: ReactNode
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 mb-6">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Icon className="w-6 h-6 text-emerald-400" />
-          {title}
+    <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+      <div className="min-w-0">
+        <h1 className="flex items-center gap-2 text-2xl font-bold">
+          <Icon className="h-6 w-6 shrink-0 text-emerald-400" />
+          <span className="truncate">{title}</span>
           {hint && <InfoHint text={hint} />}
         </h1>
-        {subtitle && <p className="text-sm text-gray-400 mt-1">{subtitle}</p>}
+        {subtitle && <p className="mt-1 truncate text-sm text-gray-400" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
 }
