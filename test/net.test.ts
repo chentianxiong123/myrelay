@@ -15,4 +15,13 @@ describe("极简网络层", () => {
   });
 
   it("空 URL 返回空 key", () => expect(__test__.proxyKey("")).toBe(""));
+
+  it("schemeOf 识别 http/https/socks5，非法返回空串", () => {
+    expect(__test__.schemeOf("http://1.2.3.4:8080")).toBe("http:");
+    expect(__test__.schemeOf("https://1.2.3.4:8443")).toBe("https:");
+    expect(__test__.schemeOf("socks5://5.6.7.8:1080")).toBe("socks5:");
+    expect(__test__.schemeOf("socks5h://5.6.7.8:1080")).toBe("socks5h:");
+    expect(__test__.schemeOf("")).toBe("");
+    expect(__test__.schemeOf("not a url")).toBe("");
+  });
 });

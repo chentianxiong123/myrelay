@@ -1,5 +1,6 @@
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 
 /**
@@ -117,9 +118,9 @@ export class AnthropicTemplate implements Template {
 
     const t0 = Date.now();
     try {
-      const resp = await fetch(`${this.base}/messages`, {
+      const resp = await fetchVia(`${this.base}/messages`, {
         method: "POST", headers, body: JSON.stringify(payload),
-      });
+      }, instance.proxy || "");
       const ms = Date.now() - t0;
       if (!resp.ok || !resp.body) {
         record(resp.status, this.type, undefined, instance.id);
