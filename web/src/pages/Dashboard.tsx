@@ -100,7 +100,6 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
   const templateList = cfg?.templates ?? []
   const instanceList = cfg?.instances ?? []
   const enabledInstances = instanceList.filter(i => i.enabled === true).length
-  const disabledInstances = instanceList.length - enabledInstances
   const modelCount = cfg?.models?.length ?? 0
   const enabledTemplateList = useMemo(() => {
     const active = new Set(instanceList.filter(i => i.enabled === true).map(i => i.template))
@@ -247,16 +246,14 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
         </div>
       </section>
 
-      {/* 供应商横向对比 */}
-      <section className="flex flex-col gap-4">
-        <header className="flex flex-col gap-1">
-          <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">供应商</span>
-          <h2 className="text-2xl font-bold text-gray-100" title="同一窗口内各模板的请求量与健康状态；未记录到流量的模板排在后面。">模板横向对比</h2>
-        </header>
-        <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
-          {!fleet.length ? (
-            <p className="py-6 text-center text-sm text-gray-500">还没有模板，去供应商页添加。</p>
-          ) : (
+      {/* 供应商横向对比：没有启用模板就整块不显示 */}
+      {fleet.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <header className="flex flex-col gap-1">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">供应商</span>
+            <h2 className="text-2xl font-bold text-gray-100" title="同一窗口内各模板的请求量与健康状态；未记录到流量的模板排在后面。">模板横向对比</h2>
+          </header>
+          <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
             <ul className="divide-y divide-gray-800">
               {fleet.map((row, index) => (
                 <li key={row.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 py-4">
@@ -264,7 +261,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-gray-100">{row.name}</div>
                     <div className="text-xs text-gray-500">
-                      {row.models} 模型 · {row.enabledInstances}/{row.instances} 实例
+                      {row.models} 模型 · {row.enabledInstances} 实例
                     </div>
                   </div>
                   <div className="flex items-center gap-6">
@@ -284,37 +281,28 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
                 </li>
               ))}
             </ul>
-          )}
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
 
       {/* 运行概览 */}
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
           <h3 className="text-lg font-semibold text-gray-100">模板与实例</h3>
-          <div className="mt-4 flex h-2.5 gap-0.5" aria-hidden="true">
-            <span className="block rounded-sm bg-emerald-400" style={{ width: ratioWidth(enabledInstances, instanceList.length || 1) }} />
-            <span className="block rounded-sm bg-gray-600" style={{ width: ratioWidth(disabledInstances, instanceList.length || 1) }} />
-          </div>
-          <ul className="mt-4 flex flex-wrap gap-4 text-xs text-gray-400">
-            <li className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-emerald-400" />启用
-              <b className="tabular-nums text-gray-200">{enabledInstances}</b>
-            </li>
-            <li className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-gray-600" />停用
-              <b className="tabular-nums text-gray-200">{disabledInstances}</b>
-            </li>
+          <ul className="mt-4 flex flex-wrap gap-6 text-xs text-gray-400">
             <li className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />模板
               <b className="tabular-nums text-gray-200">{enabledTemplateList.length}</b>
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <Server className="h-3.5 w-3.5 text-emerald-400" />实例
+              <b className="tabular-nums text-gray-200">{enabledInstances}</b>
             </li>
             <li className="inline-flex items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />待处理
               <b className="tabular-nums text-gray-200">{summary?.error_count ?? 0}</b>
             </li>
           </ul>
-
         </div>
 
         <div className="rounded-2xl border border-gray-800 bg-gray-900 p-5 sm:p-6">
