@@ -404,16 +404,22 @@ export function createServer(cfg: AppConfig) {
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
           const template = String(body.template ?? Object.keys(raw.templates ?? {})[0] ?? "");
-          if (!raw.templates?.[template]) return json(400, { error: `unknown template: ${template}` });
+          const tpl = raw.templates?.[template];
+          if (!tpl) return json(400, { error: `unknown template: ${template}` });
           const id = String(body.id ?? `${template}-${Date.now().toString(36)}`).trim();
           if ((raw.instances ?? []).some((i: any) => i.id === id)) return json(400, { error: `duplicate id: ${id}` });
           raw.instances = raw.instances ?? [];
-          raw.instances.push({
+          const instance: Record<string, any> = {
             id, template, name: String(body.name ?? id),
             enabled: body.enabled === true,
             proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
-
-          });
+          };
+          // 模板声明的额外凭据字段（如 Cloudflare accountId）在添加时一并保存。
+          for (const field of tpl.fields ?? []) {
+            if (field.key === "apiKey" || body[field.key] === undefined) continue;
+            instance[field.key] = String(body[field.key]);
+          }
+          raw.instances.push(instance);
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
           return json(200, { ok: true, id, note: "已热重载生效" });
