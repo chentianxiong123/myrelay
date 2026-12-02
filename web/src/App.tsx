@@ -25,38 +25,44 @@ export default function App() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100 flex">
-      <aside className="w-60 shrink-0 bg-gray-900 border-r border-gray-800 flex flex-col">
-        <div className="p-5 border-b border-gray-800">
-          <div className="flex items-center gap-2 text-lg font-bold">
-            <Activity className="w-6 h-6 text-emerald-400" />
-            myrelay
+    <div className="flex min-h-screen flex-col bg-gray-950 text-gray-100 md:flex-row">
+      <aside className="flex shrink-0 flex-col border-b border-gray-800 bg-gray-900 md:w-60 md:border-b-0 md:border-r">
+        <div className="flex items-center justify-between border-b border-gray-800 px-4 py-3 md:block md:p-5">
+          <div>
+            <div className="flex items-center gap-2 text-lg font-bold">
+              <Activity className="h-6 w-6 text-emerald-400" />
+              myrelay
+            </div>
+            <div className="mt-1 hidden text-xs text-gray-500 md:block">通用反代网关</div>
           </div>
-          <div className="text-xs text-gray-500 mt-1">通用反代网关</div>
+          <div className="flex items-center gap-2 text-xs md:hidden">
+            <span className={`h-2 w-2 rounded-full ${health.ok ? 'bg-emerald-400' : 'bg-red-400'}`} />
+            <span className={health.ok ? 'text-emerald-400' : 'text-red-400'}>{health.text}</span>
+          </div>
         </div>
-        <nav className="p-3 space-y-1 flex-1">
+        <nav className="flex gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:space-y-1 md:p-3">
           {NAV.map(item => {
             const Icon = item.icon
             return (
               <button key={item.id} onClick={() => setPage(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded text-sm transition ${
+                className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded px-3 py-2 text-sm transition md:flex-none md:justify-start ${
                   page === item.id ? 'bg-emerald-600/20 text-emerald-300' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'
                 }`}>
-                <Icon className="w-4 h-4" />
+                <Icon className="h-4 w-4" />
                 {item.label}
               </button>
             )
           })}
         </nav>
-        <div className="p-4 border-t border-gray-800 text-xs">
+        <div className="hidden border-t border-gray-800 p-4 text-xs md:block">
           <div className="flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full ${health.ok ? 'bg-emerald-400' : 'bg-red-400'}`} />
+            <span className={`h-2 w-2 rounded-full ${health.ok ? 'bg-emerald-400' : 'bg-red-400'}`} />
             <span className={health.ok ? 'text-emerald-400' : 'text-red-400'}>{health.text}</span>
           </div>
         </div>
       </aside>
-      <main className="flex-1 p-6 overflow-auto">
-        <Suspense fallback={<div className="text-gray-500 text-sm p-8 text-center">加载中…</div>}>
+      <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">
+        <Suspense fallback={<div className="p-8 text-center text-sm text-gray-500">加载中…</div>}>
           {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
           {page === 'providers' && <Providers />}
           {page === 'settings' && <SettingsPage />}
