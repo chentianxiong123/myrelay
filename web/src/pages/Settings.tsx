@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
@@ -12,7 +12,9 @@ export default function SettingsPage() {
   const [panel, setPanel] = useState(false)      // 供应商面板弹窗
   const [statsOpen, setStatsOpen] = useState(false) // 状态窗口弹窗
   const [keyDraft, setKeyDraft] = useState('')
-  const [generatedKey, setGeneratedKey] = useState('')
+  const [currentKey, setCurrentKey] = useState('')
+  const [showKey, setShowKey] = useState(false)
+  const [keyBusy, setKeyBusy] = useState(false)
   const auth = cfg?.gatewayAuth
   const [q, setQ] = useState('')                // 搜索
   const [countDraft, setCountDraft] = useState('20')
@@ -26,7 +28,18 @@ export default function SettingsPage() {
     try { const c = await api.getConfig(); setCfg(c); return c }
     catch (e: any) { setMsg(`加载失败：${e.message}`); return null }
   }
-  useEffect(() => { load() }, [])
+
+  const refreshKey = async () => {
+    try {
+      const r = await api.getGatewayKey()
+      setCurrentKey(r.token)
+    } catch (e: any) { setMsg(`当前密钥读取失败：${e.message}`) }
+  }
+
+  useEffect(() => {
+    load()
+    refreshKey()
+  }, [])
   // 后端配置可能重启/被改，确保弹窗草稿跟当前窗口一致
   useEffect(() => {
     if (!currentStats) return
@@ -34,14 +47,61 @@ export default function SettingsPage() {
     setMinutesDraft(String(currentStats.blockMinutes))
   }, [currentStats?.blockCount, currentStats?.blockMinutes])
 
-  const saveKey = async (action: 'generate' | 'set' | 'clear') => {
+  const saveConfiguredKey = async () => {
+    const token = keyDraft.trim()
+    // 留空保存 = 关闭鉴权（需要确认，避免误点）
+    if (!token) {
+      if (!confirm('留空保存会关闭鉴权，任何人都能调用。确定关闭？')) return
+      await disableAuth()
+      return
+    }
+    setKeyBusy(true)
     try {
-      const r = await api.setGatewayKey(action, keyDraft)
+      const r = await api.setGatewayKey('set', token)
+      setMsg(`API 密钥：${r.note}（旧密钥已被替换）`)
+      setKeyDraft('')
+      await refreshKey()
+      await load()
+    } catch (e: any) { setMsg(`保存密钥失败：${e.message}`) }
+    finally { setKeyBusy(false) }
+  }
+
+  const replaceKey = async () => {
+    if (!confirm('生成新密钥会替换当前唯一密钥，旧密钥立即失效。确定替换？')) return
+    setKeyBusy(true)
+    try {
+      const r = await api.setGatewayKey('generate')
+      setMsg(`API 密钥：${r.note}（已替换为唯一新密钥）`)
+      setKeyDraft('')
+      if (r.token) setCurrentKey(r.token)
+      await refreshKey()
+      await load()
+    } catch (e: any) { setMsg(`生成密钥失败：${e.message}`) }
+    finally { setKeyBusy(false) }
+  }
+
+  const disableAuth = async () => {
+    if (!confirm('关闭鉴权后任何人都能调用本服务，确定关闭？')) return
+    setKeyBusy(true)
+    try {
+      const r = await api.setGatewayKey('clear')
       setMsg(`API 密钥：${r.note}`)
-      setGeneratedKey(r.token && action === 'generate' ? r.token : '')
-      if (action === 'clear') setKeyDraft('')
-      load()
-    } catch (e: any) { setMsg(`操作失败：${e.message}`) }
+      setCurrentKey('')
+      setShowKey(false)
+      setKeyDraft('')
+      await load()
+    } catch (e: any) { setMsg(`关闭鉴权失败：${e.message}`) }
+    finally { setKeyBusy(false) }
+  }
+
+  const copyKey = async () => {
+    if (!currentKey) return
+    try {
+      await navigator.clipboard.writeText(currentKey)
+      setMsg('当前密钥已复制到剪贴板')
+    } catch {
+      setMsg('复制失败，请点“查看”后手动选择复制')
+    }
   }
 
   const saveStats = async () => {
@@ -159,30 +219,44 @@ export default function SettingsPage() {
         {/* 本站鉴权密钥 */}
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
-            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2"><Key className="w-4 h-4" />本站 API 密钥</div>
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2"><Key className="w-4 h-4" />本站 API 密钥（唯一）</div>
             <span className={`text-xs px-2 py-0.5 rounded-full ${auth?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
-              {auth?.enabled ? `已启用（${auth.keyCount} 个）` : '未启用 · 任何人可调用'}
+              {auth?.enabled ? '已启用' : '未启用 · 任何人可调用'}
             </span>
           </div>
           <p className="text-xs text-gray-500 mb-3">
-            空密钥 = 不鉴权（局域网放心用）。设置后客户端需带 <code className="text-emerald-300">Authorization: Bearer &lt;key&gt;</code> 或 <code className="text-emerald-300">x-api-key</code>。
+            本站只保留一个密钥；保存配置或生成替换都会让旧密钥立即失效。设置后客户端需带 <code className="text-emerald-300">Authorization: Bearer &lt;key&gt;</code> 或 <code className="text-emerald-300">x-api-key</code>。
           </p>
+          <div className="mb-3">
+            <label className="block text-xs text-gray-400 mb-1">当前密钥（可反复查看 / 复制）</label>
+            <div className="flex gap-2">
+              <input readOnly value={currentKey ? (showKey ? currentKey : '•'.repeat(currentKey.length)) : '未配置'}
+                onFocus={e => e.currentTarget.select()}
+                className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono text-emerald-200" />
+              <button onClick={() => setShowKey(s => !s)} disabled={!currentKey || keyBusy}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
+                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}{showKey ? '隐藏' : '查看'}
+              </button>
+              <button onClick={copyKey} disabled={!currentKey || keyBusy}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
+                <Copy className="w-4 h-4" />复制
+              </button>
+            </div>
+          </div>
+
           <div className="flex gap-2">
             <input value={keyDraft} onChange={e => setKeyDraft(e.target.value)}
-              placeholder="手动填写密钥（留空点保存即关闭鉴权）"
+              placeholder="配置新密钥（留空保存 = 关闭鉴权）"
               className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
-            <button onClick={() => saveKey('set')} className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded">保存</button>
-            <button onClick={() => saveKey('generate')} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">生成</button>
+            <button onClick={saveConfiguredKey} disabled={keyBusy}
+              className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-60">保存配置</button>
+            <button onClick={replaceKey} disabled={keyBusy}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">生成替换</button>
             {auth?.enabled && (
-              <button onClick={() => saveKey('clear')} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded">关闭</button>
+              <button onClick={disableAuth} disabled={keyBusy}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded disabled:opacity-60">关闭鉴权</button>
             )}
           </div>
-          {generatedKey && (
-            <div className="mt-2 p-2 bg-emerald-900/20 border border-emerald-800 rounded text-xs">
-              <div className="text-emerald-300 mb-1">已生成并立即生效（请保存）：</div>
-              <code className="block text-emerald-200 font-mono break-all">{generatedKey}</code>
-            </div>
-          )}
         </div>
 
         {/* 热重载 / 完整重启 */}
