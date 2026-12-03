@@ -315,6 +315,30 @@ export function createServer(cfg: AppConfig) {
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
+      // 把某个池应用到所选模板的实例（面板 UI 操作，不用逐实例改配置）
+      if (req.method === "POST" && path === "/api/proxy-pool/apply") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.proxyPools = raw.proxyPools ?? {};
+          const pool = String(body.pool ?? "").trim();
+          if (!pool || !raw.proxyPools[pool]) return json(400, { error: "pool not found" });
+          const wanted = new Set(
+            (Array.isArray(body.templates) ? body.templates : []).map((t: any) => String(t).trim()).filter(Boolean),
+          );
+          const instances = Array.isArray(raw.instances) ? raw.instances : [];
+          let applied = 0;
+          for (const inst of instances) {
+            if (wanted.has(String(inst?.template ?? ""))) { inst.proxyPool = pool; applied++; }
+          }
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          reloadRuntime();
+          return json(200, { ok: true, pool, applied });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
       if (req.method === "POST" && path === "/api/models/probe") {
         // 上游模型探测：每个上游的 /models 路径规则不同，见 src/probe.ts
         let body: any;
