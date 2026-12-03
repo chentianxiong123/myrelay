@@ -53,7 +53,7 @@ export class TraeTemplate implements Template {
   /** 模型列表端点（面板探测可用）；需要同一批鉴权头 */
   modelListUrl(): string { return `${this.cores[0]}${PATH_MODEL_LIST}`; }
 
-  private authHeaders(token: string): Record<string, string> {
+  private authHeaders(token: string, realm: "cn" | "intl"): Record<string, string> {
     const h: Record<string, string> = {
       "X-App-Id": APP_ID,
       "x-plugin-channel": PLUGIN_CHANNEL,
@@ -62,7 +62,7 @@ export class TraeTemplate implements Template {
       "accept": "text/event-stream",
       "cache-control": "no-cache",
     };
-    if (this.realm === "intl") {
+    if (realm === "intl") {
       // 国际版 raw_chat 用 Bearer（不是 Cloud-IDE-JWT），且必须当前客户端版本
       h["Authorization"] = `Bearer ${token}`;
       h["x-ide-version-code"] = "20260924";
@@ -87,7 +87,9 @@ export class TraeTemplate implements Template {
   ): Promise<ChatResult> {
     const token = instance.apiKey || "";
     const realm: "cn" | "intl" = instance.realm === "intl" ? "intl" : this.realm;
-    const base = this.authHeaders(token);
+    const base = this.authHeaders(token, realm);
+    // 实例级 realm 覆盖也要带主机列表；显式 upstream 时以它为准
+    const cores = this.cfg.upstream ? this.cores : [...CORES[realm]];
     // 可选设备头：账号被 4015 风控时补上（来自 Trae 客户端本地凭证）
     if (instance.deviceId) base["X-Device-Id"] = String(instance.deviceId);
     if (instance.machineId) base["X-Machine-Id"] = String(instance.machineId);
@@ -97,7 +99,7 @@ export class TraeTemplate implements Template {
     const t0 = Date.now();
     let lastErr = "";
     // 只在"连不上"时切换备选主机；HTTP 状态码/业务错误立即返回，避免把 4015 风控当网络抖动重放
-    for (const host of this.cores) {
+    for (const host of cores) {
       try {
         const resp = await fetchVia(`${host}${PATH_CHAT}`, {
           method: "POST", headers: base, body: payload,

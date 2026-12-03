@@ -50,8 +50,7 @@ export class QoderTemplate implements Template {
   private cosy: boolean;
 
   constructor(private cfg: TemplateConfig) {
-    const realm = cfg.realm === "intl" ? "intl" : "cn";
-    this.base = (cfg.upstream ?? DEFAULTS[realm]).replace(/\/$/, "");
+    this.base = (cfg.upstream ?? "").replace(/\/$/, "");
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.cosy = cfg.cosy !== false;
   }
@@ -107,6 +106,10 @@ export class QoderTemplate implements Template {
 
   async chat(model: string, body: Record<string, any>, _h: Record<string, string> | undefined, instance: InstanceConfig): Promise<ChatResult> {
     const t0 = Date.now();
+    // 实例级 realm / cosy 覆盖模板默认；显式 upstream 以它为准
+    const realm: "cn" | "intl" = instance.realm === "intl" ? "intl" : "cn";
+    const cosy = instance.cosy === undefined ? this.cosy : instance.cosy === true;
+    const base = this.base || DEFAULTS[realm];
     const payloadJson = JSON.stringify(chatReqToQoder(body, model));
     try {
       const headers: Record<string, string> = {
@@ -114,9 +117,9 @@ export class QoderTemplate implements Template {
         "accept": "text/event-stream",
         "accept-encoding": "identity",
       };
-      const url = `${this.base}${PATH_CHAT}`;
+      const url = `${base}${PATH_CHAT}`;
 
-      if (this.cosy) {
+      if (cosy) {
         const encoded = encodeBodyStr(payloadJson);
         const ts = String(Math.floor(Date.now() / 1000));
         Object.assign(headers, this.cosyHeaders(instance, encoded, ts));
