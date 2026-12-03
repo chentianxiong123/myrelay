@@ -142,8 +142,8 @@ export interface AppConfig {
   panelLogin: boolean;
   /** 面板登录密码（空 = 即使开关打开也不拦截）。 */
   panelPassword: string;
-  /** 升级功能开关：false 时面板隐藏/禁用升级按钮（默认关，安全）。 */
-  upgradeEnabled: boolean;
+  /** 自动检测升级开关：true 时面板定时向 GitHub 比对 main 提交并提示新版本（只检测，从不自动升级）。 */
+  autoCheckUpgrade: boolean;
   /** 默认模板名（裸模型名走它） */
   default: string;
   /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
@@ -211,7 +211,7 @@ export function loadConfig(): AppConfig {
     token: raw.token ?? "",
     panelLogin: raw.panelLogin === true,
     panelPassword: raw.panelPassword ?? "",
-    upgradeEnabled: raw.upgradeEnabled === true,
+    autoCheckUpgrade: raw.autoCheckUpgrade === true,
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,

@@ -5,7 +5,7 @@ import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample }
 import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, readLogTail } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
-import { checkUpgrade, doUpgrade } from "./upgrade.ts";
+import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 import { runProviderAction } from "./providers/actions.ts";
@@ -261,10 +261,10 @@ export function createServer(cfg: AppConfig) {
           return json(200, { loginEnabled: panelAuthEnabled(), authed: panelAuthed(req) });
         }
         if (path === "/api/version") {
-          return json(200, { version: getVersion(), commit: getCommit(), upgradeEnabled: liveCfg.upgradeEnabled });
+          return json(200, { version: getVersion(), commit: getCommit(), autoCheck: liveCfg.autoCheckUpgrade });
         }
         if (path === "/api/upgrade/check") {
-          return json(200, await checkUpgrade(liveCfg.upgradeEnabled));
+          return json(200, await checkUpgrade(liveCfg.autoCheckUpgrade));
         }
         return json(404, { error: "not found" });
       }
@@ -414,26 +414,20 @@ export function createServer(cfg: AppConfig) {
         }
       }
 
-      // 升级功能开关。body: { enabled: boolean }
-      if (req.method === "POST" && path === "/api/upgrade-toggle") {
+      // 自动检测升级开关（只检测、从不自动升级）。body: { enabled: boolean }
+      if (req.method === "POST" && path === "/api/upgrade-check-toggle") {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
-          raw.upgradeEnabled = body.enabled === true;
+          raw.autoCheckUpgrade = body.enabled === true;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
-          return json(200, { ok: true, enabled: raw.upgradeEnabled, note: "已热重载生效" });
+          return json(200, { ok: true, enabled: raw.autoCheckUpgrade, note: "已热重载生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
-      }
-
-      // 执行升级（需升级开关打开）
-      if (req.method === "POST" && path === "/api/upgrade") {
-        const r = await doUpgrade(liveCfg.upgradeEnabled);
-        return json(r.ok ? 200 : 400, r);
       }
 
       if (req.method === "POST" && path === "/api/settings/stats") {
