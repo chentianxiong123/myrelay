@@ -87,6 +87,8 @@ export interface InstanceInfo {
   enabled: boolean;
   proxy: string;
   apiKey: string;
+  /** 引用的命名代理池名（空 = 直连） */
+  proxyPool?: string;
   /** 该实例禁用的模型（空 = 全部开放） */
   disabledModels?: string[];
   health: { cooldownLeftMs: number; fails: number } | null;
