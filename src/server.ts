@@ -6,6 +6,7 @@ import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats } from "./monitor.ts";
 import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
+import { runProviderAction } from "./providers/actions.ts";
 
 export function buildRouter(cfg: AppConfig): Router {
   return new Router(cfg);
@@ -432,10 +433,12 @@ export function createServer(cfg: AppConfig) {
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
-          // 模板声明的额外凭据字段（accountId 等）也允许写
-          const extraKeys = ["accountId","region","endpoint","baseUrl"];
-          for (const k of extraKeys) {
-            if (body[k] !== undefined) target[k] = String(body[k]);
+          // 模板声明的任意额外凭据字段（realm/cosy/deviceId/cookie/...）都允许写；
+          // boolean 按布尔存，其余按字符串存（避免 "false" 变成真值）。
+          const tpl = raw.templates?.[target.template];
+          for (const field of tpl?.fields ?? []) {
+            if (field.key === "apiKey" || body[field.key] === undefined) continue;
+            target[field.key] = field.type === "boolean" ? body[field.key] === true : String(body[field.key]);
           }
           if (body.disabledModels !== undefined) {
             target.disabledModels = Array.isArray(body.disabledModels)
@@ -449,6 +452,18 @@ export function createServer(cfg: AppConfig) {
           return json(200, { ok: true, note: "已生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+
+      if (req.method === "POST" && path === "/api/provider/action") {
+        // 供应商特殊字段动作（如 DuMate 换票）：模板声明的按钮 → 后端实现
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        try {
+          const r = await runProviderAction(String(body.template ?? ""), String(body.action ?? ""), body.body ?? {});
+          return json(r.ok ? 200 : 400, r);
+        } catch (e) {
+          return json(500, { ok: false, error: String(e).slice(0, 120) });
         }
       }
 
@@ -471,10 +486,11 @@ export function createServer(cfg: AppConfig) {
             proxyPool: String(body.proxyPool ?? "").trim(),
             ipFamily: body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto",
           };
-          // 模板声明的额外凭据字段（如 Cloudflare accountId）在添加时一并保存。
+          // 模板声明的额外凭据字段（realm/cosy/deviceId/...）在添加时一并保存；
+          // boolean 按布尔存，其余按字符串存。
           for (const field of tpl.fields ?? []) {
             if (field.key === "apiKey" || body[field.key] === undefined) continue;
-            instance[field.key] = String(body[field.key]);
+            instance[field.key] = field.type === "boolean" ? body[field.key] === true : String(body[field.key]);
           }
           raw.instances.push(instance);
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));

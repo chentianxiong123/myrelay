@@ -18,6 +18,23 @@ export interface CredentialField {
   required?: boolean;
   /** 是否敏感（显示时打码） */
   secret?: boolean;
+  /** 控件类型：text（默认）/ password / select / boolean */
+  type?: "text" | "password" | "select" | "boolean";
+  /** type=select 时的选项 */
+  options?: { value: string; label: string }[];
+  /** 字段下方的小字提示 */
+  help?: string;
+  /** 面板按钮：调后端 action 端点，把返回的字段写回 draft */
+  action?: {
+    /** 后端动作注册名（providerActions 里的键） */
+    name: string;
+    /** 按钮文案，如「换票」 */
+    label: string;
+    /** 写回哪个字段（默认 = 本字段 key） */
+    targetField?: string;
+    /** 从 draft 里取哪些字段作为请求体（默认取全部已填字段） */
+    uses?: string[];
+  };
 }
 
 export interface TemplateConfig {
