@@ -103,12 +103,13 @@ export default function ProxiesPage() {
         hint="实例可引用某个池；支持 http/socks5，每行一个 host:port[:user:pass]。删除池不影响内联代理。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
-      {/* 怎么用说明 */}
-      <div className="mb-4 rounded-lg border border-gray-800 bg-gray-900/40 p-5 space-y-3 text-sm text-gray-300">
-        <div className="flex items-center gap-2 font-semibold text-gray-200">
+      {/* 怎么用说明（默认折叠） */}
+      <details className="mb-4 rounded-lg border border-gray-800 bg-gray-900/40 p-5 text-sm">
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-gray-200 [&::-webkit-details-marker]:hidden">
           <HelpCircle className="w-4 h-4 text-emerald-400" />怎么用
-        </div>
-        <div className="space-y-2 text-xs leading-relaxed text-gray-400">
+          <span className="text-xs font-normal text-gray-500">（代理池是什么 / Clash 怎么接）</span>
+        </summary>
+        <div className="mt-3 space-y-2 text-xs leading-relaxed text-gray-400">
           <p><span className="text-gray-200 font-medium">代理池是什么：</span>一组代理服务器（http / socks5）的集合，供多个实例共用。实例在配置里选一个池后，它发往上游的请求就都走池里的代理（轮询 / 随机挑一个）。一个池多个代理轮流用 = 换出口 IP；一组代理给多个供应商共用。</p>
           <p><span className="text-gray-200 font-medium">用 Clash 怎么接：</span>Clash 本身就是本地代理，默认监听 <code className="rounded bg-gray-800 px-1 py-0.5 text-emerald-300">127.0.0.1:7890</code>（混合端口，http+socks5）。把它当一个代理加进池即可：</p>
           <div className="rounded border border-gray-800 bg-gray-900/60 p-3 space-y-1 font-mono text-xs">
@@ -119,9 +120,9 @@ export default function ProxiesPage() {
           <p>然后在<b className="text-gray-200">这个页面上直接点</b>：展开池 → 勾上要用的模板 → 点「应用到选中的 N 个模板」，这些模板的实例就都走这个池（全程不用改任何配置）。之后请求链路变成：<span className="text-gray-200">你的客户端 → myrelay（实例）→ Clash → 你的机场节点 → 上游</span>。要换出口，去 Clash 面板切节点 / 切订阅即可。</p>
           <p><span className="text-gray-200 font-medium">想轮换多个节点：</span>让 Clash 监听多个端口（如 7890 / 7891 / 7892，各绑不同节点或一个负载均衡组），把三行都加进池 → myrelay 轮询；或者如果你直接有一堆代理服务器，每行一个 <code className="rounded bg-gray-800 px-1 py-0.5 text-emerald-300">host:port:user:pass</code> 就行。</p>
         </div>
-      </div>
+      </details>
 
-      <div className="bg-gray-900 border border-gray-800 rounded-lg p-5 space-y-4">
+      <div className="min-h-[460px] bg-gray-900 border border-gray-800 rounded-lg p-6 space-y-5">
         <div className="flex items-center justify-between">
           <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
             <Layers className="w-4 h-4" />命名代理池
@@ -162,7 +163,7 @@ export default function ProxiesPage() {
             value={poolText}
             onChange={e => setPoolText(e.target.value)}
             placeholder={'每行一个代理：\nhost:port:user:pass\nhost:port\nsocks5://host:port\n# 注释行忽略'}
-            rows={3}
+            rows={6}
             className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs"
           />
           <button onClick={importPool} disabled={poolBusy === 'import'}
