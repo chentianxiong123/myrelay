@@ -24,6 +24,11 @@ export const api = {
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getLogs: (file: 'requests' | 'errors', lines = 200) =>
     fetchJSON<{ file: string; lines: string[]; truncated: boolean }>(`/api/logs?file=${file}&lines=${lines}`),
+  getSession: () => fetchJSON<{ loginEnabled: boolean; authed: boolean }>('/api/session'),
+  login: (password: string) => postJSON<{ ok: boolean; error?: string }>('/api/login', { password }),
+  logout: () => postJSON<{ ok: boolean }>('/api/logout', {}),
+  setPanelAuth: (enabled: boolean, password: string) =>
+    postJSON<{ ok: boolean; enabled: boolean; note: string; error?: string }>('/api/panel-auth', { enabled, password }),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   updateStats: (stats: { blockCount: number; blockMinutes: number }) =>
     postJSON<{ ok: boolean; stats: SettingsStats; note: string }>('/api/settings/stats', stats),

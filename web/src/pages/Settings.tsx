@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Plus, RotateCcw } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Plus, RotateCcw, Lock } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
@@ -14,6 +14,12 @@ export default function SettingsPage() {
   const [statsOpen, setStatsOpen] = useState(false) // 状态窗口弹窗
   const [keyDraft, setKeyDraft] = useState('')
   const [currentKey, setCurrentKey] = useState('')
+  // 面板登录
+  const [panelEnabled, setPanelEnabled] = useState(false)
+  const [panelPassword, setPanelPassword] = useState('')
+  const [showPanelPwd, setShowPanelPwd] = useState(false)
+  const [panelBusy, setPanelBusy] = useState(false)
+  const [panelMsg, setPanelMsg] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [keyBusy, setKeyBusy] = useState(false)
   const auth = cfg?.gatewayAuth
@@ -38,9 +44,30 @@ export default function SettingsPage() {
     } catch (e: any) { setMsg(`当前密钥读取失败：${e.message}`) }
   }
 
+  const loadPanelAuth = async () => {
+    try {
+      const r = await api.getSession()
+      setPanelEnabled(r.loginEnabled)
+    } catch { /* ignore */ }
+  }
+
+  const savePanelAuth = async () => {
+    if (panelEnabled && !panelPassword.trim()) { setPanelMsg('开启登录需先设置密码'); return }
+    setPanelBusy(true); setPanelMsg('')
+    try {
+      const r = await api.setPanelAuth(panelEnabled, panelPassword.trim())
+      if (!r.ok) { setPanelMsg(r.error ?? '保存失败'); return }
+      setPanelPassword('')
+      setPanelMsg(`${r.note}：面板登录已${r.enabled ? '开启' : '关闭'}`)
+    } catch (e: any) {
+      setPanelMsg(`保存失败：${e.message}`)
+    } finally { setPanelBusy(false) }
+  }
+
   useEffect(() => {
     load()
     refreshKey()
+    loadPanelAuth()
   }, [])
   // 后端配置可能重启/被改，确保弹窗草稿跟当前窗口一致
   useEffect(() => {
@@ -278,6 +305,44 @@ export default function SettingsPage() {
                 className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded disabled:opacity-60">关闭鉴权</button>
             )}
           </div>
+        </div>
+
+        {/* 面板登录 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+              <Lock className="w-4 h-4" />面板登录
+              <InfoHint text="管理面板的访问密码，与本站 API 密钥相互独立。开启后访问面板管理接口需先登录；关闭则任何人都能打开面板。改密码会强制重新登录。" />
+            </div>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${panelEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
+              {panelEnabled ? '已开启' : '未开启'}
+            </span>
+          </div>
+          <div className="mb-3 flex items-center gap-3">
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={panelEnabled} onChange={e => setPanelEnabled(e.target.checked)} className="accent-emerald-500" />
+              开启登录
+            </label>
+            <span className="text-xs text-gray-500">开启后需设置密码；改密码请填新密码后保存</span>
+          </div>
+          <div className="mb-3">
+            <label className="block text-xs text-gray-400 mb-1">面板密码</label>
+            <div className="flex gap-2">
+              <input
+                type={showPanelPwd ? 'text' : 'password'}
+                value={panelPassword}
+                onChange={e => setPanelPassword(e.target.value)}
+                placeholder="留空则不修改"
+                className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+              />
+              <button onClick={() => setShowPanelPwd(s => !s)} className="px-2 py-1.5 text-sm text-gray-400 hover:text-gray-200" title="显示/隐藏">
+                {showPanelPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+              <button onClick={savePanelAuth} disabled={panelBusy}
+                className="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-600 rounded disabled:opacity-60">{panelBusy ? '保存中…' : '保存'}</button>
+            </div>
+          </div>
+          {panelMsg && <div className="text-xs text-emerald-400">{panelMsg}</div>}
         </div>
 
         {/* 热重载 / 完整重启 */}
