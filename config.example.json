@@ -491,6 +491,44 @@
         "glm-5.3",
         "doubao-seed-code"
       ]
+    },
+    "cursor2api-go": {
+      "type": "openai",
+      "upstream": "http://127.0.0.1:8002/v1",
+      "models": [
+        "gemini-3-flash",
+        "gemini-3-flash-thinking"
+      ]
+    },
+    "aws-quickwork": {
+      "type": "openai",
+      "upstream": "http://127.0.0.1:8080/v1",
+      "models": [
+        "smart",
+        "fast",
+        "balanced",
+        "auto"
+      ]
+    },
+    "qoder-2api-go": {
+      "type": "openai",
+      "upstream": "http://127.0.0.1:1008/v1",
+      "models": [
+        "deepseek-v4-pro",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "kimi-k3",
+        "qwen3.8-flash"
+      ]
+    },
+    "buddy-2api-go": {
+      "type": "openai",
+      "upstream": "http://127.0.0.1:1008/v1",
+      "models": [
+        "glm-5.2",
+        "glm-5.3",
+        "kimi-k2.6"
+      ]
     }
   },
   "instances": [
@@ -824,6 +862,30 @@
       "id": "cli2api-1",
       "template": "cli2api",
       "name": "cli2api 1",
+      "enabled": false
+    },
+    {
+      "id": "cursor2api-go-1",
+      "template": "cursor2api-go",
+      "name": "cursor2api-go 1",
+      "enabled": false
+    },
+    {
+      "id": "aws-quickwork-1",
+      "template": "aws-quickwork",
+      "name": "aws-quickwork 1",
+      "enabled": false
+    },
+    {
+      "id": "qoder-2api-go-1",
+      "template": "qoder-2api-go",
+      "name": "qoder-2api-go 1",
+      "enabled": false
+    },
+    {
+      "id": "buddy-2api-go-1",
+      "template": "buddy-2api-go",
+      "name": "buddy-2api-go 1",
       "enabled": false
     }
   ]
