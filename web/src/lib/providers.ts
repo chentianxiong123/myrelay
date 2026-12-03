@@ -57,7 +57,7 @@ function matches(text: string, query: string): boolean {
   return text.toLowerCase().includes(query)
 }
 
-/** 模板总览筛选：默认只显示有启用实例的模板，异常优先排列。 */
+/** 模板总览筛选：filter 可选 all/active/attention，异常优先排列（前端默认 all）。 */
 export function filterTemplateSummaries(
   summaries: TemplateSummary[],
   query: string,
