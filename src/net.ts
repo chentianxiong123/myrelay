@@ -326,7 +326,10 @@ export async function testProxy(
   proxyUrl: string,
   ipFamily: "auto" | "ipv4" | "ipv6" = "auto",
 ): Promise<ProxyTestResult> {
-  const url = String(proxyUrl ?? "").trim();
+  const raw = String(proxyUrl ?? "").trim();
+  // 「本机」/direct/local = 直连探针（不走代理）
+  const local = raw === "" || /^(本机|direct|local)$/i.test(raw);
+  const url = local ? "" : raw;
   const family = ipFamily || "auto";
   try {
     const via = url ? proxyKey(url) : null;
