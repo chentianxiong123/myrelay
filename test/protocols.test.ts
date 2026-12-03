@@ -316,7 +316,7 @@ describe("Trae 协议：请求转换", () => {
     const b = chatReqToTrae({
       messages: [{ role: "human", content: "a" }, { role: "ai", content: "b" }, { role: "tool", content: "c" }],
     }, "m");
-    expect(b.messages.map(m => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(b.messages.map((m: any) => m.role)).toEqual(["user", "assistant", "user"]);
   });
 
   it("非文本 part（图片）原样透传", () => {
