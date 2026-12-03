@@ -1,17 +1,19 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
-import { LayoutDashboard, Server, Settings, Activity } from 'lucide-react'
+import { LayoutDashboard, Server, Settings, Activity, Layers } from 'lucide-react'
 import { api } from './lib/api'
 
 // 按需加载：用哪个页面才加载哪个，不预载全部
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Providers = lazy(() => import('./pages/Providers'))
+const ProxiesPage = lazy(() => import('./pages/Proxies'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
-type Page = 'dashboard' | 'providers' | 'settings'
+type Page = 'dashboard' | 'providers' | 'proxies' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'providers', label: '供应商', icon: Server },
+  { id: 'proxies', label: '代理池', icon: Layers },
   { id: 'settings', label: '设置', icon: Settings },
 ]
 
@@ -65,6 +67,7 @@ export default function App() {
         <Suspense fallback={<div className="p-8 text-center text-sm text-gray-500">加载中…</div>}>
           {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
           {page === 'providers' && <Providers />}
+          {page === 'proxies' && <ProxiesPage />}
           {page === 'settings' && <SettingsPage />}
         </Suspense>
       </main>
