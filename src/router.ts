@@ -54,7 +54,7 @@ export class Router {
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
-    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs);
+    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky);
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */

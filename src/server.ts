@@ -234,6 +234,7 @@ export function createServer(cfg: AppConfig) {
               port: liveCfg.port,
               strategy: liveCfg.strategy,
               cooldownMs: liveCfg.cooldownMs,
+              sticky: liveCfg.sticky,
               stats: getStatsConfig(),
             },
             models: router.modelList(),       // /v1/models（含默认模板的裸名别名）
