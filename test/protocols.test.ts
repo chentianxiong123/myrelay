@@ -3,6 +3,8 @@ import {
   claudeReqToChat, chatResToClaude, chatStreamToClaude,
   responsesReqToChat, chatResToResponses, chatStreamToResponses,
   chatReqToTrae, traeStreamToChat,
+  chatReqToCursor, cursorStreamToChat,
+  chatReqToQoder, qoderStreamToChat,
 } from "../src/protocols.ts";
 
 /* ───────────── /v1/messages ───────────── */
@@ -352,5 +354,113 @@ describe("Trae 协议：SSE → chat 流", () => {
     const chunks = await collectSSE(traeStreamToChat(up, "m"));
     // message 事件不产出正文，但收尾必须给出 finish_reason + [DONE] 之外不报错
     expect(chunks.length).toBeGreaterThan(0);
+  });
+});
+
+/* ───────────── Cursor（cursor.com/api/chat，匿名端点） ───────────── */
+
+describe("Cursor 协议：请求转换", () => {
+  it("模型名加厂商前缀，messages 变 parts 形态，trigger 固定", () => {
+    const b: any = chatReqToCursor({ messages: [{ role: "user", content: "hi" }] }, "gemini-3-flash");
+    expect(b.model).toBe("google/gemini-3-flash");
+    expect(b.trigger).toBe("submit-message");
+    expect(b.context).toEqual([]);
+    expect(b.messages[0]).toEqual({ role: "user", parts: [{ type: "text", text: "hi" }] });
+    expect(b.id).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("已带前缀的模型名不再重复加前缀；developer 降级 system", () => {
+    const b: any = chatReqToCursor(
+      { messages: [{ role: "developer", content: [{ type: "text", text: "sys" }, { type: "text", text: "!" }] }] },
+      "anthropic/claude-sonnet-4.6",
+    );
+    expect(b.model).toBe("anthropic/claude-sonnet-4.6");
+    expect(b.messages[0].role).toBe("system");
+    expect(b.messages[0].parts[0].text).toBe("sys\n!");
+  });
+});
+
+describe("Cursor 协议：SSE → chat 流", () => {
+  it("text-delta 出正文，finish 帧收 usage 并收尾", async () => {
+    const up = makeTraeStream([
+      "data: {\"type\":\"text-delta\",\"delta\":\"你好\"}\n\n",
+      "data: {\"type\":\"text-delta\",\"delta\":\"世界\"}\n\n",
+      "data: {\"type\":\"finish\",\"messageMetadata\":{\"usage\":{\"inputTokens\":7,\"outputTokens\":2,\"totalTokens\":9}}}\n\n",
+      "data: [DONE]\n\n",
+    ]);
+    const chunks = await collectSSE(cursorStreamToChat(up, "google/gemini-3-flash"));
+    const texts = chunks.filter(c => c.data).map(c => c.data.choices?.[0]?.delta?.content).filter(x => typeof x === "string" && x.length);
+    expect(texts.join("")).toBe("你好世界");
+    const last = chunks.filter(c => c.data).map(c => c.data).at(-1)!;
+    expect(last.usage).toMatchObject({ prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 });
+    const fins = chunks.filter(c => c.data).map(c => c.data.choices?.[0]?.finish_reason).filter(Boolean);
+    expect(fins.at(-1)).toBe("stop");
+  });
+
+  it("未知 type 一律当 delta；空流也要给出收尾帧", async () => {
+    const chunks = await collectSSE(cursorStreamToChat(makeTraeStream(["data: [DONE]\n\n"]), "m"));
+    expect(chunks.some(c => c.data?.choices?.[0]?.finish_reason === "stop")).toBe(true);
+  });
+});
+
+/* ───────────── Qoder（COSY 双层信封） ───────────── */
+
+describe("Qoder 协议：请求转换", () => {
+  it("模型放 model_config.key，没有顶层 model 字段", () => {
+    const b: any = chatReqToQoder({ messages: [{ role: "user", content: "hi" }] }, "ultimate");
+    expect(b.model_config.key).toBe("ultimate");
+    expect(b.model_config.source).toBe("system");
+    expect("model" in b).toBe(false);
+    expect(b.stream).toBe(true);
+  });
+
+  it("绝不发 business 块（带上它上游回 1210）", () => {
+    const b: any = chatReqToQoder({ messages: [{ role: "user", content: "hi" }] }, "ultimate");
+    expect("business" in b).toBe(false);
+  });
+
+  it("GLM 系模型省略 enable_thinking:false（发了就 1210）", () => {
+    const b: any = chatReqToQoder({ messages: [{ role: "user", content: "hi" }] }, "gmodel");
+    expect(b.parameters.enable_thinking).toBeUndefined();
+    const other: any = chatReqToQoder({ messages: [{ role: "user", content: "hi" }] }, "ultimate");
+    expect(other.parameters.enable_thinking).toBe(false);
+  });
+
+  it("chat_context.text / originalContent 取最后一条 user 文本", () => {
+    const b: any = chatReqToQoder({
+      messages: [{ role: "user", content: "第一句" }, { role: "assistant", content: "回" }, { role: "user", content: "第二句" }],
+    }, "ultimate");
+    expect(b.chat_context.text).toBe("第二句");
+    expect(b.chat_context.extra.originalContent).toBe("第二句");
+  });
+});
+
+describe("Qoder 协议：双层信封 → chat 流", () => {
+  const env = (inner: unknown) => `data: {"body":${JSON.stringify(JSON.stringify(inner))}}\n\n`;
+
+  it("信封 body 是字符串化 JSON，解开后取 delta.content", async () => {
+    const up = makeTraeStream([
+      env({ choices: [{ delta: { content: "你好" } }] }),
+      env({ choices: [{ delta: { reasoning_content: "想" } }] }),
+      env({ choices: [{ delta: { content: "世界" } }], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } }),
+      env({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+    ]);
+    const chunks = await collectSSE(qoderStreamToChat(up, "ultimate"));
+    const texts = chunks.filter(c => c.data).map(c => c.data.choices?.[0]?.delta?.content).filter(x => typeof x === "string" && x.length);
+    expect(texts.join("")).toBe("你好世界");
+    const fins = chunks.filter(c => c.data).map(c => c.data.choices?.[0]?.finish_reason).filter(Boolean);
+    expect(fins.at(-1)).toBe("stop");
+  });
+
+  it("信封内 [DONE] 也算收尾", async () => {
+    const chunks = await collectSSE(qoderStreamToChat(makeTraeStream(['data: {"body":"[DONE]"}\n\n']), "m"));
+    expect(chunks.some(c => c.data?.choices?.[0]?.finish_reason === "stop")).toBe(true);
+  });
+
+  it("错误信封（code 非零）不产出正文，但流要正常收尾", async () => {
+    const chunks = await collectSSE(qoderStreamToChat(makeTraeStream([
+      'data: {"code":"1210","message":"API 调用参数有误"}\n\n',
+    ]), "m"));
+    expect(chunks.some(c => c.data?.choices?.[0]?.finish_reason === "stop")).toBe(true);
   });
 });
