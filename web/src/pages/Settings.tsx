@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Layers, Trash2, Upload, Plus } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Layers, Trash2, Upload, Plus, RotateCcw } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
@@ -24,6 +24,7 @@ export default function SettingsPage() {
   const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
   const [restarting, setRestarting] = useState(false)
   const [reloading, setReloading] = useState(false)
+  const [resetting, setResetting] = useState(false)
   // 代理池管理
   const [pools, setPools] = useState<Record<string, { proxies: string[]; strategy: string; count: number }>>({})
   const [poolNames, setPoolNames] = useState<string[]>([])
@@ -194,6 +195,20 @@ export default function SettingsPage() {
       setMsg('重启指令已发送，正在等待面板自动恢复…')
       setTimeout(() => load(), 2500)
     } finally { setRestarting(false) }
+  }
+
+  /** 模板初始化 / 恢复默认设置：先自动备份，再按 example 重置模板，保留带密钥/已启用的实例 */
+  const resetConfig = async () => {
+    if (!confirm('恢复默认设置：模板重置为 config.example.json 的默认集；带真实密钥或已启用的实例会保留，且会先把当前 config.json 备份成 .bak-<时间戳>。确定继续？')) return
+    setResetting(true)
+    try {
+      const r = await api.resetConfig()
+      if (!r.ok) { setMsg(`恢复失败：${r.error}`); return }
+      setMsg(`已恢复默认：${r.templates} 个模板，保留 ${r.preserved.length} 个实例，重置 ${r.dropped.length} 个空壳；备份：${r.backup}`)
+      await load()
+    } catch (e: any) {
+      setMsg(`恢复失败：${e.message}`)
+    } finally { setResetting(false) }
   }
 
   /** 乐观开关：点下去 UI 立刻变，失败再回滚 */
@@ -429,6 +444,10 @@ export default function SettingsPage() {
               <button onClick={restartService} disabled={restarting}
                 className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 hover:text-red-300 rounded disabled:opacity-60 flex items-center gap-1">
                 <Power className="w-4 h-4" />完整重启
+              </button>
+              <button onClick={resetConfig} disabled={resetting}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-amber-900/40 hover:text-amber-300 rounded disabled:opacity-60 flex items-center gap-1">
+                <RotateCcw className={`w-4 h-4 ${resetting ? 'animate-spin' : ''}`} />恢复默认设置
               </button>
             </div>
           </div>

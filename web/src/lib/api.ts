@@ -64,4 +64,6 @@ export const api = {
     postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
   providerAction: (template: string, action: string, body: Record<string, any>) =>
     postJSON<{ ok: boolean; result?: Record<string, any>; error?: string }>('/api/provider/action', { template, action, body }),
+  resetConfig: () =>
+    postJSON<{ ok: boolean; backup: string; templates: number; preserved: string[]; dropped: string[]; error?: string }>('/api/config/reset', {}),
 }
