@@ -1,9 +1,9 @@
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, readLogTail } from "./monitor.ts";
+import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -77,6 +77,7 @@ export function createServer(cfg: AppConfig) {
     const next = loadConfig();
     liveCfg = next;
     configureStats(next.stats);
+    configureLogLevel(next.logLevel);
     router = buildRouter(next);
     gatewayKeys = gatewayKeysOf(next);
     return next;
@@ -262,7 +263,7 @@ export function createServer(cfg: AppConfig) {
         if (path === "/api/logs") {
           const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
           const lines = Math.min(500, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
-          return json(200, readLogTail(file, lines));
+          return json(200, { ...readLogTail(file, lines), level: getLogLevel() });
         }
         if (path === "/api/session") {
           return json(200, { loginEnabled: panelAuthEnabled(), authed: panelAuthed(req) });
@@ -276,6 +277,25 @@ export function createServer(cfg: AppConfig) {
         return json(404, { error: "not found" });
       }
 
+      if (req.method === "POST" && path === "/api/logs/clear") {
+        return json(200, clearLogs());
+      }
+      if (req.method === "POST" && path === "/api/config/log-level") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const level = normalizeLogLevel(body.level);
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.logLevel = level;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          configureLogLevel(level);
+          liveCfg = { ...liveCfg, logLevel: level };
+          return json(200, { ok: true, level });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
       if (req.method === "POST" && path === "/api/proxy/test") {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }

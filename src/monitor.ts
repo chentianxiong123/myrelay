@@ -5,8 +5,8 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot } from "./config.ts";
-import type { StatsConfig } from "./config.ts";
+import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot, normalizeLogLevel } from "./config.ts";
+import type { StatsConfig, LogLevel } from "./config.ts";
 
 export interface Overview {
   total_requests: number;
@@ -160,8 +160,24 @@ export function record(status: number, provider: string, error?: string, instanc
 const REQUEST_LOG = () => join(LOG_DIR(), "requests.log");
 const REQUEST_LOG_MAX = 5 * 1024 * 1024; // 5MB 触发轮转，保留一份 .1
 
-/** 逐请求结构化日志：每次转发一行（成功/失败都记，带耗时）。失败细节另见 errors.log。 */
+// —— 日志等级阈值：error < warn < info < debug；只写 ≥ 阈值的行 ——
+const LEVEL_ORDER: Record<LogLevel, number> = { error: 0, warn: 1, info: 2, debug: 3 };
+let logLevel: LogLevel = "warn";
+
+export function configureLogLevel(level?: unknown): void { logLevel = normalizeLogLevel(level); }
+export function getLogLevel(): LogLevel { return logLevel; }
+
+function levelForStatus(status: number): LogLevel {
+  if (status >= 500) return "error";
+  if (status >= 400) return "warn";
+  return "info"; // 2xx/3xx 成功
+}
+
+/** 逐请求结构化日志：按日志等级阈值记录（默认 warn → 只记 4xx/5xx + 错误，成功不记）。
+ *  失败细节另见 errors.log。 */
 export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string): void {
+  const level = levelForStatus(status);
+  if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return; // 低于阈值：不落盘
   try {
     ensureDir();
     // 轮转：超过 5MB 把旧文件改名成 .1（覆盖上一份），再继续追加
@@ -172,8 +188,20 @@ export function logRequest(status: number, model: string, instanceId: string, la
       }
     } catch { /* 不存在/重命名失败则忽略 */ }
     appendFileSync(REQUEST_LOG(),
-      `${new Date().toISOString()} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs}\n`);
+      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs}\n`);
   } catch { /* 日志失败不影响转发 */ }
+}
+
+/** 清空日志文件（requests / errors 及其 .1 轮转备份）。返回被清空的文件（相对路径）。 */
+export function clearLogs(): { cleared: string[] } {
+  const files = [REQUEST_LOG(), REQUEST_LOG() + ".1", ERROR_LOG(), ERROR_LOG() + ".1"];
+  const cleared: string[] = [];
+  for (const f of files) {
+    try {
+      if (existsSync(f)) { writeFileSync(f, ""); cleared.push(f.replace(projectRoot() + "/", "")); }
+    } catch { /* 清空失败忽略 */ }
+  }
+  return { cleared };
 }
 
 /** 读日志尾部，供面板展示。file = requests | errors；返回最近 lines 行。 */

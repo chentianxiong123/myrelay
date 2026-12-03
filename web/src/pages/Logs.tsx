@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileText, RefreshCw, AlertTriangle, ListOrdered } from 'lucide-react'
+import { FileText, RefreshCw, AlertTriangle, ListOrdered, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 
@@ -8,7 +8,8 @@ type LogKind = 'requests' | 'errors'
 export default function LogsPage() {
   const [kind, setKind] = useState<LogKind>('requests')
   const [lines, setLines] = useState(200)
-  const [data, setData] = useState<{ file: string; lines: string[]; truncated: boolean } | null>(null)
+  const [data, setData] = useState<{ file: string; lines: string[]; truncated: boolean; level: string } | null>(null)
+  const [level, setLevel] = useState('warn')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -16,7 +17,9 @@ export default function LogsPage() {
     setBusy(true)
     setErr('')
     try {
-      setData(await api.getLogs(kind, lines))
+      const d = await api.getLogs(kind, lines)
+      setData(d)
+      setLevel(d.level ?? 'warn')
     } catch (e: any) {
       setErr(`读取失败：${e.message}`)
     } finally { setBusy(false) }
@@ -24,8 +27,25 @@ export default function LogsPage() {
 
   useEffect(() => { load() }, [load])
 
-  const switchKind = (k: LogKind) => {
-    setKind(k)
+  const switchKind = (k: LogKind) => setKind(k)
+
+  const changeLevel = async (v: string) => {
+    setErr('')
+    try {
+      await api.setLogLevel(v)
+      setLevel(v)
+      await load()
+    } catch (e: any) { setErr(`设置等级失败：${e.message}`) }
+  }
+
+  const clearAll = async () => {
+    if (!confirm(`确定清空 logs/${kind === 'errors' ? 'errors' : 'requests'}.log（含 .1 轮转备份）？\n此操作不可撤销。`)) return
+    setBusy(true)
+    setErr('')
+    try {
+      await api.clearLogs()
+      await load()
+    } catch (e: any) { setErr(`清空失败：${e.message}`) } finally { setBusy(false) }
   }
 
   return (
@@ -56,6 +76,17 @@ export default function LogsPage() {
         <button onClick={load} disabled={busy}
           className="inline-flex items-center gap-1 rounded bg-gray-800 px-2.5 py-1 text-xs hover:bg-gray-700 disabled:opacity-50">
           <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />刷新
+        </button>
+        <select value={level} onChange={e => changeLevel(e.target.value)}
+          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="日志等级：只记录 ≥ 该级别（error < warn < info < debug）">
+          <option value="error">仅错误 (5xx)</option>
+          <option value="warn">错误+警告 (4xx/5xx)</option>
+          <option value="info">+成功 (2xx)</option>
+          <option value="debug">最全</option>
+        </select>
+        <button onClick={clearAll} disabled={busy}
+          className="inline-flex items-center gap-1 rounded bg-rose-950/60 px-2.5 py-1 text-xs text-rose-200 hover:bg-rose-900/60 disabled:opacity-50">
+          <Trash2 className="w-3.5 h-3.5" />清空{kind === 'errors' ? '错误' : '请求'}日志
         </button>
         {data?.truncated && <span className="text-xs text-amber-400/80">已截断，仅显示最近 {lines} 行</span>}
       </div>
