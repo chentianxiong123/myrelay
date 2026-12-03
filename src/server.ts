@@ -1,7 +1,7 @@
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, readLogTail } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
@@ -280,7 +280,9 @@ export function createServer(cfg: AppConfig) {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const { testProxy } = await import("./net.ts");
-        const r = await testProxy(String(body.proxyUrl ?? ""), body.ipFamily ?? "auto");
+        const raw = String(body.proxyUrl ?? "").trim();
+        const url = isLocalProxy(raw) ? "" : raw;   // 「本机」= 直连探针
+        const r = await testProxy(url, body.ipFamily ?? "auto");
         return json(200, r);
       }
 
@@ -291,10 +293,12 @@ export function createServer(cfg: AppConfig) {
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
 
-        // 测试：走该代理探测出口，返回延迟
+        // 测试：走该代理探测出口，返回延迟（「本机」= 直连探针）
         if (path === "/api/proxy-pool/test") {
           const { testProxy } = await import("./net.ts");
-          const r = await testProxy(String(body.proxyUrl ?? ""), body.ipFamily ?? "auto");
+          const raw = String(body.proxyUrl ?? "").trim();
+          const url = isLocalProxy(raw) ? "" : raw;
+          const r = await testProxy(url, body.ipFamily ?? "auto");
           return json(200, r);
         }
 

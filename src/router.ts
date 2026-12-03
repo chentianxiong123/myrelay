@@ -1,5 +1,6 @@
 import type { ChatResult, Template } from "./provider.ts";
 import type { AppConfig, InstanceConfig } from "./config.ts";
+import { isLocalProxy } from "./config.ts";
 import { Gateway } from "./gateway.ts";
 import { logRequest } from "./monitor.ts";
 import { OpencodeZenTemplate } from "./providers/opencodezen.ts";
@@ -94,19 +95,20 @@ export class Router {
   async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string): Promise<ChatResult> {
     // 从账号池/代理池各选一个（兼容旧单值字段；命名池优先于内联）
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
-    // 命名池 = 一条出口连接串（参考 9router）；"__none__" 表示显式不走代理
+    // 命名池 = 一个出口；「本机」= 直连（本机自身出口）。"__none__" 表示显式不走代理
     const name = resolved.instance.proxyPool;
     const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
     const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
-    const proxies = usable?.proxyUrl
-      ? [usable.proxyUrl]
+    const poolUrl = usable?.proxyUrl ?? "";
+    const proxies = usable
+      ? (isLocalProxy(poolUrl) ? [] : [poolUrl])
       : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
     const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
     const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
-    // 构造本次实际使用的实例视图（池的严格模式透传给实例）
+    // 构造本次实际使用的实例视图（真实代理池的严格模式透传给实例；本机直连无严格一说）
     const inst: InstanceConfig = {
       ...resolved.instance, apiKey, proxy,
-      ...(usable?.strictProxy ? { strictProxy: true } : {}),
+      ...(usable && !isLocalProxy(poolUrl) && usable.strictProxy ? { strictProxy: true } : {}),
     };
     const t0 = performance.now();
     const result = await resolved.template.chat(resolved.model, body, headers, inst);

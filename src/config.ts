@@ -127,8 +127,9 @@ export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsCo
 
 /** 命名代理池：跨实例复用的代理集合。 */
 export interface ProxyPoolConfig {
-  /** 池的出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port） */
-  proxyUrl: string;
+  /** 出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port），
+   *  或填「本机」= 用本机自身出口（直连，不走代理）。 */
+  proxyUrl?: string;
   /** 协议类型，缺省 http。socks5 用于 socks5:// 开头的连接串 */
   type?: "http" | "socks5";
   /** 是否启用；false 时该池不参与解析（对应 9router 的 isActive） */
@@ -137,6 +138,12 @@ export interface ProxyPoolConfig {
   strictProxy?: boolean;
   /** 不走代理的域名清单（逗号分隔），透传给 fetch 的 no-proxy */
   noProxy?: string;
+}
+
+/** 「本机」作为一个代理出口：不走代理，直接用本机自身出口。 */
+export function isLocalProxy(u: string): boolean {
+  const v = (u ?? "").trim().toLowerCase();
+  return v === "" || v === "本机" || v === "direct" || v === "local";
 }
 
 export interface AppConfig {
@@ -192,9 +199,10 @@ export function normalizeProxyPools(raw: any): Record<string, ProxyPoolConfig> {
     const proxyUrl = typeof v.proxyUrl === "string"
       ? v.proxyUrl.trim()
       : Array.isArray(v.proxies) && typeof v.proxies[0] === "string" ? v.proxies[0].trim() : "";
-    if (!proxyUrl) continue;
+    // 空 = 本机直连出口
+    const url = proxyUrl || "本机";
     out[name] = {
-      proxyUrl,
+      proxyUrl: url,
       type: v.type === "socks5" ? "socks5" : "http",
       isActive: v.isActive === undefined ? true : v.isActive === true,
       strictProxy: v.strictProxy === true,
