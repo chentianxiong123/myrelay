@@ -10,41 +10,6 @@
     "blockMinutes": 10
   },
   "templates": {
-    "alicode": {
-      "type": "openai",
-      "upstream": "https://coding.dashscope.aliyuncs.com/v1",
-      "models": [
-        "qwen3.5-plus",
-        "kimi-k2.5",
-        "glm-5"
-      ]
-    },
-    "alicode-intl": {
-      "type": "openai",
-      "upstream": "https://coding-intl.dashscope.aliyuncs.com/v1",
-      "models": [
-        "qwen3.5-plus",
-        "kimi-k2.5",
-        "glm-5"
-      ]
-    },
-    "alims-intl": {
-      "type": "openai",
-      "upstream": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-      "models": [
-        "qwen3.5-plus",
-        "kimi-k2.5",
-        "glm-5"
-      ]
-    },
-    "alitp-intl": {
-      "type": "openai",
-      "upstream": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-      "models": [
-        "qwen3.8-max-preview",
-        "qwen3.7-max"
-      ]
-    },
     "baidu": {
       "type": "openai",
       "upstream": "https://qianfan.baidubce.com/v2",
@@ -173,13 +138,6 @@
         "qwen/qwen3-32b"
       ]
     },
-    "sambanova-paid": {
-      "type": "openai",
-      "upstream": "https://api.sambanova.ai/v1",
-      "models": [
-        "MiniMax-M2.7"
-      ]
-    },
     "cerebras": {
       "type": "openai",
       "upstream": "https://api.cerebras.ai/v1",
@@ -286,14 +244,6 @@
       "upstream": "https://api.mistral.ai/v1",
       "models": [
         "mistral-large-latest"
-      ]
-    },
-    "sambanova": {
-      "type": "openai",
-      "upstream": "https://api.sambanova.ai/v1",
-      "models": [
-        "DeepSeek-V3.1",
-        "Llama-3.3-70B"
       ]
     },
     "dreamprompting": {
@@ -442,14 +392,6 @@
         "claude-sonnet-4.6"
       ]
     },
-    "byteplus": {
-      "type": "openai",
-      "upstream": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
-      "models": [
-        "seed-2-0-pro-260328",
-        "gpt-oss-120b-250805"
-      ]
-    },
     "kilo": {
       "type": "openai",
       "upstream": "https://api.kilo.ai/api/gateway",
@@ -464,14 +406,6 @@
       "models": [
         "kimi-k2.6",
         "minimax-m3"
-      ]
-    },
-    "poolside": {
-      "type": "openai",
-      "upstream": "https://inference.poolside.ai/v1",
-      "models": [
-        "poolside/laguna-s-2.1",
-        "poolside/laguna-xs-2.1"
       ]
     },
     "longcat": {
@@ -582,13 +516,6 @@
       "id": "ms-1",
       "template": "mistral",
       "name": "Mistral",
-      "enabled": false,
-      "apiKey": "..."
-    },
-    {
-      "id": "sb-1",
-      "template": "sambanova",
-      "name": "SambaNova",
       "enabled": false,
       "apiKey": "..."
     },
@@ -733,13 +660,6 @@
       "apiKey": "YOUR_KEY"
     },
     {
-      "id": "byteplus-1",
-      "template": "byteplus",
-      "name": "byteplus",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
       "id": "kilo-1",
       "template": "kilo",
       "name": "kilo",
@@ -750,13 +670,6 @@
       "id": "kimchi-1",
       "template": "kimchi",
       "name": "kimchi",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "poolside-1",
-      "template": "poolside",
-      "name": "poolside",
       "enabled": false,
       "apiKey": "YOUR_KEY"
     },

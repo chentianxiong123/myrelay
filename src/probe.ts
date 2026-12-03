@@ -63,15 +63,6 @@ export function buildModelsUrl(tpl: TemplateConfig, inst: InstanceConfig): { url
   if (host.includes("bigmodel.cn")) {
     return { url: stripKnownSuffix(raw, ["/chat/completions"]) + "/models" };
   }
-  // 阿里 dashscope compatible-mode
-  if (host.includes("dashscope.aliyuncs.com")) {
-    if (raw.includes("/compatible-mode/v1")) return { url: `${raw}/models` };
-    return { url: `${raw}/compatible-mode/v1/models` };
-  }
-  // 阿里 coding / token-plan
-  if (host.includes("maas.aliyuncs.com") || host.includes("coding.dashscope")) {
-    return { url: stripKnownSuffix(raw, ["/chat/completions"]) + "/models" };
-  }
   // 火山方舟：v3 或 coding/v3
   if (host.includes("volces.com")) {
     return { url: stripKnownSuffix(raw, ["/chat/completions"]) + "/models" };
