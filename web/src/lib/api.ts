@@ -29,6 +29,12 @@ export const api = {
   logout: () => postJSON<{ ok: boolean }>('/api/logout', {}),
   setPanelAuth: (enabled: boolean, password: string) =>
     postJSON<{ ok: boolean; enabled: boolean; note: string; error?: string }>('/api/panel-auth', { enabled, password }),
+  getVersion: () => fetchJSON<{ version: string; commit: string; upgradeEnabled: boolean }>('/api/version'),
+  checkUpgrade: () =>
+    fetchJSON<{ version: string; commit: string; latest: string; updateAvailable: boolean; upgradeEnabled: boolean }>('/api/upgrade/check'),
+  doUpgrade: () => postJSON<{ ok: boolean; note: string }>('/api/upgrade', {}),
+  setUpgradeToggle: (enabled: boolean) =>
+    postJSON<{ ok: boolean; enabled: boolean; note: string; error?: string }>('/api/upgrade-toggle', { enabled }),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   updateStats: (stats: { blockCount: number; blockMinutes: number }) =>
     postJSON<{ ok: boolean; stats: SettingsStats; note: string }>('/api/settings/stats', stats),
