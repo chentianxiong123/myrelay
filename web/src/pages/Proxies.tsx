@@ -34,7 +34,7 @@ export default function ProxiesPage() {
       const c = await api.getConfig()
       const pool: Record<string, string> = {}
       for (const i of c.instances ?? []) pool[i.template] = i.proxyPool ?? ''
-      setTemplates(Object.keys(c.templates ?? {}))
+      setTemplates((c.templates ?? []).map(t => t.name))
       setTemplatePool(pool)
     } catch (e: any) { setMsg(`读取配置失败：${e.message}`) }
   }
