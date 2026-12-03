@@ -22,6 +22,8 @@ export const api = {
   getStats: () => fetchJSON<StatsSummary>('/api/stats/summary'),
   getBlocks: () => fetchJSON<StatusBlocksResponse>('/api/stats/blocks'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
+  getLogs: (file: 'requests' | 'errors', lines = 200) =>
+    fetchJSON<{ file: string; lines: string[]; truncated: boolean }>(`/api/logs?file=${file}&lines=${lines}`),
   getConfig: () => fetchJSON<ConfigResponse>('/api/config'),
   updateStats: (stats: { blockCount: number; blockMinutes: number }) =>
     postJSON<{ ok: boolean; stats: SettingsStats; note: string }>('/api/settings/stats', stats),
