@@ -7,6 +7,7 @@ import { CloudflareTemplate } from "./providers/cloudflare.ts";
 import { CodeBuddyTemplate } from "./providers/codebuddy.ts";
 import { QoderTemplate } from "./providers/qoder.ts";
 import { AnthropicTemplate } from "./providers/anthropic.ts";
+import { CodexTemplate } from "./providers/codex.ts";
 
 export interface Resolved {
   template: Template;
@@ -27,6 +28,7 @@ function makeTemplate(type: string, cfg: any): Template {
   if (type === "codebuddy" || type === "workbuddy") return new CodeBuddyTemplate(cfg);
   if (type === "qoder") return new QoderTemplate(cfg);
   if (type === "anthropic") return new AnthropicTemplate(cfg);
+  if (type === "codex") return new CodexTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 

@@ -459,3 +459,137 @@ export function chatStreamToResponses(upstream: ReadableStream<Uint8Array>, mode
     },
   });
 }
+
+/* ─────────────────── 反向：OpenAI chat → Responses（Codex 上游用） ─────────────────── */
+
+/** OpenAI chat 请求 → Responses 请求（发给 Codex /chatgpt.com/backend-api/codex/responses） */
+export function chatReqToResponses(req: Record<string, any>): Record<string, any> {
+  const input: any[] = [];
+  let instructions = "";
+  for (const m of req.messages ?? []) {
+    if (m.role === "system") {
+      instructions = typeof m.content === "string"
+        ? m.content
+        : Array.isArray(m.content) ? m.content.map((c: any) => c?.text ?? "").join("") : "";
+      continue;
+    }
+    if (m.role === "tool") {
+      input.push({ type: "function_call_output", call_id: m.tool_call_id, output: coerceOutput(m.content) });
+      continue;
+    }
+    if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) {
+      for (const tc of m.tool_calls) {
+        input.push({
+          type: "function_call", call_id: tc.id,
+          name: tc.function?.name, arguments: coerceArgs(tc.function?.arguments),
+        });
+      }
+      continue;
+    }
+    const content = Array.isArray(m.content)
+      ? m.content.map((c: any) => {
+          if (c.type === "image_url") return { type: "input_image", image_url: c.image_url?.url ?? c.image_url };
+          return { type: "input_text", text: c.text ?? String(c) };
+        })
+      : [{ type: "input_text", text: String(m.content ?? "") }];
+    input.push({ type: "message", role: m.role, content });
+  }
+  const out: Record<string, any> = { model: req.model, input, stream: req.stream === true };
+  if (instructions) out.instructions = instructions;
+  if (req.max_tokens !== undefined) out.max_output_tokens = req.max_tokens;
+  if (req.temperature !== undefined) out.temperature = req.temperature;
+  if (req.top_p !== undefined) out.top_p = req.top_p;
+  if (Array.isArray(req.tools)) {
+    out.tools = req.tools
+      .filter((t: any) => t.type === "function")
+      .map((t: any) => ({ type: "function", name: t.function?.name, description: t.function?.description, parameters: t.function?.parameters }));
+  }
+  return out;
+}
+
+/** Responses 响应对象（非流式）→ OpenAI chat 响应 */
+export function responsesResToChat(res: Record<string, any>, model: string): Record<string, any> {
+  const output = res.output ?? [];
+  const text = output
+    .filter((o: any) => o.type === "message")
+    .map((o: any) => (Array.isArray(o.content) ? o.content.map((c: any) => c?.text ?? "").join("") : String(o.content ?? "")))
+    .join("");
+  const toolCalls = output
+    .filter((o: any) => o.type === "function_call")
+    .map((o: any) => ({ id: o.call_id, type: "function", function: { name: o.name, arguments: coerceArgs(o.arguments) } }));
+  const message: Record<string, any> = { role: "assistant", content: text || null };
+  if (toolCalls.length) message.tool_calls = toolCalls;
+  const reasoning = output.find((o: any) => o.type === "reasoning")?.summary?.[0]?.text;
+  if (reasoning) message.reasoning_content = reasoning;
+  return {
+    id: res.id ?? `chatcmpl_${Date.now().toString(36)}`,
+    object: "chat.completion", created: Math.floor(Date.now() / 1000), model,
+    choices: [{ index: 0, message, finish_reason: toolCalls.length ? "tool_calls" : "stop" }],
+    usage: {
+      prompt_tokens: res.usage?.input_tokens ?? 0,
+      completion_tokens: res.usage?.output_tokens ?? 0,
+      total_tokens: res.usage?.total_tokens ?? 0,
+    },
+  };
+}
+
+/** Responses SSE 流 → OpenAI chat SSE 流（Codex 上游响应用） */
+export function responsesStreamToChat(upstream: ReadableStream<Uint8Array>, model: string): ReadableStream<Uint8Array> {
+  const dec = new TextDecoder();
+  const id = `chatcmpl_${Date.now().toString(36)}`;
+  let buf = "";
+  let started = false;
+  let toolIdx = 0;
+  const toolIndex = new Map<string, number>(); // call_id → 流内 index
+
+  return new ReadableStream<Uint8Array>({
+    async start(ctrl) {
+      const chunk = (delta: Record<string, any>, finish: string | null = null, usage?: any) => {
+        ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta, finish_reason: finish }], usage: usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } })}\n\n`));
+      };
+      const ensureStart = () => {
+        if (started) return;
+        started = true;
+        chunk({ role: "assistant", content: "" });
+      };
+      const reader = upstream.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const line of lines) {
+            const t = line.trim();
+            if (!t.startsWith("data:")) continue;
+            const payload = t.slice(5).trim();
+            if (!payload || payload === "[DONE]") continue;
+            let ev: any;
+            try { ev = JSON.parse(payload); } catch { continue; }
+            ensureStart();
+            if (ev.type === "response.output_text.delta") {
+              chunk({ content: ev.delta ?? "" });
+            } else if (ev.type === "response.output_item.done") {
+              const item = ev.item ?? {};
+              if (item.type === "function_call") {
+                let idx = toolIndex.get(item.call_id);
+                if (idx === undefined) { idx = toolIdx++; toolIndex.set(item.call_id, idx); }
+                chunk({ tool_calls: [{ index: idx, id: item.call_id, type: "function", function: { name: item.name ?? "", arguments: coerceArgs(item.arguments) } }] });
+              }
+            } else if (ev.type === "response.completed") {
+              const usage = ev.response?.usage;
+              chunk({}, "stop", usage ? { prompt_tokens: usage.input_tokens ?? 0, completion_tokens: usage.output_tokens ?? 0, total_tokens: usage.total_tokens ?? 0 } : undefined);
+            }
+          }
+        }
+      } catch (e) {
+        try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`)); } catch {}
+      } finally {
+        try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch {}
+        try { reader.releaseLock(); } catch {}
+        try { ctrl.close(); } catch {}
+      }
+    },
+  });
+}
