@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { classifyError, mapModel, secondsToNextCheckin } from "../src/providers/dumate.ts";
+import { runProviderAction } from "../src/providers/actions.ts";
 
 describe("DuMate：模型别名", () => {
   it("claude-* / gpt-* / o1 / o3 全部别名到 model-text", () => {
@@ -60,5 +61,18 @@ describe("DuMate：签到窗口", () => {
       expect(end.getMinutes()).toBe(0);
       expect(end.getSeconds()).toBe(0);
     }
+  });
+});
+describe("供应商动作注册表", () => {
+  it("未知动作返回失败而非抛错", async () => {
+    const r = await runProviderAction("dumate", "nope", {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("未知动作");
+  });
+
+  it("dumate.exchange 空 cookie 直接失败（不触网）", async () => {
+    const r = await runProviderAction("dumate", "exchange", {});
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("Cookie");
   });
 });
