@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Layers, Trash2, Upload } from 'lucide-react'
+import { Layers, Trash2, Upload, HelpCircle } from 'lucide-react'
 import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
@@ -14,6 +14,12 @@ export default function ProxiesPage() {
   const [poolScheme, setPoolScheme] = useState('http')  // 导入默认协议
   const [poolStrategy, setPoolStrategy] = useState('round-robin')
   const [expandedPool, setExpandedPool] = useState<string | null>(null)
+  // 模板清单 + 每个模板当前引用的池（用于「应用到实例」）
+  const [templates, setTemplates] = useState<string[]>([])
+  const [templatePool, setTemplatePool] = useState<Record<string, string>>({})
+  const [tplQuery, setTplQuery] = useState('')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [applyBusy, setApplyBusy] = useState(false)
 
   const loadPools = async () => {
     try {
@@ -22,7 +28,17 @@ export default function ProxiesPage() {
       setPoolNames(Object.keys(r.pools ?? {}))
     } catch (e: any) { setMsg(`代理池读取失败：${e.message}`) }
   }
-  useEffect(() => { loadPools() }, [])
+
+  const loadTemplates = async () => {
+    try {
+      const c = await api.getConfig()
+      const pool: Record<string, string> = {}
+      for (const i of c.instances ?? []) pool[i.template] = i.proxyPool ?? ''
+      setTemplates(Object.keys(c.templates ?? {}))
+      setTemplatePool(pool)
+    } catch (e: any) { setMsg(`读取配置失败：${e.message}`) }
+  }
+  useEffect(() => { loadPools(); loadTemplates() }, [])
 
   const importPool = async () => {
     const name = poolName.trim()
@@ -57,11 +73,53 @@ export default function ProxiesPage() {
     } catch (e: any) { setMsg(`移除代理失败：${e.message}`) } finally { setPoolBusy(null) }
   }
 
+  /** 把当前池应用到勾中的模板：这些模板下的实例都会走这个池。 */
+  const applyToSelected = async (poolName: string) => {
+    const chosen = [...selected]
+    if (!chosen.length) { setMsg('先勾选要应用的模板'); return }
+    setApplyBusy(true)
+    try {
+      const r = await api.applyProxyPool(poolName, chosen)
+      setMsg(`池「${poolName}」已应用到 ${r.applied} 个实例`)
+      setSelected(new Set())
+      await loadTemplates()
+    } catch (e: any) { setMsg(`应用失败：${e.message}`) } finally { setApplyBusy(false) }
+  }
+
+  const toggleTemplate = (t: string) =>
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(t)) next.delete(t); else next.add(t)
+      return next
+    })
+
+  const visibleTemplates = templates.filter(t =>
+    !tplQuery.trim() || t.toLowerCase().includes(tplQuery.trim().toLowerCase()),
+  )
+
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="mx-auto w-full max-w-5xl">
       <PageHeader icon={Layers} title="命名代理池" subtitle="跨实例复用的代理集合"
         hint="实例可引用某个池；支持 http/socks5，每行一个 host:port[:user:pass]。删除池不影响内联代理。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
+
+      {/* 怎么用说明 */}
+      <div className="mb-4 rounded-lg border border-gray-800 bg-gray-900/40 p-5 space-y-3 text-sm text-gray-300">
+        <div className="flex items-center gap-2 font-semibold text-gray-200">
+          <HelpCircle className="w-4 h-4 text-emerald-400" />怎么用
+        </div>
+        <div className="space-y-2 text-xs leading-relaxed text-gray-400">
+          <p><span className="text-gray-200 font-medium">代理池是什么：</span>一组代理服务器（http / socks5）的集合，供多个实例共用。实例在配置里选一个池后，它发往上游的请求就都走池里的代理（轮询 / 随机挑一个）。一个池多个代理轮流用 = 换出口 IP；一组代理给多个供应商共用。</p>
+          <p><span className="text-gray-200 font-medium">用 Clash 怎么接：</span>Clash 本身就是本地代理，默认监听 <code className="rounded bg-gray-800 px-1 py-0.5 text-emerald-300">127.0.0.1:7890</code>（混合端口，http+socks5）。把它当一个代理加进池即可：</p>
+          <div className="rounded border border-gray-800 bg-gray-900/60 p-3 space-y-1 font-mono text-xs">
+            <div className="text-gray-500"># 池名：clash</div>
+            <div>127.0.0.1:7890        <span className="text-gray-600">← myrelay 和 Clash 同一台设备</span></div>
+            <div>192.168.31.50:7890    <span className="text-gray-600">← Clash 在另一台设备，填它的局域网 IP</span></div>
+          </div>
+          <p>然后在<b className="text-gray-200">这个页面上直接点</b>：展开池 → 勾上要用的模板 → 点「应用到选中的 N 个模板」，这些模板的实例就都走这个池（全程不用改任何配置）。之后请求链路变成：<span className="text-gray-200">你的客户端 → myrelay（实例）→ Clash → 你的机场节点 → 上游</span>。要换出口，去 Clash 面板切节点 / 切订阅即可。</p>
+          <p><span className="text-gray-200 font-medium">想轮换多个节点：</span>让 Clash 监听多个端口（如 7890 / 7891 / 7892，各绑不同节点或一个负载均衡组），把三行都加进池 → myrelay 轮询；或者如果你直接有一堆代理服务器，每行一个 <code className="rounded bg-gray-800 px-1 py-0.5 text-emerald-300">host:port:user:pass</code> 就行。</p>
+        </div>
+      </div>
 
       <div className="bg-gray-900 border border-gray-800 rounded-lg p-5 space-y-4">
         <div className="flex items-center justify-between">
@@ -150,6 +208,42 @@ export default function ProxiesPage() {
                         </button>
                       </div>
                     ))}
+
+                    {/* 应用到实例（纯 UI 操作） */}
+                    <div className="mt-3 space-y-2 border-t border-gray-800 pt-3">
+                      <div className="text-xs text-gray-400">
+                        应用到实例 <span className="text-gray-600">勾模板 → 这些模板的实例都走这个池</span>
+                      </div>
+                      <input
+                        value={tplQuery}
+                        onChange={e => setTplQuery(e.target.value)}
+                        placeholder="搜索模板…"
+                        className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
+                      />
+                      <div className="grid max-h-44 grid-cols-1 gap-1 overflow-auto rounded border border-gray-800 p-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {visibleTemplates.map(t => (
+                          <label key={t} className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-300 hover:text-gray-100">
+                            <input type="checkbox" checked={selected.has(t)} onChange={() => toggleTemplate(t)} className="accent-emerald-500" />
+                            <span className="truncate">{t}</span>
+                            {templatePool[t] ? (
+                              <span className={`ml-auto shrink-0 text-[10px] ${templatePool[t] === name ? 'text-emerald-400' : 'text-gray-600'}`}>← {templatePool[t]}</span>
+                            ) : (
+                              <span className="ml-auto shrink-0 text-[10px] text-gray-700">直连</span>
+                            )}
+                          </label>
+                        ))}
+                        {!visibleTemplates.length && <div className="text-xs text-gray-600">没有匹配的模板</div>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => applyToSelected(name)} disabled={applyBusy || !selected.size}
+                          className="rounded bg-emerald-700 px-3 py-1.5 text-sm hover:bg-emerald-600 disabled:opacity-50">
+                          {applyBusy ? '应用中…' : `应用到选中的 ${selected.size} 个模板`}
+                        </button>
+                        {selected.size > 0 && (
+                          <button onClick={() => setSelected(new Set())} className="text-xs text-gray-500 hover:text-gray-300">清空勾选</button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

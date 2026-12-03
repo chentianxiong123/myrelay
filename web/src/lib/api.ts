@@ -74,6 +74,9 @@ export const api = {
     postJSON<{ ok: boolean; name: string; count: number; added: number }>('/api/proxy-pool/import', { name, text, scheme, strategy }),
   deleteProxyPool: (name: string) =>
     postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
+  /** 把某个池应用到所选模板的实例（UI 操作，代替逐实例改配置） */
+  applyProxyPool: (pool: string, templates: string[]) =>
+    postJSON<{ ok: boolean; pool: string; applied: number }>('/api/proxy-pool/apply', { pool, templates }),
   providerAction: (template: string, action: string, body: Record<string, any>) =>
     postJSON<{ ok: boolean; result?: Record<string, any>; error?: string }>('/api/provider/action', { template, action, body }),
   resetConfig: () =>
