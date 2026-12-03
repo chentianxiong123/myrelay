@@ -12,10 +12,10 @@ export function buildRouter(cfg: AppConfig): Router {
   return new Router(cfg);
 }
 
-function json(status: number, obj: unknown): Response {
+function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(headers ?? {}) },
   });
 }
 
@@ -46,6 +46,26 @@ export function createServer(cfg: AppConfig) {
     return [...new Set(list)];
   };
   let gatewayKeys = gatewayKeysOf(liveCfg);
+
+  // ---- 面板登录会话（内存态；重启即失效需重登）----
+  const panelSessions = new Set<string>();
+  const panelAuthEnabled = () => liveCfg.panelLogin && !!liveCfg.panelPassword;
+  const cookieValue = (req: Request, name: string): string => {
+    const c = (req.headers.get("cookie") ?? "").split(";").map(s => s.trim());
+    for (const part of c) {
+      const i = part.indexOf("=");
+      if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+    }
+    return "";
+  };
+  const panelAuthed = (req: Request): boolean =>
+    !panelAuthEnabled() || panelSessions.has(cookieValue(req, "panel_session"));
+  const setPanelCookie = (token: string | null): string =>
+    token
+      ? `panel_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`
+      : `panel_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  const randToken = (): string =>
+    [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, "0")).join("");
 
   /**
    * 热重载：读 config.json → 重建 Router + 应用 stats。
@@ -108,6 +128,11 @@ export function createServer(cfg: AppConfig) {
       syncConfigIfChanged();
 
       if (!authed(req, path)) return json(401, { error: { message: "invalid api key", type: "invalid_request_error" } });
+
+      // 面板登录：开启时，管理 API（/api/*）需先登录；登录/会话探测端点放行
+      if (path.startsWith("/api/") && !["/api/login", "/api/session"].includes(path) && !panelAuthed(req)) {
+        return json(401, { error: "panel_login_required" });
+      }
 
       // ---- 管理面板静态页（web/dist）----
       if (req.method === "GET" && (path === "/" || path === "/panel" || path.startsWith("/assets/"))) {
@@ -230,6 +255,9 @@ export function createServer(cfg: AppConfig) {
           const lines = Math.min(500, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
           return json(200, readLogTail(file, lines));
         }
+        if (path === "/api/session") {
+          return json(200, { loginEnabled: panelAuthEnabled(), authed: panelAuthed(req) });
+        }
         return json(404, { error: "not found" });
       }
 
@@ -330,6 +358,49 @@ export function createServer(cfg: AppConfig) {
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
           return json(200, { ok: true, token, note: "已热重载生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+
+      // 面板登录：校验密码 → 发会话 cookie
+      if (req.method === "POST" && path === "/api/login") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        if (!panelAuthEnabled()) return json(400, { error: "面板登录未启用" });
+        const pwd = String(body.password ?? "");
+        if (pwd === liveCfg.panelPassword) {
+          const token = randToken();
+          panelSessions.add(token);
+          return json(200, { ok: true }, { "set-cookie": setPanelCookie(token) });
+        }
+        return json(401, { error: "密码错误" });
+      }
+
+      // 面板退出：清会话 cookie
+      if (req.method === "POST" && path === "/api/logout") {
+        panelSessions.delete(cookieValue(req, "panel_session"));
+        return json(200, { ok: true }, { "set-cookie": setPanelCookie(null) });
+      }
+
+      // 设置面板登录（开关 + 密码）。body: { enabled: boolean, password?: string }
+      if (req.method === "POST" && path === "/api/panel-auth") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const enabled = body.enabled === true;
+          if (enabled) {
+            const pwd = String(body.password ?? "");
+            if (!pwd && !raw.panelPassword) return json(400, { error: "开启登录需先设置密码" });
+            if (pwd) raw.panelPassword = pwd;
+          }
+          raw.panelLogin = enabled;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          reloadRuntime();
+          panelSessions.clear(); // 改密码/开关后强制重登
+          return json(200, { ok: true, enabled, note: "已热重载生效" });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }

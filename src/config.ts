@@ -138,6 +138,10 @@ export interface AppConfig {
   port: number;
   /** 本站 API 密钥（空 = 不鉴权，谁都能用）。本站只允许一个密钥。 */
   token: string;
+  /** 面板登录开关：true 且设了 panelPassword 时，访问面板管理 API 需登录。 */
+  panelLogin: boolean;
+  /** 面板登录密码（空 = 即使开关打开也不拦截）。 */
+  panelPassword: string;
   /** 默认模板名（裸模型名走它） */
   default: string;
   /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
@@ -203,6 +207,8 @@ export function loadConfig(): AppConfig {
     bind: raw.bind ?? "127.0.0.1",
     port: raw.port ?? 8787,
     token: raw.token ?? "",
+    panelLogin: raw.panelLogin === true,
+    panelPassword: raw.panelPassword ?? "",
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
