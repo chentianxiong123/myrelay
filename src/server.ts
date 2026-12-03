@@ -244,11 +244,18 @@ export function createServer(cfg: AppConfig) {
         }
         if (path === "/api/proxy-pools") {
           const pools = liveCfg.proxyPools ?? {};
+          const usage: Record<string, number> = {};
+          for (const i of liveCfg.instances) {
+            if (i.proxyPool && i.proxyPool !== "__none__") usage[i.proxyPool] = (usage[i.proxyPool] ?? 0) + 1;
+          }
           return json(200, {
             pools: Object.fromEntries(Object.entries(pools).map(([name, p]) => [name, {
-              proxies: p?.proxies ?? [],
-              strategy: p?.strategy ?? "round-robin",
-              count: (p?.proxies ?? []).length,
+              proxyUrl: p?.proxyUrl ?? "",
+              type: p?.type === "socks5" ? "socks5" : "http",
+              isActive: p?.isActive !== false,
+              strictProxy: p?.strictProxy === true,
+              noProxy: p?.noProxy ?? "",
+              bound: usage[name] ?? 0,
             }])),
           });
         }
@@ -277,37 +284,63 @@ export function createServer(cfg: AppConfig) {
         return json(200, r);
       }
 
-      // 池级操作：save / import / delete。写 config.json，热重载。
-      if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/import", "/api/proxy-pool/delete"].includes(path)) {
+      // 池级操作（参考 9router 的 proxy-pool 模型）：save / import / delete / test。
+      // 一个池 = 一条出口代理连接串。delete 时若被实例引用则 409 拒删（不静默回退）。
+      if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/import", "/api/proxy-pool/delete", "/api/proxy-pool/test"].includes(path)) {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
+
+        // 测试：走该代理探测出口，返回延迟
+        if (path === "/api/proxy-pool/test") {
+          const { testProxy } = await import("./net.ts");
+          const r = await testProxy(String(body.proxyUrl ?? ""), body.ipFamily ?? "auto");
+          return json(200, r);
+        }
+
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
           raw.proxyPools = raw.proxyPools ?? {};
           const name = String(body.name ?? "").trim();
           if (!name) return json(400, { error: "pool name required" });
+          const normUrl = (u: any) => String(u ?? "").trim();
+
           if (path === "/api/proxy-pool/delete") {
+            const bound = (raw.instances ?? []).filter((i: any) => i?.proxyPool === name).length;
+            if (bound > 0) return json(409, { error: "pool in use", bound, hint: `还有 ${bound} 个实例在用「${name}」，先改掉它们再删` });
             delete raw.proxyPools[name];
           } else if (path === "/api/proxy-pool/save") {
+            const proxyUrl = normUrl(body.proxyUrl);
+            if (!proxyUrl) return json(400, { error: "proxy url required" });
             raw.proxyPools[name] = {
-              proxies: Array.isArray(body.proxies) ? body.proxies.map((p: any) => String(p)).filter(Boolean) : [],
-              strategy: body.strategy === "random" ? "random" : "round-robin",
+              proxyUrl,
+              type: String(body.type ?? "") === "socks5" ? "socks5" : "http",
+              isActive: body.isActive === undefined ? true : body.isActive === true,
+              strictProxy: body.strictProxy === true,
+              noProxy: normUrl(body.noProxy),
             };
           } else if (path === "/api/proxy-pool/import") {
+            // 批量导入：每行一个代理 → 各自生成一个池（<name>-1, <name>-2, …）
             const { parseProxyBatch } = await import("./net.ts");
             const scheme = String(body.scheme ?? "http");
-            const added = parseProxyBatch(String(body.text ?? ""), scheme);
-            const cur = raw.proxyPools[name];
-            const merged = cur?.proxies ?? [];
-            for (const p of added) if (!merged.includes(p)) merged.push(p);
-            raw.proxyPools[name] = {
-              proxies: merged,
-              strategy: cur?.strategy === "random" ? "random" : (body.strategy === "random" ? "random" : "round-robin"),
-            };
+            const lines = parseProxyBatch(String(body.text ?? ""), scheme);
+            if (!lines.length) return json(400, { error: "no proxies" });
+            let created = 0;
+            lines.forEach((u, idx) => {
+              const pname = lines.length === 1 ? name : `${name}-${idx + 1}`;
+              if (raw.proxyPools[pname]) return;
+              raw.proxyPools[pname] = {
+                proxyUrl: u,
+                type: /^socks5:\/\//i.test(u) ? "socks5" : "http",
+                isActive: true,
+                strictProxy: false,
+                noProxy: "",
+              };
+              created++;
+            });
             writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
             reloadRuntime();
-            return json(200, { ok: true, name, count: merged.length, added: added.length });
+            return json(200, { ok: true, name, created, total: lines.length });
           }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();

@@ -127,10 +127,16 @@ export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsCo
 
 /** 命名代理池：跨实例复用的代理集合。 */
 export interface ProxyPoolConfig {
-  /** 池内代理连接串（http/socks5） */
-  proxies: string[];
-  /** 轮换策略（默认 round-robin） */
-  strategy?: "round-robin" | "random";
+  /** 池的出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port） */
+  proxyUrl: string;
+  /** 协议类型，缺省 http。socks5 用于 socks5:// 开头的连接串 */
+  type?: "http" | "socks5";
+  /** 是否启用；false 时该池不参与解析（对应 9router 的 isActive） */
+  isActive?: boolean;
+  /** 严格代理：池不可用/连不上时直接失败，绝不回退直连 */
+  strictProxy?: boolean;
+  /** 不走代理的域名清单（逗号分隔），透传给 fetch 的 no-proxy */
+  noProxy?: string;
 }
 
 export interface AppConfig {
@@ -174,6 +180,30 @@ export function loadJson<T>(name: string, fallback: T): T {
 }
 
 /** 读 config.json，缺失字段用默认值兜底。 */
+/**
+ * 归一化代理池。一个池 = 一条出口代理连接串（参考 9router 的 proxy-pool 模型）。
+ * 兼容旧格式 { proxies: string[], strategy } → 取第一条作为 proxyUrl。
+ */
+export function normalizeProxyPools(raw: any): Record<string, ProxyPoolConfig> {
+  const out: Record<string, ProxyPoolConfig> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [name, v] of Object.entries(raw as Record<string, any>)) {
+    if (!v || typeof v !== "object") continue;
+    const proxyUrl = typeof v.proxyUrl === "string"
+      ? v.proxyUrl.trim()
+      : Array.isArray(v.proxies) && typeof v.proxies[0] === "string" ? v.proxies[0].trim() : "";
+    if (!proxyUrl) continue;
+    out[name] = {
+      proxyUrl,
+      type: v.type === "socks5" ? "socks5" : "http",
+      isActive: v.isActive === undefined ? true : v.isActive === true,
+      strictProxy: v.strictProxy === true,
+      noProxy: typeof v.noProxy === "string" ? v.noProxy : "",
+    };
+  }
+  return out;
+}
+
 export function loadConfig(): AppConfig {
   const raw = loadJson<any>("config.json", {});
 
@@ -218,7 +248,7 @@ export function loadConfig(): AppConfig {
     stats: normalizeStatsConfig(raw.stats),
     templates,
     instances,
-    proxyPools: raw.proxyPools ?? {},
+    proxyPools: normalizeProxyPools(raw.proxyPools),
   };
 }
 

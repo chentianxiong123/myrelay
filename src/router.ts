@@ -94,14 +94,20 @@ export class Router {
   async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string): Promise<ChatResult> {
     // 从账号池/代理池各选一个（兼容旧单值字段；命名池优先于内联）
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
-    const pool = resolved.instance.proxyPool ? this.cfg.proxyPools?.[resolved.instance.proxyPool] : undefined;
-    const proxies = pool?.proxies?.length
-      ? pool.proxies
+    // 命名池 = 一条出口连接串（参考 9router）；"__none__" 表示显式不走代理
+    const name = resolved.instance.proxyPool;
+    const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
+    const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
+    const proxies = usable?.proxyUrl
+      ? [usable.proxyUrl]
       : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
     const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
-    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, pool?.strategy ?? "round-robin");
-    // 构造本次实际使用的实例视图
-    const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
+    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
+    // 构造本次实际使用的实例视图（池的严格模式透传给实例）
+    const inst: InstanceConfig = {
+      ...resolved.instance, apiKey, proxy,
+      ...(usable?.strictProxy ? { strictProxy: true } : {}),
+    };
     const t0 = performance.now();
     const result = await resolved.template.chat(resolved.model, body, headers, inst);
     const ms = Math.round(performance.now() - t0);
