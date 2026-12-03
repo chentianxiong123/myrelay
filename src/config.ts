@@ -125,6 +125,30 @@ export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsCo
   };
 }
 
+/** 黏性会话缓存（学 cpa gateway/cache + routing：TTL 淘汰 + 容量上限，可配置）。 */
+export interface StickyConfig {
+  /** 会话 pin 有效期（秒）。超过后该会话重选实例并刷新 pin。默认 300（5 分钟）。 */
+  ttlSeconds: number;
+  /** 缓存条目上限；达到后淘汰最旧（按 pinnedAt）。默认 1000。 */
+  maxEntries: number;
+}
+
+export const DEFAULT_STICKY_CONFIG: Readonly<StickyConfig> = {
+  ttlSeconds: 300,
+  maxEntries: 1000,
+};
+
+export function normalizeStickyConfig(raw?: Partial<StickyConfig> | null): StickyConfig {
+  const positiveInt = (value: unknown, fallback: number): number => {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+  };
+  return {
+    ttlSeconds: positiveInt(raw?.ttlSeconds, DEFAULT_STICKY_CONFIG.ttlSeconds),
+    maxEntries: positiveInt(raw?.maxEntries, DEFAULT_STICKY_CONFIG.maxEntries),
+  };
+}
+
 /** 命名代理池：跨实例复用的代理集合。 */
 export interface ProxyPoolConfig {
   /** 出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port），
@@ -172,6 +196,8 @@ export interface AppConfig {
   strategy: "sticky" | "round-robin";
   /** 实例失败冷却时长（毫秒） */
   cooldownMs: number;
+  /** 黏性会话缓存（学 cpa：TTL + 容量上限，可配置） */
+  sticky: StickyConfig;
   /** 概览状态块窗口（默认 20 格 × 10 分钟） */
   stats: StatsConfig;
   templates: Record<string, TemplateConfig>;
@@ -263,6 +289,7 @@ export function loadConfig(): AppConfig {
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
+    sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),
     templates,
     instances,

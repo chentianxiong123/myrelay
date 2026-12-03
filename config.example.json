@@ -5,6 +5,10 @@
   "default": "opencodezen",
   "strategy": "sticky",
   "cooldownMs": 30000,
+  "sticky": {
+    "ttlSeconds": 300,
+    "maxEntries": 1000
+  },
   "stats": {
     "blockCount": 20,
     "blockMinutes": 10

@@ -11,7 +11,7 @@
  *
  * 实例来自同一模板的多个实现（如 opencodezen 的匿名直连 / ipv4 / ipv6）。
  */
-import type { InstanceConfig } from "./config.ts";
+import type { InstanceConfig, StickyConfig } from "./config.ts";
 
 export type Strategy = "round-robin" | "sticky";
 
@@ -21,17 +21,27 @@ interface HealthState {
   fails: number;
 }
 
+/** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳 */
+interface StickyEntry {
+  instanceId: string;
+  pinnedAt: number;
+}
+
 export class Gateway {
-  private sticky = new Map<string, string>();   // session → instance id
+  private sticky = new Map<string, StickyEntry>();   // session → {instanceId, pinnedAt}
   private health = new Map<string, HealthState>(); // instance id → 健康
   private rrIndex = 0;
   private keyIdx = new Map<string, number>();    // instance id → 账号池轮询位置
   private proxyIdx = new Map<string, number>();  // instance id → 代理池轮询位置
+  private stickyCfg: StickyConfig;
 
   constructor(
     public strategy: Strategy = "sticky",
     public cooldownMs: number = 30000,
-  ) {}
+    sticky?: Partial<StickyConfig>,
+  ) {
+    this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
+  }
 
   /** 当前健康（未冷却）的实例 */
   healthy(instances: InstanceConfig[]): InstanceConfig[] {
@@ -45,9 +55,23 @@ export class Gateway {
     return out.length ? out : instances.filter(i => i.enabled === true);
   }
 
+  /** 打 pin：容量满则淘汰最旧（按 pinnedAt），再写入并刷新时间戳 */
+  private pin(session: string, instanceId: string): void {
+    const now = Date.now();
+    if (!this.sticky.has(session) && this.sticky.size >= this.stickyCfg.maxEntries) {
+      let oldestKey: string | undefined;
+      let oldestAt = Infinity;
+      for (const [k, v] of this.sticky) {
+        if (v.pinnedAt < oldestAt) { oldestAt = v.pinnedAt; oldestKey = k; }
+      }
+      if (oldestKey !== undefined) this.sticky.delete(oldestKey);
+    }
+    this.sticky.set(session, { instanceId, pinnedAt: now });
+  }
+
   /**
    * 为一个会话挑实例：
-   *   sticky：已绑定且健康 → 沿用；否则从健康实例里选一个并绑定（首次仍随机起点）
+   *   sticky：pin 在 TTL 内且实例仍健康 → 沿用并刷新 pin；否则从健康实例里选一个并打 pin（学 cpa）
    *   round-robin：每次按轮次序选，不记黏性
    */
   select(session: string, instances: InstanceConfig[]): InstanceConfig | null {
@@ -58,10 +82,14 @@ export class Gateway {
       chosen = pool[this.rrIndex % pool.length];
       this.rrIndex++;
     } else {
-      const boundId = this.sticky.get(session);
-      const bound = boundId ? pool.find(i => i.id === boundId) : undefined;
-      chosen = bound ?? pool[Math.floor(Math.random() * pool.length)];
-      this.sticky.set(session, chosen.id);
+      const now = Date.now();
+      const bound = this.sticky.get(session);
+      const valid = bound && now - bound.pinnedAt < this.stickyCfg.ttlSeconds * 1000;
+      const inst = valid ? pool.find(i => i.id === bound.instanceId) : undefined;
+      chosen = inst ?? pool[Math.floor(Math.random() * pool.length)];
+      // 命中刷新 pin（TTL 续期）；未命中/过期则打新 pin
+      if (inst && bound) this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
+      else this.pin(session, chosen.id);
     }
     return chosen;
   }
@@ -72,7 +100,7 @@ export class Gateway {
     h.fails++;
     h.cooldownUntil = Date.now() + this.cooldownMs;
     this.health.set(instanceId, h);
-    if (session && this.sticky.get(session) === instanceId) this.sticky.delete(session);
+    if (session && this.sticky.get(session)?.instanceId === instanceId) this.sticky.delete(session);
   }
 
   /** 成功 → 清冷却（实例恢复） */
@@ -106,7 +134,9 @@ export class Gateway {
     for (const [id, s] of this.health) {
       h[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
     }
-    return { sticky: Object.fromEntries(this.sticky), health: h };
+    const sticky: Record<string, string> = {};
+    for (const [k, v] of this.sticky) sticky[k] = v.instanceId;
+    return { sticky, health: h };
   }
 
   reset(): void {

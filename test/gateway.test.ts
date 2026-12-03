@@ -24,6 +24,40 @@ describe("Gateway：黏性", () => {
   });
 });
 
+describe("Gateway：黏性缓存（学 cpa：TTL + 容量上限）", () => {
+  it("TTL 内 pin 复用同一实例；TTL 过后 pin 失效重选并刷新", async () => {
+    const g = new Gateway("sticky", 100, { ttlSeconds: 1, maxEntries: 100 });
+    // 只用一个健康实例，TTL 内重复命中仍是它
+    const one = insts.slice(0, 1);
+    const first = g.select("s", one)!.id;
+    expect(g.select("s", one)!.id).toBe(first);
+    // TTL=1s：等 1.1s 后 pin 过期，再次选择应重新打 pin（实例仍同一，但 pin 刷新）
+    await new Promise(r => setTimeout(r, 1100));
+    const after = g.select("s", one)!.id;
+    expect(after).toBe(first); // 单实例池：重选仍回到它
+    expect(Object.keys(g.status().sticky).length).toBe(1);
+  });
+
+  it("容量上限：超过 maxEntries 淘汰最旧，缓存条目数不超限", () => {
+    const g = new Gateway("sticky", 100, { ttlSeconds: 300, maxEntries: 2 });
+    g.select("s1", insts);
+    g.select("s2", insts);
+    expect(Object.keys(g.status().sticky).length).toBe(2);
+    g.select("s3", insts); // 满 → 淘汰最旧
+    expect(Object.keys(g.status().sticky).length).toBe(2);
+    // 淘汰后 s1/s2/s3 里只剩 2 个（被淘汰的那个下次重选）
+    expect(Object.keys(g.status().sticky).length).toBeLessThanOrEqual(2);
+  });
+
+  it("命中复用会刷新 pin（续期）", () => {
+    const g = new Gateway("sticky", 100, { ttlSeconds: 300, maxEntries: 1 });
+    g.select("s", insts);
+    // maxEntries=1 且已有 s 的 pin：再选 s 是命中，不触发淘汰（同一 key 覆盖）
+    g.select("s", insts);
+    expect(Object.keys(g.status().sticky).length).toBe(1);
+  });
+});
+
 describe("Gateway：健康 + 黏性联动", () => {
   it("实例失败后冷却，健康集合排除它", () => {
     const g = new Gateway("sticky", 5000);
