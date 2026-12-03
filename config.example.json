@@ -200,19 +200,72 @@
       "type": "codebuddy",
       "upstream": "https://copilot.tencent.com/v2",
       "models": [
+        "auto",
+        "hy3",
+        "glm-5.3",
         "glm-5.2",
-        "minimax-m3"
+        "glm-5.1",
+        "glm-5v-turbo",
+        "kimi-k3-1",
+        "kimi-k2.7",
+        "kimi-k2.6",
+        "minimax-m3",
+        "deepseek-v4-pro",
+        "deepseek-v4-flash"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "accessToken（OAuth 设备流换到）",
+          "required": true,
+          "secret": true
+        },
+        {
+          "key": "conversationId",
+          "label": "X-Conversation-ID（前缀缓存复用）",
+          "required": false
+        }
       ]
     },
     "qoder": {
       "type": "qoder",
-      "upstream": "https://api3.qoder.sh",
+      "upstream": "https://gateway.qoder.com.cn",
       "models": [
         "ultimate",
         "auto",
         "performance",
         "efficient",
         "lite"
+      ],
+      "realm": "cn",
+      "cosy": true,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "security_oauth_token（PAT 或 jobToken）",
+          "required": true,
+          "secret": true
+        },
+        {
+          "key": "userId",
+          "label": "Cosy-User（账号 uid）",
+          "required": false
+        },
+        {
+          "key": "name",
+          "label": "账号 name（info 块）",
+          "required": false
+        },
+        {
+          "key": "email",
+          "label": "账号 email（info 块）",
+          "required": false
+        },
+        {
+          "key": "machineId",
+          "label": "Cosy-Machineid / Machinetoken",
+          "required": false
+        }
       ]
     },
     "openrouter": {
@@ -484,6 +537,50 @@
           "key": "machineId",
           "label": "X-Machine-Id",
           "required": false
+        }
+      ]
+    },
+    "cursor": {
+      "type": "cursor",
+      "upstream": "https://cursor.com",
+      "models": [
+        "gemini-3-flash",
+        "gemini-3-flash-thinking"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "Cursor Cookie（可选，过 Vercel 安全验证）",
+          "placeholder": "workos.cursor.com-session=...",
+          "required": false,
+          "secret": true
+        }
+      ]
+    },
+    "dumate": {
+      "type": "dumate",
+      "upstream": "https://dumate-svc.baidu.com",
+      "models": [
+        "model-text",
+        "kimi-k31",
+        "glm-53",
+        "glm-53-flash",
+        "deepseek-v4-pro",
+        "deepseek-v41-flash",
+        "qwen38-flash"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "App Token（36 位，用百度 cookie 换）",
+          "required": true,
+          "secret": true
+        },
+        {
+          "key": "cookie",
+          "label": "百度网页 Cookie（含 BDUSS，实测缺它一律 401）",
+          "required": false,
+          "secret": true
         }
       ]
     }
@@ -801,6 +898,18 @@
       "id": "trae-1",
       "template": "trae",
       "name": "Trae 国内版 1",
+      "enabled": false
+    },
+    {
+      "id": "cursor-1",
+      "template": "cursor",
+      "name": "Cursor Web 免费",
+      "enabled": false
+    },
+    {
+      "id": "dumate-1",
+      "template": "dumate",
+      "name": "百度搭子 DuMate",
       "enabled": false
     }
   ]

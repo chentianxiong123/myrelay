@@ -9,6 +9,8 @@ import { QoderTemplate } from "./providers/qoder.ts";
 import { AnthropicTemplate } from "./providers/anthropic.ts";
 import { CodexTemplate } from "./providers/codex.ts";
 import { TraeTemplate } from "./providers/trae.ts";
+import { CursorTemplate } from "./providers/cursor.ts";
+import { DuMateTemplate } from "./providers/dumate.ts";
 
 export interface Resolved {
   template: Template;
@@ -31,6 +33,8 @@ function makeTemplate(type: string, cfg: any): Template {
   if (type === "anthropic") return new AnthropicTemplate(cfg);
   if (type === "codex") return new CodexTemplate(cfg);
   if (type === "trae") return new TraeTemplate(cfg);
+  if (type === "cursor") return new CursorTemplate(cfg);
+  if (type === "dumate") return new DuMateTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 
