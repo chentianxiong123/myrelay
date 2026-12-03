@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   claudeReqToChat, chatResToClaude, chatStreamToClaude,
   responsesReqToChat, chatResToResponses, chatStreamToResponses,
+  chatReqToTrae, traeStreamToChat,
 } from "../src/protocols.ts";
 
 /* ───────────── /v1/messages ───────────── */
@@ -217,7 +218,13 @@ const collectSSE = async (stream: ReadableStream<Uint8Array>): Promise<Array<{ e
     const dataLine = block.split("\n").find(l => l.startsWith("data:"));
     return {
       event: evLine?.slice(6).trim() ?? "",
-      data: dataLine ? JSON.parse(dataLine.slice(5).trim()) : null,
+      // 收尾的 `data: [DONE]` 不是 JSON，按 null 处理
+      data: (() => {
+        if (!dataLine) return null;
+        const raw = dataLine.slice(5).trim();
+        if (!raw || raw === "[DONE]") return null;
+        try { return JSON.parse(raw); } catch { return raw; }
+      })(),
     };
   });
 };
@@ -279,5 +286,71 @@ describe("Responses 协议：流式输出", () => {
     const events = await collectSSE(chatStreamToResponses(up, "m"));
     const seqs = events.map(e => e.data.sequence_number);
     for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBeGreaterThan(seqs[i - 1]);
+  });
+});
+
+/* ───────────── Trae（源码级对接） ───────────── */
+
+const makeTraeStream = (frames: string[]): ReadableStream<Uint8Array> => {
+  const enc = new TextEncoder();
+  return new ReadableStream({
+    start(ctrl) { for (const f of frames) ctrl.enqueue(enc.encode(f)); ctrl.close(); },
+  });
+};
+
+describe("Trae 协议：请求转换", () => {
+  it("content 字符串归一成 parts 数组（传字符串上游直接 4001）", () => {
+    const b = chatReqToTrae(
+      { model: "m", messages: [{ role: "user", content: "hi" }], temperature: 0.2, tools: [{ type: "function" }] },
+      "deepseek-v4.1-flash",
+    );
+    expect(b.model_name).toBe("deepseek-v4.1-flash");
+    expect(b.stream).toBe(true);
+    expect(b.messages[0].content).toEqual([{ type: "text", text: "hi" }]);
+    expect(b.temperature).toBe(0.2);
+    // 不在白名单里的字段一律不发，避免 4001
+    expect(b.tools).toBeUndefined();
+  });
+
+  it("role 别名归一，未知 role → user", () => {
+    const b = chatReqToTrae({
+      messages: [{ role: "human", content: "a" }, { role: "ai", content: "b" }, { role: "tool", content: "c" }],
+    }, "m");
+    expect(b.messages.map(m => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("非文本 part（图片）原样透传", () => {
+    const b = chatReqToTrae({
+      messages: [{
+        role: "user",
+        content: [{ type: "text", text: "看这个" }, { type: "image_url", image_url: { url: "https://x/y.png" } }],
+      }],
+    }, "m");
+    expect(b.messages[0].content[0]).toEqual({ type: "text", text: "看这个" });
+    expect(b.messages[0].content[1].image_url.url).toBe("https://x/y.png");
+  });
+});
+
+describe("Trae 协议：SSE → chat 流", () => {
+  it("output 增量 → content chunk，done 收尾", async () => {
+    const up = makeTraeStream([
+      "event: output\ndata: {\"response\":\"你好\",\"reasoning_content\":\"\"}\n\n",
+      "event: output\ndata: {\"response\":\"世界\"}\n\n",
+      "event: token_usage\ndata: {\"prompt_tokens\":5,\"completion_tokens\":2}\n\n",
+      "event: done\ndata: {\"finish_reason\":\"stop\"}\n\n",
+      "data: [DONE]\n\n",
+    ]);
+    const chunks = await collectSSE(traeStreamToChat(up, "deepseek-v4.1-flash"));
+    const texts = chunks.filter(c => c.data).map(c => c.data.choices?.[0]?.delta?.content).filter(x => typeof x === "string" && x.length);
+    expect(texts.join("")).toBe("你好世界");
+    const fins = chunks.filter(c => c.data).map(c => c.data.choices?.[0]?.finish_reason).filter(Boolean);
+    expect(fins[fins.length - 1]).toBe("stop");
+  });
+
+  it("无 event 名的 data 帧按 message 处理且不炸", async () => {
+    const up = makeTraeStream(["data: {\"response\":\"x\"}\n\n", "data: [DONE]\n\n"]);
+    const chunks = await collectSSE(traeStreamToChat(up, "m"));
+    // message 事件不产出正文，但收尾必须给出 finish_reason + [DONE] 之外不报错
+    expect(chunks.length).toBeGreaterThan(0);
   });
 });
