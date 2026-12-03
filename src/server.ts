@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats } from "./monitor.ts";
+import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, readLogTail } from "./monitor.ts";
 import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 import { runProviderAction } from "./providers/actions.ts";
@@ -453,6 +453,12 @@ export function createServer(cfg: AppConfig) {
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
+      }
+
+      if (req.method === "GET" && path === "/api/logs") {
+        const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
+        const lines = Math.min(500, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
+        return json(200, readLogTail(file, lines));
       }
 
       if (req.method === "POST" && path === "/api/config/reset") {

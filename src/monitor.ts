@@ -3,7 +3,7 @@
  * 计数持久化到 logs/counters.json —— 进程重启后继续累计，不清零。
  * 只记成功/失败次数（不记 token）；非 200 额外落盘到 logs/errors.log。
  */
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot } from "./config.ts";
 import type { StatsConfig } from "./config.ts";
@@ -152,8 +152,41 @@ export function record(status: number, provider: string, error?: string, instanc
   if (failed) {
     try {
       ensureDir();
-      appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} error=${error ?? ""}\n`);
+      appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} instance=${instanceId ?? "-"} error=${error ?? ""}\n`);
     } catch { /* ignore */ }
+  }
+}
+
+const REQUEST_LOG = () => join(LOG_DIR(), "requests.log");
+const REQUEST_LOG_MAX = 5 * 1024 * 1024; // 5MB 触发轮转，保留一份 .1
+
+/** 逐请求结构化日志：每次转发一行（成功/失败都记，带耗时）。失败细节另见 errors.log。 */
+export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string): void {
+  try {
+    ensureDir();
+    // 轮转：超过 5MB 把旧文件改名成 .1（覆盖上一份），再继续追加
+    try {
+      if (existsSync(REQUEST_LOG()) && statSync(REQUEST_LOG()).size > REQUEST_LOG_MAX) {
+        if (existsSync(REQUEST_LOG() + ".1")) unlinkSync(REQUEST_LOG() + ".1");
+        renameSync(REQUEST_LOG(), REQUEST_LOG() + ".1");
+      }
+    } catch { /* 不存在/重命名失败则忽略 */ }
+    appendFileSync(REQUEST_LOG(),
+      `${new Date().toISOString()} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs}\n`);
+  } catch { /* 日志失败不影响转发 */ }
+}
+
+/** 读日志尾部，供面板展示。file = requests | errors；返回最近 lines 行。 */
+export function readLogTail(file: "requests" | "errors", lines = 200): { file: string; lines: string[]; truncated: boolean } {
+  const p = file === "errors" ? ERROR_LOG() : REQUEST_LOG();
+  try {
+    if (!existsSync(p)) return { file, lines: [], truncated: false };
+    const text = readFileSync(p, "utf8");
+    const all = text.split("\n").filter(Boolean);
+    const shown = all.slice(-lines);
+    return { file, lines: shown, truncated: all.length > shown.length };
+  } catch {
+    return { file, lines: [], truncated: false };
   }
 }
 
