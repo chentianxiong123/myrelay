@@ -328,7 +328,7 @@ export default function Providers() {
   const [msg, setMsg] = useState('')
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null)
   const [templateQuery, setTemplateQuery] = useState('')
-  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('active')
+  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('all')
   const [instanceQuery, setInstanceQuery] = useState('')
   const [instanceFilter, setInstanceFilter] = useState<InstanceFilter>('all')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
@@ -598,13 +598,16 @@ export default function Providers() {
               value={templateFilter}
               onChange={setTemplateFilter}
               options={[
-                { value: 'active', label: '已启用' },
                 { value: 'all', label: '全部' },
+                { value: 'active', label: '已启用' },
                 { value: 'attention', label: '异常' },
               ]}
             />
           </div>
-          <div className="mb-3 text-xs text-gray-600">显示 {shownTemplates.length} / {summaries.length} 个模板</div>
+          <div className="mb-3 text-xs text-gray-600">
+            显示 {shownTemplates.length} / {summaries.length} 个模板
+            <span className="ml-2">异常 = 有实例已启用但未配密钥 / 冷却中 / 统计报错</span>
+          </div>
           <div className="space-y-2">
             {shownTemplates.map(summary => (
               <TemplateRow key={summary.template.name} summary={summary} onOpen={() => openTemplate(summary.template.name)} />
@@ -613,10 +616,16 @@ export default function Providers() {
           {!shownTemplates.length && (
             <div className="rounded-xl border border-dashed border-gray-800 py-12 text-center">
               <div className="text-sm text-gray-400">
-                {templateQuery ? '没有匹配的模板' : templateFilter === 'active' ? '还没有启用的供应商' : '没有符合条件的模板'}
+                {templateQuery ? '没有匹配的模板'
+                  : templateFilter === 'active' ? '还没有启用的供应商'
+                  : templateFilter === 'attention' ? '没有异常的模板'
+                  : '还没有模板'}
               </div>
               {!templateQuery && templateFilter === 'active' && (
                 <button onClick={() => setTemplateFilter('all')} className="mt-3 text-sm text-emerald-400 hover:text-emerald-300">查看全部模板</button>
+              )}
+              {!templateQuery && templateFilter === 'attention' && (
+                <div className="mt-3 text-xs text-gray-600">异常指实例已启用但没配密钥、正在冷却或统计报错；这里为空说明没有这类问题。</div>
               )}
             </div>
           )}
