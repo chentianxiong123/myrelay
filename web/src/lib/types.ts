@@ -50,6 +50,19 @@ export interface CredentialField {
   placeholder?: string;
   required?: boolean;
   secret?: boolean;
+  /** 控件类型：text（默认）/ password / select / boolean */
+  type?: "text" | "password" | "select" | "boolean";
+  /** type=select 时的选项 */
+  options?: { value: string; label: string }[];
+  /** 字段下方的小字提示 */
+  help?: string;
+  /** 面板按钮：调后端 action 端点，把返回的字段写回 draft */
+  action?: {
+    name: string;
+    label: string;
+    targetField?: string;
+    uses?: string[];
+  };
 }
 
 export interface TemplateInfo {
