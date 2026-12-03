@@ -24,6 +24,8 @@ export default function App() {
   const [page, setPage] = useState<Page>('dashboard')
   const [health, setHealth] = useState<{ ok: boolean; text: string }>({ ok: false, text: '连接中...' })
   const [session, setSession] = useState<{ loginEnabled: boolean; authed: boolean } | null>(null)
+  // 自动检测升级：开关开启时定时比对 GitHub main，只在侧栏提示，从不自动升级
+  const [upgHint, setUpgHint] = useState<{ commit: string; latest: string } | null>(null)
 
   useEffect(() => {
     api.getStats().then(() => setHealth({ ok: true, text: '在线' }))
@@ -33,6 +35,20 @@ export default function App() {
   // 面板登录状态：开启登录且未认证时显示登录页
   useEffect(() => {
     api.getSession().then(setSession).catch(() => setSession({ loginEnabled: false, authed: true }))
+  }, [])
+
+  // 自动检测升级（只检测提示）
+  useEffect(() => {
+    let timer: number | undefined
+    const runCheck = () => api.checkUpgrade()
+      .then(r => setUpgHint(r.updateAvailable ? { commit: r.commit, latest: r.latest } : null))
+      .catch(() => { /* 检测失败不打扰 */ })
+    api.getVersion().then(v => {
+      if (!v.autoCheck) return
+      runCheck()
+      timer = window.setInterval(runCheck, 30 * 60 * 1000) // 30 分钟一次
+    }).catch(() => { /* ignore */ })
+    return () => { if (timer) window.clearInterval(timer) }
   }, [])
 
   const doLogout = useCallback(async () => {
@@ -88,6 +104,11 @@ export default function App() {
               </button>
             )}
           </div>
+          {upgHint && (
+            <div className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-amber-400" title="检测到 GitHub main 有新提交（仅提示，不会自动升级）">
+              ↑ 有新版本 {upgHint.commit} → {upgHint.latest}
+            </div>
+          )}
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">
