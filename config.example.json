@@ -175,25 +175,6 @@
         "glm-5.3"
       ]
     },
-    "openai": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.openai.com/v1",
-      "models": [
-        "gpt-5.5",
-        "gpt-5.4",
-        "gpt-5.4-mini"
-      ]
-    },
-    "deepseek": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.deepseek.com",
-      "models": [
-        "deepseek-v4-pro",
-        "deepseek-v4-pro-max"
-      ]
-    },
     "mistral-paid": {
       "type": "openai",
       "tier": "paid",
@@ -239,42 +220,6 @@
         "deepseek-ai/DeepSeek-R1"
       ]
     },
-    "fireworks": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.fireworks.ai/inference/v1",
-      "models": [
-        "accounts/fireworks/models/deepseek-v3p1",
-        "accounts/fireworks/models/llama-v3p3-70b-instruct"
-      ]
-    },
-    "hyperbolic": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.hyperbolic.xyz/v1",
-      "models": [
-        "deepseek-ai/DeepSeek-V3",
-        "Qwen/QwQ-32B"
-      ]
-    },
-    "siliconflow-paid": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.siliconflow.com/v1",
-      "models": [
-        "deepseek-ai/DeepSeek-V4-Pro",
-        "deepseek-ai/DeepSeek-V3.2"
-      ]
-    },
-    "tencent": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.hunyuan.cloud.tencent.com/v1",
-      "models": [
-        "hunyuan-turbos-latest",
-        "hunyuan-t1-latest"
-      ]
-    },
     "volcengine-ark": {
       "type": "openai",
       "tier": "paid",
@@ -292,15 +237,6 @@
         "deepseek-ai/DeepSeek-V3"
       ]
     },
-    "cohere": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://api.cohere.ai/compatibility/v1",
-      "models": [
-        "command-r-plus-08-2024",
-        "command-a-03-2025"
-      ]
-    },
     "v1m": {
       "type": "openai",
       "tier": "paid",
@@ -308,15 +244,6 @@
       "models": [
         "rev-latest",
         "v1m-decision-engine"
-      ]
-    },
-    "xiaomi-tokenplan": {
-      "type": "openai",
-      "tier": "paid",
-      "upstream": "https://token-plan-sgp.xiaomimimo.com/v1",
-      "models": [
-        "sgp",
-        "cn"
       ]
     },
     "opencodezen": {
@@ -886,13 +813,6 @@
       "apiKey": "YOUR_KEY"
     },
     {
-      "id": "deepseek-1",
-      "template": "deepseek",
-      "name": "deepseek",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
       "id": "moonshot-1",
       "template": "moonshot",
       "name": "moonshot",
@@ -921,13 +841,6 @@
       "apiKey": "YOUR_KEY"
     },
     {
-      "id": "fireworks-1",
-      "template": "fireworks",
-      "name": "fireworks",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
       "id": "deepinfra-1",
       "template": "deepinfra",
       "name": "deepinfra",
@@ -938,13 +851,6 @@
       "id": "novita-1",
       "template": "novita",
       "name": "novita",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "hyperbolic-1",
-      "template": "hyperbolic",
-      "name": "hyperbolic",
       "enabled": false,
       "apiKey": "YOUR_KEY"
     },

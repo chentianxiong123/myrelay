@@ -96,11 +96,6 @@ export function buildModelsUrl(tpl: TemplateConfig, inst: InstanceConfig): { url
   if (host.includes("opencode.ai")) {
     return { url: stripKnownSuffix(raw, ["/chat/completions"]) + "/models" };
   }
-  // perplexity 没有 /models
-  if (host.includes("perplexity.ai")) {
-    return { url: `${raw}/models`, unsupported: true };
-  }
-
   // 5) 通用兜底（对齐 new-api default）：
   //    已经以版本段结尾 → 直接 /models；否则补 /v1/models
   const clean = stripKnownSuffix(raw, ["/chat/completions", "/completions"]);
