@@ -22,7 +22,7 @@ export interface CredentialField {
 
 export interface TemplateConfig {
   /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
-  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic" | "codex";
+  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic" | "codex" | "trae";
   /**
    * 该上游需要哪些凭据字段（面板据此特化表单）。
    * 不给则默认只要 apiKey。例：cloudflare 要 accountId + apiKey；qoder 要 PAT。
@@ -34,6 +34,8 @@ export interface TemplateConfig {
   noKeyRequired?: boolean;
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */
   upstream?: string;
+  /** Trae 的区域：cn=国内版(Cloud-IDE-JWT) / intl=国际版(Bearer)。缺省 cn */
+  realm?: "cn" | "intl";
   /** 伪造的 User-Agent（opencodezen 用） */
   user_agent?: string;
   /** 该模板暴露的模型列表 */
