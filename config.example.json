@@ -19,36 +19,6 @@
         "glm-5.2"
       ]
     },
-    "nebius": {
-      "type": "openai",
-      "upstream": "https://api.studio.nebius.ai/v1",
-      "models": [
-        "meta-llama/Llama-3.3-70B-Instruct"
-      ]
-    },
-    "dahl": {
-      "type": "openai",
-      "upstream": "https://inference.dahl.global/v1",
-      "models": [
-        "zai-org/GLM-5.3-Flash",
-        "deepseek-ai/DeepSeek-V4-Flash-0731"
-      ]
-    },
-    "featherless": {
-      "type": "openai",
-      "upstream": "https://api.featherless.ai/v1",
-      "models": [
-        "deepseek-ai/DeepSeek-V4-Pro",
-        "zai-org/GLM-5.2"
-      ]
-    },
-    "chutes": {
-      "type": "openai",
-      "upstream": "https://llm.chutes.ai/v1",
-      "models": [
-        "deepseek-ai/DeepSeek-V3"
-      ]
-    },
     "tokenharbor": {
       "type": "openai",
       "upstream": "https://tokenharbor.ai/v1",
@@ -65,44 +35,12 @@
         "anthropic/claude-opus-4.8"
       ]
     },
-    "venice": {
-      "type": "openai",
-      "upstream": "https://api.venice.ai/api/v1",
-      "models": [
-        "venice-uncensored-1-2",
-        "zai-org-glm-5"
-      ]
-    },
-    "llm7": {
-      "type": "openai",
-      "upstream": "https://api.llm7.io/v1",
-      "models": [
-        "gpt-5.5",
-        "claude-opus-5",
-        "deepseek-v4-flash"
-      ]
-    },
-    "blackbox": {
-      "type": "openai",
-      "upstream": "https://api.blackbox.ai/v1",
-      "models": [
-        "claude-opus-4.8",
-        "claude-sonnet-4.6"
-      ]
-    },
     "bluesminds": {
       "type": "openai",
       "upstream": "https://api.bluesminds.com/v1",
       "models": [
         "gpt-4.1",
         "gpt-4.1-mini"
-      ]
-    },
-    "atria": {
-      "type": "openai",
-      "upstream": "https://api.atria-asi.ai/v1",
-      "models": [
-        "Atria-Dawn-Preview"
       ]
     },
     "opencode-zen": {
@@ -138,44 +76,12 @@
         "qwen/qwen3-32b"
       ]
     },
-    "cerebras": {
-      "type": "openai",
-      "upstream": "https://api.cerebras.ai/v1",
-      "models": [
-        "gpt-oss-120b",
-        "zai-glm-4.7",
-        "llama-3.3-70b"
-      ]
-    },
-    "together": {
-      "type": "openai",
-      "upstream": "https://api.together.xyz/v1",
-      "models": [
-        "meta-llama/Llama-3.3-70B-Instruct-Turbo",
-        "deepseek-ai/DeepSeek-R1"
-      ]
-    },
     "volcengine-ark": {
       "type": "openai",
       "upstream": "https://ark.cn-beijing.volces.com/api/coding/v3",
       "models": [
         "Doubao-Seed-2.0-pro",
         "Doubao-Seed-2.0-lite"
-      ]
-    },
-    "huggingface": {
-      "type": "openai",
-      "upstream": "https://router.huggingface.co/v1",
-      "models": [
-        "deepseek-ai/DeepSeek-V3"
-      ]
-    },
-    "v1m": {
-      "type": "openai",
-      "upstream": "https://v1m.ir/v1/systemone",
-      "models": [
-        "rev-latest",
-        "v1m-decision-engine"
       ]
     },
     "opencodezen": {
@@ -388,14 +294,6 @@
         "free"
       ]
     },
-    "simplellm": {
-      "type": "openai",
-      "upstream": "https://api.simplellm.eu/v1",
-      "models": [
-        "free-gemma-4-E4B",
-        "free-Llama-3.1-8B-Instruct"
-      ]
-    },
     "modelscope": {
       "type": "openai",
       "upstream": "https://api-inference.modelscope.cn/v1",
@@ -469,21 +367,6 @@
       "models": [
         "kilo-auto/free",
         "nvidia/nemotron-3-ultra-550b-a55b:free"
-      ]
-    },
-    "kimchi": {
-      "type": "openai",
-      "upstream": "https://llm.kimchi.dev/openai/v1",
-      "models": [
-        "kimi-k2.6",
-        "minimax-m3"
-      ]
-    },
-    "longcat": {
-      "type": "openai",
-      "upstream": "https://api.longcat.chat/v1",
-      "models": [
-        "LongCat-Flash-Chat"
       ]
     },
     "siliconflow": {
@@ -751,13 +634,6 @@
       "apiKey": "YOUR_KEY"
     },
     {
-      "id": "simplellm-1",
-      "template": "simplellm",
-      "name": "simplellm",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
       "id": "modelscope-1",
       "template": "modelscope",
       "name": "modelscope",
@@ -828,20 +704,6 @@
       "apiKey": "YOUR_KEY"
     },
     {
-      "id": "kimchi-1",
-      "template": "kimchi",
-      "name": "kimchi",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "longcat-1",
-      "template": "longcat",
-      "name": "longcat",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
       "id": "siliconflow-1",
       "template": "siliconflow",
       "name": "siliconflow",
@@ -866,55 +728,6 @@
       "id": "xfyun-1",
       "template": "xfyun",
       "name": "xfyun",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "moonshot-1",
-      "template": "moonshot",
-      "name": "moonshot",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "dashscope-1",
-      "template": "dashscope",
-      "name": "dashscope",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "xai-1",
-      "template": "xai",
-      "name": "xai",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "together-1",
-      "template": "together",
-      "name": "together",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "deepinfra-1",
-      "template": "deepinfra",
-      "name": "deepinfra",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "novita-1",
-      "template": "novita",
-      "name": "novita",
-      "enabled": false,
-      "apiKey": "YOUR_KEY"
-    },
-    {
-      "id": "cerebras-1",
-      "template": "cerebras",
-      "name": "cerebras",
       "enabled": false,
       "apiKey": "YOUR_KEY"
     },
