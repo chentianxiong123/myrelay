@@ -113,7 +113,7 @@ export class Router {
     const t0 = performance.now();
     const result = await resolved.template.chat(resolved.model, body, headers, inst);
     const ms = Math.round(performance.now() - t0);
-    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template);
+    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
     else this.gateway.fail(session, resolved.instance.id);
     return result;

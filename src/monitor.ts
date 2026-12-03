@@ -175,7 +175,7 @@ function levelForStatus(status: number): LogLevel {
 
 /** 逐请求结构化日志：按日志等级阈值记录（默认 warn → 只记 4xx/5xx + 错误，成功不记）。
  *  失败细节另见 errors.log。 */
-export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string): void {
+export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string): void {
   const level = levelForStatus(status);
   if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return; // 低于阈值：不落盘
   try {
@@ -187,8 +187,9 @@ export function logRequest(status: number, model: string, instanceId: string, la
         renameSync(REQUEST_LOG(), REQUEST_LOG() + ".1");
       }
     } catch { /* 不存在/重命名失败则忽略 */ }
+    const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
     appendFileSync(REQUEST_LOG(),
-      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs}\n`);
+      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}\n`);
   } catch { /* 日志失败不影响转发 */ }
 }
 
