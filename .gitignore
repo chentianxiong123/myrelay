@@ -16,3 +16,4 @@ config.json
 wire_meta.local.json
 web/node_modules/
 logs/
+config.json.bak-*
