@@ -1,19 +1,21 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
-import { LayoutDashboard, Server, Settings, Activity, Layers } from 'lucide-react'
+import { LayoutDashboard, Server, Settings, Activity, Layers, FileText } from 'lucide-react'
 import { api } from './lib/api'
 
 // 按需加载：用哪个页面才加载哪个，不预载全部
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Providers = lazy(() => import('./pages/Providers'))
 const ProxiesPage = lazy(() => import('./pages/Proxies'))
+const LogsPage = lazy(() => import('./pages/Logs'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
-type Page = 'dashboard' | 'providers' | 'proxies' | 'settings'
+type Page = 'dashboard' | 'providers' | 'proxies' | 'logs' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'providers', label: '供应商', icon: Server },
   { id: 'proxies', label: '代理池', icon: Layers },
+  { id: 'logs', label: '日志', icon: FileText },
   { id: 'settings', label: '设置', icon: Settings },
 ]
 
@@ -68,6 +70,7 @@ export default function App() {
           {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
           {page === 'providers' && <Providers />}
           {page === 'proxies' && <ProxiesPage />}
+          {page === 'logs' && <LogsPage />}
           {page === 'settings' && <SettingsPage />}
         </Suspense>
       </main>

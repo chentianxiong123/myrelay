@@ -1,0 +1,77 @@
+import { useCallback, useEffect, useState } from 'react'
+import { FileText, RefreshCw, AlertTriangle, ListOrdered } from 'lucide-react'
+import { PageHeader } from '@/components/PageHeader'
+import { api } from '@/lib/api'
+
+type LogKind = 'requests' | 'errors'
+
+export default function LogsPage() {
+  const [kind, setKind] = useState<LogKind>('requests')
+  const [lines, setLines] = useState(200)
+  const [data, setData] = useState<{ file: string; lines: string[]; truncated: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  const load = useCallback(async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      setData(await api.getLogs(kind, lines))
+    } catch (e: any) {
+      setErr(`读取失败：${e.message}`)
+    } finally { setBusy(false) }
+  }, [kind, lines])
+
+  useEffect(() => { load() }, [load])
+
+  const switchKind = (k: LogKind) => {
+    setKind(k)
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-4xl">
+      <PageHeader icon={FileText} title="日志" subtitle="转发与错误"
+        hint="requests.log 逐请求记录（含耗时）；errors.log 只记失败。超过 5MB 自动轮转保留一份 .1。" />
+
+      {err && <div className="mb-4 p-3 bg-rose-950/40 border border-rose-900/60 text-rose-200 rounded text-sm">{err}</div>}
+
+      {/* 工具条：切换 + 刷新 + 行数 */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1 rounded-lg border border-gray-800 bg-gray-900 p-1">
+          <button onClick={() => switchKind('requests')}
+            className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs whitespace-nowrap transition ${kind === 'requests' ? 'bg-emerald-600/20 text-emerald-300' : 'text-gray-500 hover:bg-gray-800 hover:text-gray-300'}`}>
+            <ListOrdered className="w-3.5 h-3.5" />请求日志
+          </button>
+          <button onClick={() => switchKind('errors')}
+            className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs whitespace-nowrap transition ${kind === 'errors' ? 'bg-rose-600/20 text-rose-300' : 'text-gray-500 hover:bg-gray-800 hover:text-gray-300'}`}>
+            <AlertTriangle className="w-3.5 h-3.5" />错误日志
+          </button>
+        </div>
+        <select value={lines} onChange={e => setLines(Number(e.target.value))}
+          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="显示行数">
+          <option value={100}>100 行</option>
+          <option value={200}>200 行</option>
+          <option value={500}>500 行</option>
+        </select>
+        <button onClick={load} disabled={busy}
+          className="inline-flex items-center gap-1 rounded bg-gray-800 px-2.5 py-1 text-xs hover:bg-gray-700 disabled:opacity-50">
+          <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />刷新
+        </button>
+        {data?.truncated && <span className="text-xs text-amber-400/80">已截断，仅显示最近 {lines} 行</span>}
+      </div>
+
+      {/* 日志内容 */}
+      <div className="rounded-lg border border-gray-800 bg-gray-950">
+        <div className="flex items-center justify-between border-b border-gray-800 px-3 py-2">
+          <span className="font-mono text-xs text-gray-500">logs/{kind === 'errors' ? 'errors' : 'requests'}.log</span>
+          <span className="text-xs text-gray-600">{data?.lines.length ?? 0} 行</span>
+        </div>
+        <pre className="max-h-[65vh] overflow-auto p-3 font-mono text-xs leading-5 text-gray-300">
+          {data && data.lines.length > 0
+            ? data.lines.join('\n')
+            : <span className="text-gray-600">（暂无{kind === 'errors' ? '错误' : '请求'}日志）</span>}
+        </pre>
+      </div>
+    </div>
+  )
+}
