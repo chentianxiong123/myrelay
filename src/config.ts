@@ -146,6 +146,13 @@ export function isLocalProxy(u: string): boolean {
   return v === "" || v === "本机" || v === "direct" || v === "local";
 }
 
+/** 日志等级阈值（从小到大）：error < warn < info < debug。记录 ≥ 阈值的级别。 */
+export type LogLevel = "error" | "warn" | "info" | "debug";
+export const LOG_LEVELS: LogLevel[] = ["error", "warn", "info", "debug"];
+export function normalizeLogLevel(v: unknown): LogLevel {
+  return LOG_LEVELS.includes(v as LogLevel) ? (v as LogLevel) : "warn";
+}
+
 export interface AppConfig {
   bind: string;
   port: number;
@@ -157,6 +164,8 @@ export interface AppConfig {
   panelPassword: string;
   /** 自动检测升级开关：true 时面板定时向 GitHub 比对 main 提交并提示新版本（只检测，从不自动升级）。 */
   autoCheckUpgrade: boolean;
+  /** 日志等级阈值：error=只记错误(5xx)；warn=错误+4xx(默认)；info=再加成功(2xx)；debug=最全。 */
+  logLevel: LogLevel;
   /** 默认模板名（裸模型名走它） */
   default: string;
   /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
@@ -250,6 +259,7 @@ export function loadConfig(): AppConfig {
     panelLogin: raw.panelLogin === true,
     panelPassword: raw.panelPassword ?? "",
     autoCheckUpgrade: raw.autoCheckUpgrade === true,
+    logLevel: normalizeLogLevel(raw.logLevel),
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,

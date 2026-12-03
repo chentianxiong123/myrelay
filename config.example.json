@@ -12,6 +12,7 @@
   "panelLogin": false,
   "panelPassword": "",
   "autoCheckUpgrade": false,
+  "logLevel": "warn",
   "proxyPools": {},
   "templates": {
     "baidu": {
@@ -91,7 +92,7 @@
     "opencodezen": {
       "type": "opencodezen",
       "upstream": "https://opencode.ai/inference/openai/v1",
-      "user_agent": "opencode/latest/2.1.1/cli",
+      "user_agent": "opencode/latest/2.3.0/cli",
       "models": [
         "big-pickle",
         "hy4-flash-free",
