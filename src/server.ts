@@ -790,6 +790,8 @@ export function createServer(cfg: AppConfig) {
         const session =
           rawHeaders["x-session-id"] ||
           rawHeaders["x-opencode-session"] ||
+          rawHeaders["x-opencode-session-id"] ||
+          rawHeaders["x-session-affinity"] ||
           (Array.isArray(body.messages)
             ? (body.messages.find((x: any) => x?.role === "user")?.content as string) || ""
             : "") ||
