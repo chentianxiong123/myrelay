@@ -9,6 +9,10 @@
     "blockCount": 20,
     "blockMinutes": 10
   },
+  "panelLogin": false,
+  "panelPassword": "",
+  "autoCheckUpgrade": false,
+  "proxyPools": {},
   "templates": {
     "baidu": {
       "type": "openai",
