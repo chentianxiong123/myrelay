@@ -334,6 +334,27 @@ export default function Providers() {
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
   const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: false, disabledModels: [] as string[] })
   const [showKey, setShowKey] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const runFieldAction = async (field: { key: string; action?: { name: string; label: string; targetField?: string; uses?: string[] } }) => {
+    if (!field.action || !selectedTemplate) return
+    setActionBusy(true); setActionError('')
+    try {
+      const body: Record<string, any> = {}
+      const uses = field.action.uses ?? []
+      if (uses.length) { for (const k of uses) body[k] = draft[k] }
+      else { for (const [k, v] of Object.entries(draft)) if (v !== undefined && v !== '' && !['name', 'proxy', 'proxyPool', 'template', 'enabled', 'disabledModels'].includes(k)) body[k] = v }
+      const r = await api.providerAction(selectedTemplate.type, field.action.name, body)
+      if (!r.ok) { setActionError(r.error ?? '动作失败'); return }
+      const target = field.action.targetField ?? field.key
+      if (r.result && r.result[target] !== undefined) setDraft(d => ({ ...d, [target]: r.result![target] }))
+      setActionError('')
+    } catch (e) {
+      setActionError(String(e).slice(0, 120))
+    } finally {
+      setActionBusy(false)
+    }
+  }
   const [modelMgr, setModelMgr] = useState<InstanceInfo | null>(null)
   const [adding, setAdding] = useState(false)
   const [addTemplate, setAddTemplate] = useState('')
@@ -634,11 +655,36 @@ export default function Providers() {
                   <label className="text-xs text-gray-400">
                     {field.label}{field.required && <span className="ml-0.5 text-red-400">*</span>}
                   </label>
-                  {field.key === 'apiKey' && selectedKeyUrl && (
-                    <a href={selectedKeyUrl} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 hover:underline">获取密钥 ↗</a>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {field.key === 'apiKey' && selectedKeyUrl && (
+                      <a href={selectedKeyUrl} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 hover:underline">获取密钥 ↗</a>
+                    )}
+                    {field.action && (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => runFieldAction(field)}
+                        className="rounded bg-emerald-700 px-2 py-0.5 text-xs text-white hover:bg-emerald-600 disabled:opacity-50"
+                      >
+                        {actionBusy ? '处理中…' : field.action.label}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {field.secret ? (
+                {field.type === 'boolean' ? (
+                  <label className="flex cursor-pointer items-center justify-between rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm">
+                    <span className="text-xs text-gray-400">{field.help ?? ''}</span>
+                    <input type="checkbox" checked={draft[field.key] === true || draft[field.key] === 'true'} onChange={e => setDraft({ ...draft, [field.key]: e.target.checked })} />
+                  </label>
+                ) : field.type === 'select' ? (
+                  <select
+                    value={draft[field.key] ?? ''}
+                    onChange={e => setDraft({ ...draft, [field.key]: e.target.value })}
+                    className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+                  >
+                    {(field.options ?? []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                ) : (field.secret || field.type === 'password') ? (
                   <div className="relative">
                     <input
                       type={showKey ? 'text' : 'password'}
@@ -663,6 +709,10 @@ export default function Providers() {
                     className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
                   />
                 )}
+                {field.type !== 'boolean' && field.help && (
+                  <div className="mt-1 text-[11px] leading-tight text-gray-500">{field.help}</div>
+                )}
+                {actionError && <div className="mt-1 text-[11px] text-red-400">{actionError}</div>}
               </div>
             ))}
 

@@ -217,13 +217,19 @@
         {
           "key": "apiKey",
           "label": "accessToken（OAuth 设备流换到）",
+          "type": "password",
           "required": true,
           "secret": true
         },
         {
+          "key": "realm",
+          "label": "区域",
+          "type": "select"
+        },
+        {
           "key": "conversationId",
           "label": "X-Conversation-ID（前缀缓存复用）",
-          "required": false
+          "type": "text"
         }
       ]
     },
@@ -243,28 +249,40 @@
         {
           "key": "apiKey",
           "label": "security_oauth_token（PAT 或 jobToken）",
+          "type": "password",
           "required": true,
           "secret": true
         },
         {
+          "key": "realm",
+          "label": "区域",
+          "type": "select"
+        },
+        {
+          "key": "cosy",
+          "label": "COSY 签名",
+          "type": "boolean",
+          "help": "开启走 COSY 三段 Bearer；关闭退回 PAT 直连 Bearer"
+        },
+        {
           "key": "userId",
           "label": "Cosy-User（账号 uid）",
-          "required": false
+          "type": "text"
         },
         {
           "key": "name",
           "label": "账号 name（info 块）",
-          "required": false
+          "type": "text"
         },
         {
           "key": "email",
           "label": "账号 email（info 块）",
-          "required": false
+          "type": "text"
         },
         {
           "key": "machineId",
           "label": "Cosy-Machineid / Machinetoken",
-          "required": false
+          "type": "text"
         }
       ]
     },
@@ -519,24 +537,24 @@
         {
           "key": "apiKey",
           "label": "Access Token",
+          "type": "password",
           "required": true,
           "secret": true
         },
         {
           "key": "realm",
-          "label": "区域 cn|intl",
-          "placeholder": "cn",
-          "required": false
+          "label": "区域",
+          "type": "select"
         },
         {
           "key": "deviceId",
           "label": "X-Device-Id（4015 风控时补）",
-          "required": false
+          "type": "text"
         },
         {
           "key": "machineId",
           "label": "X-Machine-Id",
-          "required": false
+          "type": "text"
         }
       ]
     },
@@ -572,15 +590,27 @@
       "fields": [
         {
           "key": "apiKey",
-          "label": "App Token（36 位，用百度 cookie 换）",
+          "label": "App Token（36 位）",
+          "type": "password",
+          "help": "聊天用 36 位 app token。下方填 Cookie 后点「换票」自动换取，也可手填",
           "required": true,
           "secret": true
         },
         {
           "key": "cookie",
-          "label": "百度网页 Cookie（含 BDUSS，实测缺它一律 401）",
-          "required": false,
-          "secret": true
+          "label": "百度网页 Cookie（含 BDUSS）",
+          "type": "text",
+          "help": "实测缺 BDUSS 一律 401；点「换票」后端自动调 token/get",
+          "placeholder": "BDUSS=...; ...",
+          "secret": true,
+          "action": {
+            "name": "exchange",
+            "label": "换票",
+            "targetField": "apiKey",
+            "uses": [
+              "cookie"
+            ]
+          }
         }
       ]
     }
