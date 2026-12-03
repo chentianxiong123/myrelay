@@ -10,7 +10,6 @@ import {
 const template = (name: string, models = ['m1', 'm2']): TemplateInfo => ({
   name,
   type: 'openai',
-  tier: 'free',
   upstream: `https://${name}.example/v1`,
   models,
 })

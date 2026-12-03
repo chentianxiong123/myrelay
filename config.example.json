@@ -12,7 +12,6 @@
   "templates": {
     "alicode": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://coding.dashscope.aliyuncs.com/v1",
       "models": [
         "qwen3.5-plus",
@@ -22,7 +21,6 @@
     },
     "alicode-intl": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://coding-intl.dashscope.aliyuncs.com/v1",
       "models": [
         "qwen3.5-plus",
@@ -32,7 +30,6 @@
     },
     "alims-intl": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
       "models": [
         "qwen3.5-plus",
@@ -42,7 +39,6 @@
     },
     "alitp-intl": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
       "models": [
         "qwen3.8-max-preview",
@@ -51,7 +47,6 @@
     },
     "baidu": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://qianfan.baidubce.com/v2",
       "models": [
         "deepseek-v4-pro",
@@ -61,7 +56,6 @@
     },
     "nebius": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.studio.nebius.ai/v1",
       "models": [
         "meta-llama/Llama-3.3-70B-Instruct"
@@ -69,7 +63,6 @@
     },
     "dahl": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://inference.dahl.global/v1",
       "models": [
         "zai-org/GLM-5.3-Flash",
@@ -78,7 +71,6 @@
     },
     "featherless": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.featherless.ai/v1",
       "models": [
         "deepseek-ai/DeepSeek-V4-Pro",
@@ -87,7 +79,6 @@
     },
     "chutes": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://llm.chutes.ai/v1",
       "models": [
         "deepseek-ai/DeepSeek-V3"
@@ -95,7 +86,6 @@
     },
     "tokenharbor": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://tokenharbor.ai/v1",
       "models": [
         "claude-opus-5.5",
@@ -104,7 +94,6 @@
     },
     "tokenrouter": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.tokenrouter.com/v1",
       "models": [
         "anthropic/claude-sonnet-4.6",
@@ -113,7 +102,6 @@
     },
     "venice": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.venice.ai/api/v1",
       "models": [
         "venice-uncensored-1-2",
@@ -122,7 +110,6 @@
     },
     "llm7": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.llm7.io/v1",
       "models": [
         "gpt-5.5",
@@ -132,7 +119,6 @@
     },
     "blackbox": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.blackbox.ai/v1",
       "models": [
         "claude-opus-4.8",
@@ -141,7 +127,6 @@
     },
     "bluesminds": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.bluesminds.com/v1",
       "models": [
         "gpt-4.1",
@@ -150,7 +135,6 @@
     },
     "atria": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.atria-asi.ai/v1",
       "models": [
         "Atria-Dawn-Preview"
@@ -158,7 +142,6 @@
     },
     "opencode-zen": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://opencode.ai/zen/v1",
       "models": [
         "claude-fable-5",
@@ -167,7 +150,6 @@
     },
     "opencode-go": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://opencode.ai/zen/go/v1",
       "models": [
         "deepseek-flash",
@@ -177,7 +159,6 @@
     },
     "mistral-paid": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.mistral.ai/v1",
       "models": [
         "mistral-large-latest",
@@ -186,7 +167,6 @@
     },
     "groq-paid": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.groq.com/openai/v1",
       "models": [
         "llama-3.3-70b-versatile",
@@ -195,7 +175,6 @@
     },
     "sambanova-paid": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.sambanova.ai/v1",
       "models": [
         "MiniMax-M2.7"
@@ -203,7 +182,6 @@
     },
     "cerebras": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.cerebras.ai/v1",
       "models": [
         "gpt-oss-120b",
@@ -213,7 +191,6 @@
     },
     "together": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://api.together.xyz/v1",
       "models": [
         "meta-llama/Llama-3.3-70B-Instruct-Turbo",
@@ -222,7 +199,6 @@
     },
     "volcengine-ark": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://ark.cn-beijing.volces.com/api/coding/v3",
       "models": [
         "Doubao-Seed-2.0-pro",
@@ -231,7 +207,6 @@
     },
     "huggingface": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://router.huggingface.co/v1",
       "models": [
         "deepseek-ai/DeepSeek-V3"
@@ -239,7 +214,6 @@
     },
     "v1m": {
       "type": "openai",
-      "tier": "paid",
       "upstream": "https://v1m.ir/v1/systemone",
       "models": [
         "rev-latest",
@@ -534,6 +508,15 @@
       "upstream": "https://spark-api-open.xf-yun.com/v1",
       "models": [
         "generalv3.5"
+      ]
+    },
+    "codex": {
+      "type": "codex",
+      "upstream": "https://chatgpt.com/backend-api/codex",
+      "models": [
+        "gpt-5-codex",
+        "gpt-5.1-codex",
+        "codex-mini"
       ]
     }
   },
@@ -860,6 +843,12 @@
       "name": "cerebras",
       "enabled": false,
       "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "codex-1",
+      "template": "codex",
+      "name": "codex 1",
+      "enabled": false
     }
   ]
 }
