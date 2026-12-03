@@ -212,3 +212,70 @@ export function loadConfig(): AppConfig {
     proxyPools: raw.proxyPools ?? {},
   };
 }
+
+/**
+ * 模板初始化 / 恢复默认设置。
+ *
+ * 把 `templates` 重设为 config.example.json 的默认集，但**绝不覆盖有真实密钥或
+ * 已启用的实例**：这些实例连同其模板（若不在默认集）一起记回，未启用的空壳
+ * 实例重置为默认（禁用、空密钥）。旧格式 `providers` 一并转换。
+ *
+ * 注意：本函数**不做备份**，返回新配置对象；调用方必须先备份 config.json。
+ */
+export function resetConfigFromExample(raw: any, example: any): {
+  config: any;
+  preserved: string[];
+  dropped: string[];
+  templates: number;
+} {
+  // 旧格式 providers → 模板 + 实例（用于记回带密钥的）
+  const oldTemplates: Record<string, any> = {};
+  const oldInstances: any[] = Array.isArray(raw.instances) ? [...raw.instances] : [];
+  for (const [name, p] of Object.entries<any>(raw.providers ?? {})) {
+    const t = {
+      type: name === "zen" || name === "opencodezen" ? "opencodezen" : "openai",
+      upstream: p.upstream ?? p.base_url,
+      user_agent: p.user_agent,
+      models: p.models,
+    };
+    oldTemplates[name] = t;
+    oldInstances.push({ id: `${name}-default`, template: name, name, enabled: p.enabled === true, proxy: p.proxy, apiKey: p.api_key });
+  }
+
+  const newTemplates: Record<string, any> = {};
+  for (const [name, t] of Object.entries<any>(example.templates ?? {})) newTemplates[name] = structuredClone(t);
+
+  const isRealKey = (k: any) => {
+    const s = String(k ?? "").trim();
+    return s && s !== "YOUR_KEY" && !/^YOUR_/.test(s);
+  };
+
+  const kept: any[] = [];
+  const preserved: string[] = [];
+  const dropped: string[] = [];
+  for (const inst of oldInstances) {
+    const key = isRealKey(inst.apiKey ?? inst.api_key) ? String(inst.apiKey ?? inst.api_key) : "";
+    // 无密钥但启用且模板为免密钥（noKeyRequired）时也视为有效
+    const ownTpl = oldTemplates[inst.template] ?? raw.templates?.[inst.template] ?? example.templates?.[inst.template];
+    const noKey = ownTpl?.noKeyRequired === true;
+    const active = !!key || (inst.enabled === true && noKey);
+    const id = inst.id ?? `${inst.template}-default`;
+    if (!active) { dropped.push(id); continue; }
+    // 记住带密钥/启用的实例：若其模板不在默认集，把旧模板一并记回
+    if (!newTemplates[inst.template] && ownTpl) {
+      newTemplates[inst.template] = structuredClone(ownTpl);
+    }
+    kept.push({ ...inst, apiKey: key });
+    preserved.push(id);
+  }
+  // 每个模板补一个默认（禁用）实例
+  for (const name of Object.keys(newTemplates)) {
+    if (!kept.some(i => i.template === name)) kept.push({ id: `${name}-default`, template: name, name, enabled: false, apiKey: "" });
+  }
+
+  const config: any = { ...raw, templates: newTemplates, instances: kept };
+  delete config.providers;
+  const names = Object.keys(newTemplates);
+  if (config.default && !newTemplates[config.default]) config.default = names[0] ?? "";
+  return { config, preserved, dropped, templates: names.length };
+}

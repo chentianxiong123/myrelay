@@ -1,7 +1,7 @@
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats } from "./monitor.ts";
 import { probeUpstream } from "./probe.ts";
@@ -450,6 +450,24 @@ export function createServer(cfg: AppConfig) {
           const live = liveCfg.instances.find(i => i.id === id);
           if (live) Object.assign(live, target);
           return json(200, { ok: true, note: "已生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+
+      if (req.method === "POST" && path === "/api/config/reset") {
+        // 模板初始化 / 恢复默认设置：先把当前 config.json 备份成 .bak-<时间戳>，
+        // 再按 config.example.json 重置模板，保留带真实密钥或已启用的实例。
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const example = JSON.parse(readFileSync(join(projectRoot(), "config.example.json"), "utf8"));
+          const bak = `${cfgPath}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+          writeFileSync(bak, JSON.stringify(raw, null, 2));
+          const { config, preserved, dropped, templates } = resetConfigFromExample(raw, example);
+          writeFileSync(cfgPath, JSON.stringify(config, null, 2));
+          reloadRuntime();
+          return json(200, { ok: true, backup: bak, templates, preserved, dropped });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
