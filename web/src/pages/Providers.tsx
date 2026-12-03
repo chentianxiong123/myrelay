@@ -222,9 +222,6 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-semibold text-gray-100">{template.name}</span>
-            <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-500">
-              {template.tier === 'paid' ? '付费' : '免费'}
-            </span>
             <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-500">
               <span className={`h-1.5 w-1.5 rounded-full ${statusTone}`} />{statusText}
             </span>
@@ -332,7 +329,6 @@ export default function Providers() {
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null)
   const [templateQuery, setTemplateQuery] = useState('')
   const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('active')
-  const [tier, setTier] = useState<'all' | 'free' | 'paid'>('all')
   const [instanceQuery, setInstanceQuery] = useState('')
   const [instanceFilter, setInstanceFilter] = useState<InstanceFilter>('all')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
@@ -369,8 +365,8 @@ export default function Providers() {
 
   const summaries = useMemo(() => cfg ? summarizeTemplates(cfg) : [], [cfg])
   const shownTemplates = useMemo(
-    () => filterTemplateSummaries(summaries.filter(s => tier === 'all' || (s.template.tier ?? 'free') === tier), templateQuery, templateFilter),
-    [summaries, tier, templateQuery, templateFilter],
+    () => filterTemplateSummaries(summaries, templateQuery, templateFilter),
+    [summaries, templateQuery, templateFilter],
   )
   const activeSummary = summaries.find(s => s.template.name === activeTemplate)
   const activeTemplateInfo = activeSummary?.template
@@ -586,16 +582,6 @@ export default function Providers() {
                 { value: 'attention', label: '异常' },
               ]}
             />
-            <select
-              value={tier}
-              onChange={e => setTier(e.target.value as 'all' | 'free' | 'paid')}
-              aria-label="模板类型"
-              className="rounded-lg border border-gray-800 bg-gray-900 px-2.5 py-2 text-xs text-gray-400 outline-none focus:border-emerald-600/60"
-            >
-              <option value="all">全部类型</option>
-              <option value="free">免费</option>
-              <option value="paid">付费</option>
-            </select>
           </div>
           <div className="mb-3 text-xs text-gray-600">显示 {shownTemplates.length} / {summaries.length} 个模板</div>
           <div className="space-y-2">
@@ -757,7 +743,7 @@ export default function Providers() {
               className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
             >
               {cfg?.templates.map(template => (
-                <option key={template.name} value={template.name}>{template.name} · {template.tier === 'paid' ? '付费' : '免费'}</option>
+                <option key={template.name} value={template.name}>{template.name}</option>
               ))}
             </select>
           </div>

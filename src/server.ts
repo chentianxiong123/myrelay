@@ -170,7 +170,7 @@ export function createServer(cfg: AppConfig) {
         }
         if (path === "/api/config") {
           const templates = Object.entries(liveCfg.templates).map(([name, t]) => ({
-            name, type: t.type, tier: t.tier ?? "free", upstream: t.upstream ?? "", models: t.models ?? [],
+            name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
             fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
             keyUrl: t.keyUrl ?? "",
             noKeyRequired: t.noKeyRequired ?? false,

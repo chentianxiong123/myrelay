@@ -55,7 +55,6 @@ export interface CredentialField {
 export interface TemplateInfo {
   name: string;
   type: string;
-  tier: "free" | "paid";
   upstream: string;
   models: string[];
   /** 该上游需要的凭据字段（特化表单） */

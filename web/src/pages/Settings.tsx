@@ -218,7 +218,7 @@ export default function SettingsPage() {
   const providers = useMemo(() => (cfg?.templates ?? []).map(t => {
     const insts = (cfg?.instances ?? []).filter(i => i.template === t.name)
     return {
-      name: t.name, tier: t.tier ?? 'free', type: t.type, upstream: t.upstream,
+      name: t.name, type: t.type, upstream: t.upstream,
       count: insts.length, enabled: insts.some(i => i.enabled === true),
     }
   }), [cfg])
