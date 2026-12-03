@@ -225,6 +225,11 @@ export function createServer(cfg: AppConfig) {
             }])),
           });
         }
+        if (path === "/api/logs") {
+          const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
+          const lines = Math.min(500, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
+          return json(200, readLogTail(file, lines));
+        }
         return json(404, { error: "not found" });
       }
 
@@ -453,12 +458,6 @@ export function createServer(cfg: AppConfig) {
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }
-      }
-
-      if (req.method === "GET" && path === "/api/logs") {
-        const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
-        const lines = Math.min(500, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
-        return json(200, readLogTail(file, lines));
       }
 
       if (req.method === "POST" && path === "/api/config/reset") {
