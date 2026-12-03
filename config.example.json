@@ -453,81 +453,38 @@
         "codex-mini"
       ]
     },
-    "trae2api-hub": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:8791/v1",
+    "trae": {
+      "type": "trae",
+      "upstream": "https://trae-api-cn.mchost.guru",
+      "realm": "cn",
       "models": [
         "deepseek-v4.1-flash",
         "glm-5.3-flash",
-        "Doubao-Seed-2.1-Turbo",
-        "glm-5.3",
-        "kimi-k3",
-        "qwen3.8-flash"
-      ]
-    },
-    "trae2api-cn": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:8000/v1",
-      "models": [
-        "deepseek-v4.1-flash",
-        "glm-5.3",
-        "deepseek-v4-pro"
-      ]
-    },
-    "dumate2api": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:9080/v1",
-      "models": [
-        "glm-5.3",
-        "glm-5.2",
-        "qwen3.5-35b-a3b"
-      ]
-    },
-    "cli2api": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:3010/v1",
-      "models": [
-        "deepseek-v4.1-flash",
-        "glm-5.3",
-        "doubao-seed-code"
-      ]
-    },
-    "cursor2api-go": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:8002/v1",
-      "models": [
-        "gemini-3-flash",
-        "gemini-3-flash-thinking"
-      ]
-    },
-    "aws-quickwork": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:8080/v1",
-      "models": [
-        "smart",
-        "fast",
-        "balanced",
-        "auto"
-      ]
-    },
-    "qoder-2api-go": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:1008/v1",
-      "models": [
-        "deepseek-v4-pro",
-        "glm-5.3",
-        "glm-5.3-flash",
-        "kimi-k3",
-        "qwen3.8-flash"
-      ]
-    },
-    "buddy-2api-go": {
-      "type": "openai",
-      "upstream": "http://127.0.0.1:1008/v1",
-      "models": [
-        "glm-5.2",
-        "glm-5.3",
-        "kimi-k2.6"
+        "Doubao-Seed-2.1-Turbo"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "Access Token",
+          "required": true,
+          "secret": true
+        },
+        {
+          "key": "realm",
+          "label": "区域 cn|intl",
+          "placeholder": "cn",
+          "required": false
+        },
+        {
+          "key": "deviceId",
+          "label": "X-Device-Id（4015 风控时补）",
+          "required": false
+        },
+        {
+          "key": "machineId",
+          "label": "X-Machine-Id",
+          "required": false
+        }
       ]
     }
   },
@@ -841,51 +798,9 @@
       "enabled": false
     },
     {
-      "id": "trae2api-hub-1",
-      "template": "trae2api-hub",
-      "name": "trae2api-hub 1",
-      "enabled": false
-    },
-    {
-      "id": "trae2api-cn-1",
-      "template": "trae2api-cn",
-      "name": "trae2api-cn 1",
-      "enabled": false
-    },
-    {
-      "id": "dumate2api-1",
-      "template": "dumate2api",
-      "name": "dumate2api 1",
-      "enabled": false
-    },
-    {
-      "id": "cli2api-1",
-      "template": "cli2api",
-      "name": "cli2api 1",
-      "enabled": false
-    },
-    {
-      "id": "cursor2api-go-1",
-      "template": "cursor2api-go",
-      "name": "cursor2api-go 1",
-      "enabled": false
-    },
-    {
-      "id": "aws-quickwork-1",
-      "template": "aws-quickwork",
-      "name": "aws-quickwork 1",
-      "enabled": false
-    },
-    {
-      "id": "qoder-2api-go-1",
-      "template": "qoder-2api-go",
-      "name": "qoder-2api-go 1",
-      "enabled": false
-    },
-    {
-      "id": "buddy-2api-go-1",
-      "template": "buddy-2api-go",
-      "name": "buddy-2api-go 1",
+      "id": "trae-1",
+      "template": "trae",
+      "name": "Trae 国内版 1",
       "enabled": false
     }
   ]

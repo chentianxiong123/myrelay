@@ -8,6 +8,7 @@ import { CodeBuddyTemplate } from "./providers/codebuddy.ts";
 import { QoderTemplate } from "./providers/qoder.ts";
 import { AnthropicTemplate } from "./providers/anthropic.ts";
 import { CodexTemplate } from "./providers/codex.ts";
+import { TraeTemplate } from "./providers/trae.ts";
 
 export interface Resolved {
   template: Template;
@@ -29,6 +30,7 @@ function makeTemplate(type: string, cfg: any): Template {
   if (type === "qoder") return new QoderTemplate(cfg);
   if (type === "anthropic") return new AnthropicTemplate(cfg);
   if (type === "codex") return new CodexTemplate(cfg);
+  if (type === "trae") return new TraeTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 
