@@ -1,5 +1,5 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
-import { LayoutDashboard, Server, Settings, Activity, Layers, FileText } from 'lucide-react'
+import { useState, useEffect, lazy, Suspense, useCallback } from 'react'
+import { LayoutDashboard, Server, Settings, Activity, Layers, FileText, LogOut } from 'lucide-react'
 import { api } from './lib/api'
 
 // 按需加载：用哪个页面才加载哪个，不预载全部
@@ -7,6 +7,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Providers = lazy(() => import('./pages/Providers'))
 const ProxiesPage = lazy(() => import('./pages/Proxies'))
 const LogsPage = lazy(() => import('./pages/Logs'))
+const LoginScreen = lazy(() => import('./pages/Login'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
 type Page = 'dashboard' | 'providers' | 'proxies' | 'logs' | 'settings'
@@ -22,11 +23,30 @@ const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
 export default function App() {
   const [page, setPage] = useState<Page>('dashboard')
   const [health, setHealth] = useState<{ ok: boolean; text: string }>({ ok: false, text: '连接中...' })
+  const [session, setSession] = useState<{ loginEnabled: boolean; authed: boolean } | null>(null)
 
   useEffect(() => {
     api.getStats().then(() => setHealth({ ok: true, text: '在线' }))
       .catch(e => setHealth({ ok: false, text: `离线: ${e.message}` }))
   }, [])
+
+  // 面板登录状态：开启登录且未认证时显示登录页
+  useEffect(() => {
+    api.getSession().then(setSession).catch(() => setSession({ loginEnabled: false, authed: true }))
+  }, [])
+
+  const doLogout = useCallback(async () => {
+    try { await api.logout() } catch { /* ignore */ }
+    setSession(s => (s ? { ...s, authed: false } : s))
+  }, [])
+
+  if (session && session.loginEnabled && !session.authed) {
+    return (
+      <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-gray-950 text-sm text-gray-500">加载中…</div>}>
+        <LoginScreen onAuthed={() => setSession(s => (s ? { ...s, authed: true } : s))} />
+      </Suspense>
+    )
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-950 text-gray-100 md:flex-row">
@@ -62,6 +82,11 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span className={`h-2 w-2 rounded-full ${health.ok ? 'bg-emerald-400' : 'bg-red-400'}`} />
             <span className={health.ok ? 'text-emerald-400' : 'text-red-400'}>{health.text}</span>
+            {session?.loginEnabled && (
+              <button onClick={doLogout} className="ml-auto flex items-center gap-1 text-gray-500 hover:text-gray-300" title="退出登录">
+                <LogOut className="w-3.5 h-3.5" />退出
+              </button>
+            )}
           </div>
         </div>
       </aside>
