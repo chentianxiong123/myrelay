@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Plus, RotateCcw, Lock } from 'lucide-react'
+import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Plus, RotateCcw, Lock, Info } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
@@ -20,6 +20,12 @@ export default function SettingsPage() {
   const [showPanelPwd, setShowPanelPwd] = useState(false)
   const [panelBusy, setPanelBusy] = useState(false)
   const [panelMsg, setPanelMsg] = useState('')
+  // 关于 / 升级
+  const [about, setAbout] = useState<{ version: string; commit: string } | null>(null)
+  const [upgEnabled, setUpgEnabled] = useState(false)
+  const [upgCheck, setUpgCheck] = useState<{ version: string; commit: string; latest: string; updateAvailable: boolean } | null>(null)
+  const [upgBusy, setUpgBusy] = useState(false)
+  const [upgMsg, setUpgMsg] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [keyBusy, setKeyBusy] = useState(false)
   const auth = cfg?.gatewayAuth
@@ -64,10 +70,50 @@ export default function SettingsPage() {
     } finally { setPanelBusy(false) }
   }
 
+  const loadAbout = async () => {
+    try {
+      const r = await api.getVersion()
+      setAbout({ version: r.version, commit: r.commit })
+      setUpgEnabled(r.upgradeEnabled)
+    } catch { /* ignore */ }
+  }
+
+  const checkUp = async () => {
+    setUpgBusy(true); setUpgMsg('')
+    try {
+      const r = await api.checkUpgrade()
+      setUpgCheck({ version: r.version, commit: r.commit, latest: r.latest, updateAvailable: r.updateAvailable })
+      setUpgMsg(r.updateAvailable ? `发现新版本：本地 ${r.commit} → 最新 ${r.latest}` : `已是最新（${r.commit}）`)
+    } catch (e: any) { setUpgMsg(`检查失败：${e.message}`) }
+    finally { setUpgBusy(false) }
+  }
+
+  const saveUpgToggle = async (next: boolean) => {
+    setUpgMsg('')
+    try {
+      const r = await api.setUpgradeToggle(next)
+      if (!r.ok) { setUpgMsg(r.error ?? '保存失败'); return }
+      setUpgEnabled(r.enabled)
+      setUpgMsg(r.note)
+    } catch (e: any) { setUpgMsg(`保存失败：${e.message}`) }
+  }
+
+  const runUpgrade = async () => {
+    if (!confirm('升级会拉取 GitHub main 最新代码并重启服务（config.json 保留，会自动备份当前源码）。确定升级？')) return
+    setUpgBusy(true); setUpgMsg('')
+    try {
+      const r = await api.doUpgrade()
+      setUpgMsg(r.note)
+      if (r.ok) setTimeout(() => loadAbout(), 3000)
+    } catch (e: any) { setUpgMsg(`升级失败：${e.message}`) }
+    finally { setUpgBusy(false) }
+  }
+
   useEffect(() => {
     load()
     refreshKey()
     loadPanelAuth()
+    loadAbout()
   }, [])
   // 后端配置可能重启/被改，确保弹窗草稿跟当前窗口一致
   useEffect(() => {
@@ -343,6 +389,42 @@ export default function SettingsPage() {
             </div>
           </div>
           {panelMsg && <div className="text-xs text-emerald-400">{panelMsg}</div>}
+        </div>
+
+        {/* 关于 / 版本 / 升级 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="text-sm font-semibold text-gray-300 flex items-center gap-2 mb-3">
+            <Info className="w-4 h-4" />关于
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm mb-3">
+            <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
+              <div className="text-xs text-gray-500">版本</div>
+              <div className="font-mono text-gray-200">{about?.version ?? '…'}</div>
+            </div>
+            <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
+              <div className="text-xs text-gray-500">当前提交</div>
+              <div className="font-mono text-gray-200">{about?.commit ?? '…'}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 mb-3">
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={upgEnabled} onChange={e => saveUpgToggle(e.target.checked)} className="accent-emerald-500" />
+              升级开关
+            </label>
+            <span className="text-xs text-gray-500">开启后允许从 GitHub 拉取并升级</span>
+          </div>
+          <div className="flex items-center gap-2 mb-2">
+            <button onClick={checkUp} disabled={upgBusy || !upgEnabled}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">
+              {upgBusy ? '检测中…' : '检测升级'}
+            </button>
+            {upgEnabled && upgCheck?.updateAvailable && (
+              <button onClick={runUpgrade} disabled={upgBusy}
+                className="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-600 rounded disabled:opacity-60">升级</button>
+            )}
+          </div>
+          {upgMsg && <div className="text-xs text-emerald-400">{upgMsg}</div>}
+          {!upgEnabled && <div className="text-xs text-amber-500">升级功能已关闭，打开开关后才能检测/升级。</div>}
         </div>
 
         {/* 热重载 / 完整重启 */}
