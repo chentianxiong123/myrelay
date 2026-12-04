@@ -40,6 +40,7 @@ export class Gateway {
     public cooldownMs: number = 30000,
     sticky?: Partial<StickyConfig>,
     seedSticky?: Map<string, StickyEntry>,
+    public quotaCooldownMs: number = 900000,
   ) {
     this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
@@ -100,11 +101,17 @@ export class Gateway {
     return chosen;
   }
 
+  /** 配额/限流错误（429/402/403）：额度耗尽或限流，隔离更久，避免反复打到没额的出口 */
+  static isQuotaError(status?: number): boolean {
+    return status === 429 || status === 402 || status === 403;
+  }
+
   /** 实例失败 → 冷却；若是当前会话黏性绑定的实例，解绑让它下次重选 */
-  fail(session: string | undefined, instanceId: string): void {
+  fail(session: string | undefined, instanceId: string, status?: number): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    h.cooldownUntil = Date.now() + this.cooldownMs;
+    // 配额/限流 → 长冷却（默认 15 分钟）；普通失败 → 短冷却（默认 30s）
+    h.cooldownUntil = Date.now() + (Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs);
     this.health.set(instanceId, h);
     if (session && this.sticky.get(session)?.instanceId === instanceId) this.sticky.delete(session);
   }
