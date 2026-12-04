@@ -54,7 +54,7 @@ export class Router {
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
-    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky);
+    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs);
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */
@@ -115,7 +115,7 @@ export class Router {
     const ms = Math.round(performance.now() - t0);
     logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
-    else this.gateway.fail(session, resolved.instance.id);
+    else this.gateway.fail(session, resolved.instance.id, result.status);
     return result;
   }
 
