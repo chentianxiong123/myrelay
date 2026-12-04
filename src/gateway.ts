@@ -90,34 +90,19 @@ export class Gateway {
       chosen = pool[this.rrIndex % pool.length];
       this.rrIndex++;
     } else {
-      const now = Date.now();
       const bound = this.sticky.get(session);
-      // failed=true → pin 的实例已故障（待迁移），不算有效 pin
-      const valid = bound && !bound.failed && now - bound.pinnedAt < this.stickyCfg.ttlSeconds * 1000;
-      const inst = valid ? pool.find(i => i.id === bound.instanceId) : undefined;
-      if (inst && bound) {
-        // 命中：沿用并续期（清 failed）
-        this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
+      // 黏性「一直」：已有 pin（未失败）且实例仍健康 → 沿用并续期，永久黏住，不回去试坏的
+      const inst = bound && !bound.failed ? pool.find(i => i.id === bound.instanceId) : undefined;
+      if (inst) {
+        this.sticky.set(session, { instanceId: inst.id, pinnedAt: Date.now() });
         chosen = inst;
       } else {
-        // pin 无效：故障迁移（bound.failed）→ 确定性迁 keyed；新会话 → 确定性轮询
-        chosen = bound?.failed ? this.pickKeyed(pool) : pool[this.rrIndex++ % pool.length];
+        // 新会话 / 故障待迁移（bound.failed，或 pin 实例已不在健康池）→ 轮询下一个健康实例 + 打 pin（永久黏住）
+        chosen = pool[this.rrIndex++ % pool.length];
         this.pin(session, chosen.id);
       }
     }
     return chosen;
-  }
-
-  /**
-   * 故障迁移时的确定性重选（不随机撞）：
-   *   优先「keyed」实例（apiKey/apiKeys 非空 = 真实配额，如 opencodezen 的 oz-key）——确定性取第一个；
-   *   无 keyed → 按轮询顺序取（确定性）。
-   * 额度耗尽的出口已被健康池排除，这里只会挑到还活着的出口；会话随后黏住它（pin 刷新），不再回去试死出口。
-   */
-  private pickKeyed(pool: InstanceConfig[]): InstanceConfig {
-    const keyed = pool.filter(i => i.apiKey || (i.apiKeys && i.apiKeys.length > 0));
-    if (keyed.length) return keyed[0];
-    return pool[this.rrIndex++ % pool.length];
   }
 
   /** 配额/限流错误（429/402/403）：额度耗尽或限流，隔离更久，避免反复打到没额的出口 */

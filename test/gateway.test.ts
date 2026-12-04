@@ -149,3 +149,29 @@ describe("Gateway：账号池 / 代理池轮换", () => {
     expect(g.pickProxy("i1", undefined)).toBeUndefined();
   });
 });
+
+describe("Gateway：黏住后坏了 → 舍弃 → 黏下一个（不回坏）", () => {
+  it("故障后舍弃坏实例，黏下一个健康实例，之后不再回坏", () => {
+    const g = new Gateway("sticky", 100);
+    const good: InstanceConfig[] = [
+      { id: "a", template: "opencodezen", name: "公共", enabled: true },
+      { id: "b", template: "opencodezen", name: "keyed", enabled: true },
+    ];
+    expect(g.select("s1", good)!.id).toBe("a"); // 新会话轮询 → a
+    g.fail("s1", "a", 429);                      // a 额度耗尽
+    expect(g.select("s1", good)!.id).toBe("b"); // 舍弃 a → 黏 b
+    for (let i = 0; i < 5; i++) expect(g.select("s1", good)!.id).toBe("b"); // 永久黏 b，不回 a
+  });
+  it("a 冷却过期后会话仍黏 b（不回 a）", async () => {
+    const g = new Gateway("sticky", 50); // 冷却 50ms
+    const good: InstanceConfig[] = [
+      { id: "a", template: "opencodezen", enabled: true },
+      { id: "b", template: "opencodezen", enabled: true },
+    ];
+    g.select("s1", good); // → a
+    g.fail("s1", "a", 429);
+    g.select("s1", good); // → b
+    await new Promise(r => setTimeout(r, 80)); // 等 a 冷却过期
+    expect(g.select("s1", good)!.id).toBe("b"); // 会话仍黏 b，不回 a
+  });
+});
