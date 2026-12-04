@@ -21,10 +21,11 @@ interface HealthState {
   fails: number;
 }
 
-/** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳 */
+/** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳；failed=true 表示 pin 的实例刚故障，待迁移 */
 export interface StickyEntry {
   instanceId: string;
   pinnedAt: number;
+  failed?: boolean;
 }
 
 export class Gateway {
@@ -91,24 +92,29 @@ export class Gateway {
     } else {
       const now = Date.now();
       const bound = this.sticky.get(session);
-      const valid = bound && now - bound.pinnedAt < this.stickyCfg.ttlSeconds * 1000;
+      // failed=true → pin 的实例已故障（待迁移），不算有效 pin
+      const valid = bound && !bound.failed && now - bound.pinnedAt < this.stickyCfg.ttlSeconds * 1000;
       const inst = valid ? pool.find(i => i.id === bound.instanceId) : undefined;
-      // pin 有效 → 沿用并续期；无效/失败解绑 → 确定性迁移（pickReplacement），不是随机撞
-      chosen = inst ?? this.pickReplacement(pool);
-      // 命中刷新 pin（TTL 续期）；未命中/过期则打新 pin
-      if (inst && bound) this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
-      else this.pin(session, chosen.id);
+      if (inst && bound) {
+        // 命中：沿用并续期（清 failed）
+        this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
+        chosen = inst;
+      } else {
+        // pin 无效：故障迁移（bound.failed）→ 确定性迁 keyed；新会话 → 确定性轮询
+        chosen = bound?.failed ? this.pickKeyed(pool) : pool[this.rrIndex++ % pool.length];
+        this.pin(session, chosen.id);
+      }
     }
     return chosen;
   }
 
   /**
-   * 会话失效/失败后的确定性重选（不随机撞）：
-   *   1. 优先「keyed」实例（apiKey/apiKeys 非空 = 真实配额，如 opencodezen 的 oz-key）——确定性取第一个；
-   *   2. 无 keyed → 按轮询顺序取（确定性）。
-   * 这样额度耗尽的出口被健康池排除后，会话确定性迁到 keyed 出口并黏住（pin 刷新），不会回去试死出口。
+   * 故障迁移时的确定性重选（不随机撞）：
+   *   优先「keyed」实例（apiKey/apiKeys 非空 = 真实配额，如 opencodezen 的 oz-key）——确定性取第一个；
+   *   无 keyed → 按轮询顺序取（确定性）。
+   * 额度耗尽的出口已被健康池排除，这里只会挑到还活着的出口；会话随后黏住它（pin 刷新），不再回去试死出口。
    */
-  private pickReplacement(pool: InstanceConfig[]): InstanceConfig {
+  private pickKeyed(pool: InstanceConfig[]): InstanceConfig {
     const keyed = pool.filter(i => i.apiKey || (i.apiKeys && i.apiKeys.length > 0));
     if (keyed.length) return keyed[0];
     return pool[this.rrIndex++ % pool.length];
@@ -119,14 +125,17 @@ export class Gateway {
     return status === 429 || status === 402 || status === 403;
   }
 
-  /** 实例失败 → 冷却；若是当前会话黏性绑定的实例，解绑让它下次重选 */
+  /** 实例失败 → 冷却；若它是当前会话黏性绑定的实例，把 pin 标记 failed（下次 select 确定性迁移，不回去试死出口） */
   fail(session: string | undefined, instanceId: string, status?: number): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
     // 配额/限流 → 长冷却（默认 1 小时=额度窗口，实例被移出轮换）；普通失败 → 短冷却（默认 30s）
     h.cooldownUntil = Date.now() + (Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs);
     this.health.set(instanceId, h);
-    if (session && this.sticky.get(session)?.instanceId === instanceId) this.sticky.delete(session);
+    if (session && this.sticky.get(session)?.instanceId === instanceId) {
+      const p = this.sticky.get(session)!;
+      this.sticky.set(session, { instanceId: p.instanceId, pinnedAt: p.pinnedAt, failed: true });
+    }
   }
 
   /** 成功 → 清冷却（实例恢复） */
