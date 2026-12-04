@@ -36,3 +36,13 @@ describe("成长中心：鉴权头", () => {
     expect(h["X-No-Enterprise-Id"]).toBe("1");
   });
 });
+
+import { buddyRealmOf } from "../src/providers/buddy-growth.ts";
+describe("成长中心：区域判定", () => {
+  it("CodeBuddy：实例 realm 优先于模板；缺省国内版", () => {
+    expect(buddyRealmOf({ id: "i", template: "codebuddy", realm: "intl" } as any)).toBe("intl");
+    expect(buddyRealmOf({ id: "i", template: "codebuddy" } as any, "intl")).toBe("intl");
+    expect(buddyRealmOf({ id: "i", template: "codebuddy" } as any)).toBe("cn");
+    expect(buddyRealmOf({ id: "i", template: "codebuddy", realm: "cn" } as any, "intl")).toBe("intl");
+  });
+});
