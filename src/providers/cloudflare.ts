@@ -25,8 +25,10 @@ export class CloudflareTemplate implements Template {
 
   models(): string[] { return this.modelsList; }
 
-  private endpoint(): string {
-    return `https://api.cloudflare.com/client/v4/accounts/${this.accountId}/ai/v1/chat/completions`;
+  private endpoint(instance: InstanceConfig): string {
+    // 实例级 accountId（面板填的）优先；否则退回模板 upstream 里解析的
+    const aid = instance.accountId || this.accountId;
+    return `https://api.cloudflare.com/client/v4/accounts/${aid}/ai/v1/chat/completions`;
   }
 
   async chat(model: string, body: Record<string, any>, _h: Record<string, string> | undefined, instance: InstanceConfig): Promise<ChatResult> {
@@ -35,7 +37,7 @@ export class CloudflareTemplate implements Template {
     if (key) headers.authorization = `Bearer ${key}`;
     const t0 = Date.now();
     try {
-      const resp = await fetchVia(this.endpoint(), {
+      const resp = await fetchVia(this.endpoint(instance), {
         method: "POST", headers, body: JSON.stringify({ ...body, model }),
       }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
