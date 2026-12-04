@@ -22,7 +22,7 @@ interface HealthState {
 }
 
 /** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳 */
-interface StickyEntry {
+export interface StickyEntry {
   instanceId: string;
   pinnedAt: number;
 }
@@ -39,9 +39,15 @@ export class Gateway {
     public strategy: Strategy = "sticky",
     public cooldownMs: number = 30000,
     sticky?: Partial<StickyConfig>,
+    seedSticky?: Map<string, StickyEntry>,
   ) {
     this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
+    // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
+    if (seedSticky && seedSticky.size) this.sticky = new Map(seedSticky);
   }
+
+  /** 导出 sticky 快照（供热重载保留会话绑定） */
+  get stickyMap(): Map<string, StickyEntry> { return this.sticky; }
 
   /** 当前健康（未冷却）的实例 */
   healthy(instances: InstanceConfig[]): InstanceConfig[] {
