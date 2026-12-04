@@ -175,3 +175,29 @@ describe("Gateway：黏住后坏了 → 舍弃 → 黏下一个（不回坏）",
     expect(g.select("s1", good)!.id).toBe("b"); // 会话仍黏 b，不回 a
   });
 });
+
+describe("Gateway：免费层共享额度 → 同模板匿名实例一起冷却", () => {
+  it("一个免费实例 429 → 同模板无 key 实例一起冷却，keyed 仍健康，会话迁 keyed", () => {
+    const g = new Gateway("sticky", 100);
+    const free: InstanceConfig[] = [
+      { id: "v4", template: "opencodezen", name: "免费", enabled: true },
+      { id: "v6", template: "opencodezen", name: "免费", enabled: true },
+      { id: "key", template: "opencodezen", name: "keyed", apiKey: "x", enabled: true },
+    ];
+    g.select("s1", free); // 新会话 → v4（轮询）
+    g.fail("s1", "v4", 429, free); // v4 免费额度耗尽（共享免费层）
+    expect(g.select("s1", free)!.id).toBe("key"); // v4+v6 一起冷却 → 会话迁 keyed
+    for (let i = 0; i < 3; i++) expect(g.select("s1", free)!.id).toBe("key"); // 黏 keyed
+  });
+  it("非配额错误（500）只冷却该实例，同模板其他实例不受影响", () => {
+    const g = new Gateway("sticky", 100);
+    const free: InstanceConfig[] = [
+      { id: "v4", template: "opencodezen", enabled: true },
+      { id: "v6", template: "opencodezen", enabled: true },
+    ];
+    g.fail("s1", "v4", 500, free); // 普通 500，非配额
+    // v6 未被冷却 → 仍可选（健康池有 v6）
+    const chosen = g.select("s1", free)!.id;
+    expect(chosen).toBe("v6");
+  });
+});
