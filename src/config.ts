@@ -55,8 +55,10 @@ export interface TemplateConfig {
   realm?: "cn" | "intl";
   /** qoder：false 时退回 PAT 直接 Bearer 的基础版路径，默认走 COSY 签名 */
   cosy?: boolean;
-  /** 伪造的 User-Agent（opencodezen 用） */
+  /** 伪造的 User-Agent（opencodezen / codebuddy 用） */
   user_agent?: string;
+  /** CodeBuddy CLI 版本（x-ide-version + UA 版本，缺省 2.109.2） */
+  ide_version?: string;
   /** 该模板暴露的模型列表 */
   models?: string[];
 }
