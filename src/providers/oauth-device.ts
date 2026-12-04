@@ -222,7 +222,7 @@ export async function pollDeviceCode(
     ...(def.tokenExtra ?? {}),
   };
   try {
-    const resp = await fetchVia(def.tokenUrl, {
+    const resp = await fetchVia(def.tokenUrl ?? "", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",

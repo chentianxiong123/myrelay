@@ -25,7 +25,7 @@ import {
 
 export type ProviderAction = (
   body: Record<string, any>,
-) => Promise<{ ok: true; result: Record<string, any> } | { ok: false; error: string }>;
+) => Promise<{ ok: boolean; result?: Record<string, any>; error?: string }>;
 
 export const providerActions: Record<string, Record<string, ProviderAction>> = {
   dumate: { exchange: dumateExchange },
@@ -74,7 +74,7 @@ export async function runProviderAction(
   template: string,
   action: string,
   body: Record<string, any>,
-): Promise<{ ok: true; result: Record<string, any> } | { ok: false; error: string }> {
+): Promise<{ ok: boolean; result?: Record<string, any>; error?: string }> {
   const t = providerActions[template];
   if (!t?.[action]) return { ok: false, error: `未知动作：${template}.${action}` };
   return t[action](body);
