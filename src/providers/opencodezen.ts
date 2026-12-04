@@ -32,7 +32,7 @@ export class OpencodeZenTemplate implements Template {
   constructor(private cfg: TemplateConfig) {
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
-    const ua = cfg.user_agent ?? "opencode/latest/2.1.1/cli";
+    const ua = cfg.user_agent ?? "opencode/latest/2.3.0/cli";
     const m = ua.match(/opencode\/[^/]+\/([^/]+)\/([^/]+)/);
     this.version = m?.[1] ?? "2.1.1";
     this.client = m?.[2] ?? "cli";
