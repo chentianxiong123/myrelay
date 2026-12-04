@@ -17,6 +17,11 @@ import {
   buddyTasks, buddyTaskClaim, buddyStreak, buddyLotteryChances, buddyLotteryDraw,
 } from "./buddy-growth.ts";
 import { oauthActions } from "./oauth-actions.ts";
+import {
+  qoderGrowth, qoderUserinfo, qoderPlan, qoderQuota, qoderCampaigns,
+  qoderCheckinStatus, qoderCheckin, qoderClaim, qoderVerifyClaim,
+  qoderCreditsSummary, qoderCreditsHeatmap, qoderProEligibility, qoderProClaim,
+} from "./qoder-growth.ts";
 
 export type ProviderAction = (
   body: Record<string, any>,
@@ -24,6 +29,21 @@ export type ProviderAction = (
 
 export const providerActions: Record<string, Record<string, ProviderAction>> = {
   dumate: { exchange: dumateExchange },
+  qoder: {
+    growth: qoderActionGrowth,
+    userinfo: qoderActionUserinfo,
+    plan: qoderActionPlan,
+    quota: qoderActionQuota,
+    campaigns: qoderActionCampaigns,
+    checkin_status: qoderActionCheckinStatus,
+    checkin: qoderActionCheckin,
+    claim: qoderActionClaim,
+    verify_claim: qoderActionVerifyClaim,
+    credits_summary: qoderActionCreditsSummary,
+    credits_heatmap: qoderActionCreditsHeatmap,
+    pro_eligibility: qoderActionProEligibility,
+    pro_claim: qoderActionProClaim,
+  },
   trae: {
     growth: traeActionGrowth,
     checkin_status: traeActionCheckinStatus,
@@ -277,4 +297,84 @@ async function buddyActionGrowth(body: Record<string, any>) {
       lottery_chances: chances,
     },
   };
+}
+
+/* ── Qoder 成长中心 ──────────────────────────────────────────────────────── */
+
+async function qoderInst(body: Record<string, any>) {
+  const cfg = loadConfig();
+  const wantedId = String(body.instanceId ?? body.id ?? "").trim();
+  const pool = (cfg.instances ?? []).filter(i => i.template === "qoder");
+  if (!pool.length) throw new Error("没有 qoder 实例，先在面板添加");
+  const inst = wantedId ? pool.find(i => i.id === wantedId) : (pool.find(i => i.enabled) ?? pool[0]);
+  if (!inst) throw new Error(wantedId ? `找不到实例 ${wantedId}` : "没有可用的 qoder 实例");
+  return { inst, realm: cfg.templates?.qoder?.realm };
+}
+
+async function qoderActionGrowth(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderGrowth(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionUserinfo(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderUserinfo(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionPlan(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderPlan(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionQuota(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderQuota(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionCampaigns(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderCampaigns(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionCheckinStatus(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderCheckinStatus(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionCheckin(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderCheckin(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionClaim(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const cid = String(body.campaignId ?? body.campaign_id ?? "").trim();
+  const r = await qoderClaim(inst, cid, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionVerifyClaim(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const cid = String(body.campaignId ?? body.campaign_id ?? "").trim();
+  const r = await qoderVerifyClaim(inst, cid, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionCreditsSummary(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderCreditsSummary(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionCreditsHeatmap(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderCreditsHeatmap(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionProEligibility(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderProEligibility(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+async function qoderActionProClaim(body: Record<string, any>) {
+  const { inst, realm } = await qoderInst(body);
+  const r = await qoderProClaim(inst, realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
