@@ -16,6 +16,7 @@ import {
   buddyResource, buddyCheckin, buddyClaimGift, buddyCheckinStatus,
   buddyTasks, buddyTaskClaim, buddyStreak, buddyLotteryChances, buddyLotteryDraw,
 } from "./buddy-growth.ts";
+import { oauthActions } from "./oauth-actions.ts";
 
 export type ProviderAction = (
   body: Record<string, any>,
@@ -43,6 +44,11 @@ export const providerActions: Record<string, Record<string, ProviderAction>> = {
     lottery_draw: buddyActionLotteryDraw,
   },
 };
+
+// OAuth 登录动作放在最后合并（避免被同名模板定义覆盖）
+for (const [tpl, acts] of Object.entries(oauthActions)) {
+  providerActions[tpl] = { ...(providerActions[tpl] ?? {}), ...acts };
+}
 
 export async function runProviderAction(
   template: string,

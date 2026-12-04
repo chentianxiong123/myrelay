@@ -122,6 +122,10 @@ export interface InstanceConfig {
   proxy?: string;
   /** 兼容旧配置：单 key */
   apiKey?: string;
+  /** OAuth 刷新令牌（设备码登录返回的 refresh_token，续期用） */
+  refreshToken?: string;
+  /** OAuth 令牌到期时间（ISO 字符串或 epoch ms） */
+  expiresAt?: string;
 }
 
 /** 概览状态块配置：blockCount 个、每格 blockMinutes 分钟 */
