@@ -157,7 +157,7 @@ async function oauthStartAction(provider: string, body: Record<string, any>) {
     const r = await startDeviceCode(devDef, challenge, proxy);
     if (!r.ok || !r.deviceCode) return { ok: false, error: r.error ?? "获取设备码失败" };
     const handle = crypto.randomUUID();
-    devicePending.set(handle, { def: devDef, deviceCode: r.deviceCode, verifier, at: Date.now() });
+    devicePending.set(handle, { def: devDef, deviceCode: r.deviceCode, verifier, proxy, at: Date.now() });
     return {
       ok: true,
       result: {
