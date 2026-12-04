@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import GrowthCenter from '@/components/GrowthCenter'
+import OAuthLogin from '@/components/OAuthLogin'
 import { PageHeader } from '@/components/PageHeader'
 import ModelManager from '@/components/ModelManager'
 import { api } from '@/lib/api'
@@ -725,6 +726,14 @@ export default function Providers() {
                 {actionError && <div className="mt-1 text-[11px] text-red-400">{actionError}</div>}
               </div>
             ))}
+
+            {(['qoder', 'codebuddy', 'trae'].includes(selectedTemplate.type)) && (
+              <OAuthLogin
+                templateType={selectedTemplate.type}
+                instanceId={selected.id}
+                region={draft.realm}
+              />
+            )}
 
             {(selectedTemplate.actions?.length ?? 0) > 0 && (
               <GrowthCenter
