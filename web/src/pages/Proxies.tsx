@@ -94,6 +94,15 @@ export default function ProxiesPage() {
     } catch (e: any) { setMsg(`导入失败：${e.message}`) } finally { setBusy(null) }
   }
 
+  const syncMihomo = async () => {
+    setBusy('sync')
+    try {
+      const r = await api.syncMihomo()
+      setMsg(`同步 mihomo 配置：${r.total} 个监听（新建 ${r.created}，更新 ${r.updated}）`)
+      await loadPools()
+    } catch (e: any) { setMsg(`同步失败：${e.message}`) } finally { setBusy(null) }
+  }
+
   const removePool = async (name: string) => {
     if (!confirm(`删除代理池「${name}」？`)) return
     setBusy(name)
@@ -196,7 +205,13 @@ export default function ProxiesPage() {
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div className="text-sm font-semibold text-gray-300">代理池</div>
-          <span className="text-xs text-gray-500">{poolNames.length} 个池</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-gray-500">{poolNames.length} 个池</span>
+            <button onClick={syncMihomo} disabled={busy === 'sync'}
+              className="inline-flex items-center gap-1 rounded bg-gray-800 px-2.5 py-1 text-xs hover:bg-gray-700 disabled:opacity-50">
+              {busy === 'sync' ? '同步中…' : '同步 mihomo'}
+            </button>
+          </div>
         </div>
         {poolNames.length === 0 && (
           <div className="rounded border border-dashed border-gray-800 px-3 py-6 text-center text-xs text-gray-500">
