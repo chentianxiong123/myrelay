@@ -5,6 +5,7 @@ import { oauthDef, codebuddyAuthStart, codebuddyAuthPoll } from "./oauth-defs.ts
 import { DEVICE_CODE_PROVIDERS, startDeviceCode, pollDeviceCode } from "./oauth-device.ts";
 import { generatePKCE } from "./oauth.ts";
 import { traeOAuthStart, traeOAuthComplete, traeOAuthStatus, traeOAuthCancel, traeOAuthListen } from "./trae-oauth.ts";
+import { PKCE_PROVIDERS, pkceStart, pkceComplete, pkceStatus, pkceCancel, pkceListen } from "./oauth-pkce.ts";
 
 /**
  * OAuth 登录动作（免下载桌面端）—— 浏览器网页授权 → 直接把 token 写回实例。
@@ -106,6 +107,27 @@ async function oauthStartAction(provider: string, body: Record<string, any>) {
     };
   }
 
+  // 标准授权码 + PKCE（codex / claude）
+  const pkceDef = PKCE_PROVIDERS[provider];
+  if (pkceDef) {
+    const r = pkceStart(pkceDef);
+    if (!r.ok || !r.state || !r.url) return { ok: false, error: r.error ?? "发起登录失败" };
+    const listen = pkceListen(r.state);
+    return {
+      ok: true,
+      result: {
+        handle: r.state,
+        state: r.state,
+        url: r.url,
+        hint: r.hint,
+        region,
+        instanceId: inst.id,
+        localListener: listen.ok,
+        pasteHint: "浏览器跳到 127.0.0.1 打不开时，把地址栏整条 URL 复制回来",
+      },
+    };
+  }
+
   // Trae：授权码 + PKCE（专用实现，回调靠粘贴 URL 或本机监听）
   if (provider === "trae") {
     const r = traeOAuthStart(region);
@@ -172,6 +194,30 @@ async function oauthPollAction(provider: string, body: Record<string, any>) {
   sweepCodebuddy();
   const handle = String(body.handle ?? "").trim();
   if (!handle) return { ok: false, error: "缺少 handle" };
+
+  // 标准 PKCE（codex / claude）：先看本机监听，再看粘贴的回调 URL
+  if (PKCE_PROVIDERS[provider]) {
+    const st = pkceStatus(handle);
+    let done = st.status === "ok" ? st.result : undefined;
+    const pasted = String(body.callbackUrl ?? body.url ?? "").trim();
+    if (!done && pasted) done = await pkceComplete(handle, pasted);
+    if (!done) {
+      return { ok: true, result: { status: "pending", hint: "还没收到回调：把浏览器地址栏那条 127.0.0.1 的 URL 粘回来再点「完成登录」" } };
+    }
+    if (!done.ok) return { ok: false, error: done.error ?? "回调处理失败" };
+    const instanceId = String(body.instanceId ?? "").trim();
+    if (instanceId && done.accessToken) {
+      try {
+        await writeTokenToInstance(instanceId, done.accessToken, {
+          refreshToken: done.refreshToken,
+          extra: done.extra ?? {},
+        });
+      } catch (e) {
+        return { ok: false, error: `写入实例失败：${String(e).slice(0, 140)}` };
+      }
+    }
+    return { ok: true, result: { status: "ok", instanceId, hint: "登录成功，token 已写入实例" } };
+  }
 
   // Trae：先看本机监听有没有命中；没命中则看有没有粘贴回调 URL
   if (provider === "trae") {
@@ -307,12 +353,23 @@ async function oauthCancelAction(provider: string, body: Record<string, any>) {
   const handle = String(body.handle ?? "").trim();
   if (provider === "codebuddy") codebuddyPending.delete(handle);
   else if (provider === "trae") traeOAuthCancel(handle);
+  else if (PKCE_PROVIDERS[provider]) pkceCancel(handle);
   else { devicePending.delete(handle); cancelOAuth(handle); }
   return { ok: true, result: { cancelled: true } };
 }
 
 /** 导出给 actions.ts 注册 */
 export const oauthActions = {
+  codex: {
+    oauth_start: (body: Record<string, any>) => oauthStartAction("codex", body),
+    oauth_poll: (body: Record<string, any>) => oauthPollAction("codex", body),
+    oauth_cancel: (body: Record<string, any>) => oauthCancelAction("codex", body),
+  },
+  claude: {
+    oauth_start: (body: Record<string, any>) => oauthStartAction("claude", body),
+    oauth_poll: (body: Record<string, any>) => oauthPollAction("claude", body),
+    oauth_cancel: (body: Record<string, any>) => oauthCancelAction("claude", body),
+  },
   "minimax-code": {
     oauth_start: (body: Record<string, any>) => oauthStartAction("minimax-code", body),
     oauth_poll: (body: Record<string, any>) => oauthPollAction("minimax-code", body),

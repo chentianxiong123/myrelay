@@ -17,7 +17,7 @@ import type { InstanceFilter, TemplateFilter, TemplateSummary } from '@/lib/prov
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
 /** 支持浏览器 OAuth 登录（免下载客户端）的模板类型 */
-const OAUTH_PROVIDERS = ['qoder', 'codebuddy', 'trae', 'nous', 'minimax-code', 'minimax-code-global', 'kimi']
+const OAUTH_PROVIDERS = ['qoder', 'codebuddy', 'trae', 'nous', 'minimax-code', 'minimax-code-global', 'kimi', 'codex', 'claude']
 
 function Toggle({ on, disabled, label, onClick }: {
   on: boolean
