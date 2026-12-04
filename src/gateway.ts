@@ -114,7 +114,7 @@ export class Gateway {
   fail(session: string | undefined, instanceId: string, status?: number, _instances?: InstanceConfig[]): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    // 配额/限流 → 长冷却（默认 1 小时=额度窗口，实例被移出轮换）；普通失败 → 短冷却（默认 30s）
+    // 配额/限流 → 冷却（默认 5 分钟，短暂移出轮换）；普通失败 → 短冷却（默认 30s）
     h.cooldownUntil = Date.now() + (Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs);
     this.health.set(instanceId, h);
     if (session && this.sticky.get(session)?.instanceId === instanceId) {

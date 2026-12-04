@@ -293,7 +293,7 @@ export function loadConfig(): AppConfig {
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
-    quotaCooldownMs: raw.quotaCooldownMs ?? 3600000,
+    quotaCooldownMs: raw.quotaCooldownMs ?? 300000,
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),
     templates,
