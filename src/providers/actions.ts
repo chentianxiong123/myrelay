@@ -152,35 +152,40 @@ async function traeActionPayStatus(body: Record<string, any>) {
 async function buddyActionResource(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyResource(inst);
+  const cfg = loadConfig();
+  const r = await buddyResource(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionCheckin(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyCheckin(inst);
+  const cfg = loadConfig();
+  const r = await buddyCheckin(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionCheckinStatus(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyCheckinStatus(inst);
+  const cfg = loadConfig();
+  const r = await buddyCheckinStatus(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionClaimGift(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyClaimGift(inst);
+  const cfg = loadConfig();
+  const r = await buddyClaimGift(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionTasks(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyTasks(inst);
+  const cfg = loadConfig();
+  const r = await buddyTasks(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
@@ -188,28 +193,32 @@ async function buddyActionTaskClaim(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
   const code = String(body.taskCode ?? body.task_code ?? "").trim();
-  const r = await buddyTaskClaim(inst, code, body.mp === true || body.isMp === true);
+  const cfg = loadConfig();
+  const r = await buddyTaskClaim(inst, code, body.mp === true || body.isMp === true, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionStreak(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyStreak(inst);
+  const cfg = loadConfig();
+  const r = await buddyStreak(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionLotteryChances(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyLotteryChances(inst);
+  const cfg = loadConfig();
+  const r = await buddyLotteryChances(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 
 async function buddyActionLotteryDraw(body: Record<string, any>) {
   let inst: InstanceConfig;
   try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
-  const r = await buddyLotteryDraw(inst);
+  const cfg = loadConfig();
+  const r = await buddyLotteryDraw(inst, cfg.templates?.codebuddy?.realm);
   return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
 }
 

@@ -20,6 +20,8 @@ import type { InstanceConfig } from "../config.ts";
 
 const CN_BASE = "https://copilot.tencent.com";
 const WEB_BASE = "https://www.workbuddy.cn";
+/** 国际版域名：chat 数据面 www.codebuddy.ai；成长/任务域国际版不提供（国内版专有） */
+const INTL_BASE = "https://www.codebuddy.ai";
 
 const PATH_RESOURCE = "/v2/billing/meter/get-user-resource";
 const PATH_CHECKIN = "/v2/billing/meter/daily-checkin";
@@ -35,6 +37,20 @@ export interface BuddyResult {
   ok: boolean;
   error?: string;
   [k: string]: unknown;
+}
+
+/** CodeBuddy 区域：cn=国内版 copilot.tencent.com / intl=国际版 www.codebuddy.ai */
+export type BuddyRealm = "cn" | "intl";
+
+export function buddyRealmOf(instance: InstanceConfig, cfgRealm?: string): BuddyRealm {
+  if (instance.realm === "intl") return "intl";
+  if (cfgRealm === "intl") return "intl";
+  return "cn";
+}
+
+/** 该区域的 chat 上游域名 */
+function baseOf(realm: BuddyRealm): string {
+  return realm === "intl" ? INTL_BASE : CN_BASE;
 }
 
 /** cn 域标识头（accountHeader：未带某维度时用 X-No-xxx 显式声明，避免被当成共享账号） */
@@ -113,11 +129,14 @@ async function get(
 /** 官方余额/额度（get-user-resource） */
 export async function buddyResource(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await post(`${CN_BASE}${PATH_RESOURCE}`, {}, buddyHeaders(token), instance.proxy ?? "");
+    const r = await post(`${base}${PATH_RESOURCE}`, {}, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
@@ -127,11 +146,14 @@ export async function buddyResource(
 /** 每日签到领额度 */
 export async function buddyCheckin(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await post(`${CN_BASE}${PATH_CHECKIN}`, {}, buddyHeaders(token), instance.proxy ?? "");
+    const r = await post(`${base}${PATH_CHECKIN}`, {}, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
@@ -141,11 +163,14 @@ export async function buddyCheckin(
 /** 新手礼包（每号一次） */
 export async function buddyClaimGift(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await post(`${CN_BASE}${PATH_CLAIM_GIFT}`, {}, buddyHeaders(token), instance.proxy ?? "");
+    const r = await post(`${base}${PATH_CLAIM_GIFT}`, {}, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
@@ -155,11 +180,14 @@ export async function buddyClaimGift(
 /** 签到活动状态 */
 export async function buddyCheckinStatus(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await post(`${CN_BASE}${PATH_CHECKIN_ACTIVITY}`, {}, buddyHeaders(token), instance.proxy ?? "");
+    const r = await post(`${base}${PATH_CHECKIN_ACTIVITY}`, {}, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
@@ -169,21 +197,24 @@ export async function buddyCheckinStatus(
 /** 任务列表（默认口径 + 小程序口径合并去重） */
 export async function buddyTasks(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   const proxy = instance.proxy ?? "";
   const byCode = new Map<string, any>();
   let lastErr = "";
   // 默认口径
   try {
-    const r = await get(`${CN_BASE}${PATH_TASKS}`, buddyHeaders(token), proxy);
+    const r = await get(`${base}${PATH_TASKS}`, buddyHeaders(token), proxy);
     for (const t of toArray(r.data?.tasks ?? r.data)) byCode.set(String(t.task_code ?? t.code ?? ""), { ...t, mp: false });
   } catch (e) { lastErr = String(e).slice(0, 200); }
   // 小程序口径（超集）
   try {
     const r = await get(
-      `${CN_BASE}${PATH_TASKS}`,
+      `${base}${PATH_TASKS}`,
       buddyHeaders(token, { "X-Client-Platform": "miniprogram" }),
       proxy,
     );
@@ -215,10 +246,13 @@ export async function buddyTaskClaim(
   instance: InstanceConfig,
   taskCode: string,
   isMp: boolean,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
   if (!taskCode) return { ok: false, error: "缺少 task_code" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   const proxy = instance.proxy ?? "";
   const path = `/activity/growth/tasks/${encodeURIComponent(taskCode)}/claim`;
   const webHeaders = buddyHeaders(token);
@@ -226,7 +260,7 @@ export async function buddyTaskClaim(
   if (isMp) {
     try {
       const r = await post(
-        `${CN_BASE}${path}`,
+        `${base}${path}`,
         {},
         buddyHeaders(token, { "X-Client-Platform": "miniprogram" }),
         proxy,
@@ -246,11 +280,14 @@ export async function buddyTaskClaim(
 /** 连登状态（连签天数 + 补签卡 + 兑换状态，一响应三用途） */
 export async function buddyStreak(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await get(`${CN_BASE}${PATH_STREAK}`, buddyHeaders(token), instance.proxy ?? "");
+    const r = await get(`${base}${PATH_STREAK}`, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
@@ -260,11 +297,14 @@ export async function buddyStreak(
 /** 抽奖次数余额 */
 export async function buddyLotteryChances(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await get(`${CN_BASE}${PATH_LOTTERY_CHANCES}`, buddyHeaders(token), instance.proxy ?? "");
+    const r = await get(`${base}${PATH_LOTTERY_CHANCES}`, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
@@ -274,11 +314,14 @@ export async function buddyLotteryChances(
 /** 抽奖一次 */
 export async function buddyLotteryDraw(
   instance: InstanceConfig,
+  cfgRealm?: string,
 ): Promise<BuddyResult> {
   const token = (instance.apiKey ?? "").trim();
   if (!token) return { ok: false, error: "实例缺少 apiKey（access token）" };
+  const realm = buddyRealmOf(instance, cfgRealm);
+  const base = baseOf(realm);
   try {
-    const r = await post(`${CN_BASE}${PATH_LOTTERY_DRAW}`, {}, buddyHeaders(token), instance.proxy ?? "");
+    const r = await post(`${base}${PATH_LOTTERY_DRAW}`, {}, buddyHeaders(token), instance.proxy ?? "");
     return { ok: true, data: r.data, raw: r.raw };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
