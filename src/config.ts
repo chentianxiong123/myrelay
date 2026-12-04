@@ -61,6 +61,26 @@ export interface TemplateConfig {
   ide_version?: string;
   /** 该模板暴露的模型列表 */
   models?: string[];
+  /**
+   * 模板级「成长中心」动作（签到 / 积分 / 额度 / 任务领奖）。
+   * 面板据此在实例卡片上渲染按钮 → 调 /api/provider/action（providerActions 里同名实现）。
+   * 这类动作不写回实例字段，只把结果展示出来（与 fields[].action 的「换票」不同）。
+   */
+  actions?: TemplateAction[];
+}
+
+/** 一个模板级动作的声明 */
+export interface TemplateAction {
+  /** 后端动作注册名（providerActions[template][name]） */
+  name: string;
+  /** 按钮文案，如「每日签到」 */
+  label: string;
+  /** 动作分组（面板按组分区展示）：签到 / 积分 / 任务 / 账号 */
+  group?: string;
+  /** 是否为写操作（领取类动作，UI 上标黄/二次确认） */
+  mutating?: boolean;
+  /** 动作需要的额外参数（面板按需弹输入） */
+  params?: { key: string; label: string; placeholder?: string }[];
 }
 
 /** 实例 = 模板的一次具体实现（想开几个开几个） */

@@ -4,6 +4,7 @@ import {
   PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle,
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
+import GrowthCenter from '@/components/GrowthCenter'
 import { PageHeader } from '@/components/PageHeader'
 import ModelManager from '@/components/ModelManager'
 import { api } from '@/lib/api'
@@ -724,6 +725,14 @@ export default function Providers() {
                 {actionError && <div className="mt-1 text-[11px] text-red-400">{actionError}</div>}
               </div>
             ))}
+
+            {(selectedTemplate.actions?.length ?? 0) > 0 && (
+              <GrowthCenter
+                templateType={selectedTemplate.type}
+                instanceId={selected.id}
+                actions={selectedTemplate.actions ?? []}
+              />
+            )}
 
             <div>
               <label className="mb-1 block text-xs text-gray-400" title="命名池优先于内联代理；选择后内联代理禁用">命名代理池</label>

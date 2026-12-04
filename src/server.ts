@@ -205,6 +205,8 @@ export function createServer(cfg: AppConfig) {
             fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
             keyUrl: t.keyUrl ?? "",
             noKeyRequired: t.noKeyRequired ?? false,
+            // 成长中心动作声明（签到/积分/额度/任务领奖）→ 面板据此渲染按钮
+            actions: t.actions ?? [],
           }));
           const gatewayAuth = { enabled: gatewayKeys.length > 0, keyCount: gatewayKeys.length };
           const gw = router.status();
