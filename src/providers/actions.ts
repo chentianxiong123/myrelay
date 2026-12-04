@@ -7,12 +7,41 @@
  * `result` 里与 targetField 同名的值写回实例表单。
  */
 
+import { loadConfig } from "../config.ts";
+import type { InstanceConfig } from "../config.ts";
+import {
+  traeCheckinStatus, traeCheckinClaim, traeEntitlement, traePayStatus,
+} from "./trae-growth.ts";
+import {
+  buddyResource, buddyCheckin, buddyClaimGift, buddyCheckinStatus,
+  buddyTasks, buddyTaskClaim, buddyStreak, buddyLotteryChances, buddyLotteryDraw,
+} from "./buddy-growth.ts";
+
 export type ProviderAction = (
   body: Record<string, any>,
 ) => Promise<{ ok: true; result: Record<string, any> } | { ok: false; error: string }>;
 
 export const providerActions: Record<string, Record<string, ProviderAction>> = {
   dumate: { exchange: dumateExchange },
+  trae: {
+    growth: traeActionGrowth,
+    checkin_status: traeActionCheckinStatus,
+    checkin_claim: traeActionCheckinClaim,
+    entitlement: traeActionEntitlement,
+    pay_status: traeActionPayStatus,
+  },
+  codebuddy: {
+    growth: buddyActionGrowth,
+    resource: buddyActionResource,
+    checkin: buddyActionCheckin,
+    checkin_status: buddyActionCheckinStatus,
+    claim_gift: buddyActionClaimGift,
+    tasks: buddyActionTasks,
+    task_claim: buddyActionTaskClaim,
+    streak: buddyActionStreak,
+    lottery_chances: buddyActionLotteryChances,
+    lottery_draw: buddyActionLotteryDraw,
+  },
 };
 
 export async function runProviderAction(
@@ -61,4 +90,176 @@ async function dumateExchange(body: Record<string, any>): Promise<{ ok: true; re
     }
   }
   return { ok: false, error: "所有候选域都无法换取 token，检查 cookie 与网络" };
+}
+/* ────────────────────────────────────────────────────────────────────────────
+ * 成长中心动作（签到 / 积分 / 额度 / 任务领奖）
+ *
+ * 动作需要「一个具体实例」的凭据（access token），所以 body 里带 instanceId；
+ * 没带时退化为「取该模板第一个启用的实例」。
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** 按 instanceId（可选）+ template 找实例；找不到就抛错（调用方转成 error） */
+function resolveInstance(template: string, body: Record<string, any>): InstanceConfig {
+  const cfg = loadConfig();
+  const wantedId = String(body.instanceId ?? body.id ?? "").trim();
+  const pool = (cfg.instances ?? []).filter(i => i.template === template);
+  if (!pool.length) throw new Error(`没有 ${template} 实例，先在面板添加并填 access token`);
+  if (wantedId) {
+    const hit = pool.find(i => i.id === wantedId);
+    if (!hit) throw new Error(`找不到实例 ${wantedId}（模板 ${template}）`);
+    return hit;
+  }
+  const enabled = pool.find(i => i.enabled);
+  return enabled ?? pool[0];
+}
+
+/* ── Trae ─────────────────────────────────────────────────────────────────── */
+
+async function traeActionCheckinStatus(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("trae", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const cfg = loadConfig();
+  const r = await traeCheckinStatus(inst, cfg.templates?.trae?.realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function traeActionCheckinClaim(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("trae", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const cfg = loadConfig();
+  const r = await traeCheckinClaim(inst, cfg.templates?.trae?.realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function traeActionEntitlement(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("trae", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const cfg = loadConfig();
+  const r = await traeEntitlement(inst, cfg.templates?.trae?.realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function traeActionPayStatus(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("trae", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const cfg = loadConfig();
+  const r = await traePayStatus(inst, cfg.templates?.trae?.realm);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+/* ── CodeBuddy / WorkBuddy ───────────────────────────────────────────────── */
+
+async function buddyActionResource(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyResource(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionCheckin(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyCheckin(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionCheckinStatus(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyCheckinStatus(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionClaimGift(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyClaimGift(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionTasks(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyTasks(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionTaskClaim(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const code = String(body.taskCode ?? body.task_code ?? "").trim();
+  const r = await buddyTaskClaim(inst, code, body.mp === true || body.isMp === true);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionStreak(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyStreak(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionLotteryChances(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyLotteryChances(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+async function buddyActionLotteryDraw(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const r = await buddyLotteryDraw(inst);
+  return r.ok ? { ok: true, result: r as Record<string, any> } : { ok: false, error: r.error ?? "未知错误" };
+}
+
+/* ── 成长中心聚合面板：一次拉全部状态（面板渲染用） ─────────────────────── */
+
+/** Trae 成长中心聚合：签到状态 + 权益 + 支付状态（各接口独立失败，不互相牵连） */
+async function traeActionGrowth(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("trae", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const cfg = loadConfig();
+  const realm = cfg.templates?.trae?.realm;
+  const [status, ent, pay] = await Promise.all([
+    traeCheckinStatus(inst, realm),
+    traeEntitlement(inst, realm),
+    traePayStatus(inst, realm),
+  ]);
+  return {
+    ok: true,
+    result: {
+      instanceId: inst.id,
+      template: "trae",
+      realm: realm ?? "cn",
+      checkin: status,
+      entitlement: ent,
+      pay_status: pay,
+    },
+  };
+}
+
+/** CodeBuddy 成长中心聚合：额度 + 签到状态 + 连登 + 任务 + 抽奖次数 */
+async function buddyActionGrowth(body: Record<string, any>) {
+  let inst: InstanceConfig;
+  try { inst = resolveInstance("codebuddy", body); } catch (e) { return { ok: false, error: String(e).slice(0, 200) }; }
+  const [resource, checkin, streak, tasks, chances] = await Promise.all([
+    buddyResource(inst),
+    buddyCheckinStatus(inst),
+    buddyStreak(inst),
+    buddyTasks(inst),
+    buddyLotteryChances(inst),
+  ]);
+  return {
+    ok: true,
+    result: {
+      instanceId: inst.id,
+      template: "codebuddy",
+      resource,
+      checkin,
+      streak,
+      tasks,
+      lottery_chances: chances,
+    },
+  };
 }

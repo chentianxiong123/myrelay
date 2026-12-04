@@ -76,6 +76,14 @@ export interface TemplateInfo {
   keyUrl?: string;
   /** 该上游免密钥即可用（后端声明，别在前端硬编码供应商名） */
   noKeyRequired?: boolean;
+  /** 成长中心动作声明（签到 / 积分 / 额度 / 任务领奖） */
+  actions?: Array<{
+    name: string
+    label: string
+    group?: string
+    mutating?: boolean
+    params?: Array<{ key: string; label: string; placeholder?: string }>
+  }>
 }
 
 export interface InstanceInfo {
