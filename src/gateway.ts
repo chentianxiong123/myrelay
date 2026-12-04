@@ -40,7 +40,7 @@ export class Gateway {
     public cooldownMs: number = 30000,
     sticky?: Partial<StickyConfig>,
     seedSticky?: Map<string, StickyEntry>,
-    public quotaCooldownMs: number = 900000,
+    public quotaCooldownMs: number = 3600000,
   ) {
     this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
@@ -93,12 +93,25 @@ export class Gateway {
       const bound = this.sticky.get(session);
       const valid = bound && now - bound.pinnedAt < this.stickyCfg.ttlSeconds * 1000;
       const inst = valid ? pool.find(i => i.id === bound.instanceId) : undefined;
-      chosen = inst ?? pool[Math.floor(Math.random() * pool.length)];
+      // pin 有效 → 沿用并续期；无效/失败解绑 → 确定性迁移（pickReplacement），不是随机撞
+      chosen = inst ?? this.pickReplacement(pool);
       // 命中刷新 pin（TTL 续期）；未命中/过期则打新 pin
       if (inst && bound) this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
       else this.pin(session, chosen.id);
     }
     return chosen;
+  }
+
+  /**
+   * 会话失效/失败后的确定性重选（不随机撞）：
+   *   1. 优先「keyed」实例（apiKey/apiKeys 非空 = 真实配额，如 opencodezen 的 oz-key）——确定性取第一个；
+   *   2. 无 keyed → 按轮询顺序取（确定性）。
+   * 这样额度耗尽的出口被健康池排除后，会话确定性迁到 keyed 出口并黏住（pin 刷新），不会回去试死出口。
+   */
+  private pickReplacement(pool: InstanceConfig[]): InstanceConfig {
+    const keyed = pool.filter(i => i.apiKey || (i.apiKeys && i.apiKeys.length > 0));
+    if (keyed.length) return keyed[0];
+    return pool[this.rrIndex++ % pool.length];
   }
 
   /** 配额/限流错误（429/402/403）：额度耗尽或限流，隔离更久，避免反复打到没额的出口 */
@@ -110,7 +123,7 @@ export class Gateway {
   fail(session: string | undefined, instanceId: string, status?: number): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    // 配额/限流 → 长冷却（默认 15 分钟）；普通失败 → 短冷却（默认 30s）
+    // 配额/限流 → 长冷却（默认 1 小时=额度窗口，实例被移出轮换）；普通失败 → 短冷却（默认 30s）
     h.cooldownUntil = Date.now() + (Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs);
     this.health.set(instanceId, h);
     if (session && this.sticky.get(session)?.instanceId === instanceId) this.sticky.delete(session);

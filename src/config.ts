@@ -198,7 +198,7 @@ export interface AppConfig {
   strategy: "sticky" | "round-robin";
   /** 实例失败冷却时长（毫秒） */
   cooldownMs: number;
-  /** 配额/限流错误（429/402/403）的冷却时长（毫秒）；默认 15 分钟，避免反复打到额度耗尽的出口 */
+  /** 配额/限流错误（429/402/403）的冷却时长（毫秒）；默认 1 小时（额度窗口），把额度耗尽的出口移出轮换 */
   quotaCooldownMs?: number;
   /** 黏性会话缓存（学 cpa：TTL + 容量上限，可配置） */
   sticky: StickyConfig;
@@ -293,7 +293,7 @@ export function loadConfig(): AppConfig {
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
-    quotaCooldownMs: raw.quotaCooldownMs ?? 900000,
+    quotaCooldownMs: raw.quotaCooldownMs ?? 3600000,
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),
     templates,
