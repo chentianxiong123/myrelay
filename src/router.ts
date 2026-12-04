@@ -115,7 +115,7 @@ export class Router {
     const ms = Math.round(performance.now() - t0);
     logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
-    else this.gateway.fail(session, resolved.instance.id, result.status, instances);
+    else this.gateway.fail(session, resolved.instance.id, result.status);
     return result;
   }
 

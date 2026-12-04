@@ -110,30 +110,16 @@ export class Gateway {
     return status === 429 || status === 402 || status === 403;
   }
 
-  /**
-   * 实例失败 → 冷却；若它是当前会话黏性绑定的实例，把 pin 标记 failed（下次 select 确定性迁移，不回去试死出口）。
-   * 配额/限流错误（429/402/403）：免费层共享额度耗尽 → 同模板所有「无 key」免费实例一起冷却（避免混着访问：新会话不再落到已没额的免费层）。
-   */
-  fail(session: string | undefined, instanceId: string, status?: number, instances?: InstanceConfig[]): void {
-    const quota = Gateway.isQuotaError(status);
-    const failed = instances?.find(i => i.id === instanceId);
-    const coolIds = new Set<string>([instanceId]);
-    // 免费层共享额度：一个免费实例 429 → 同模板所有匿名实例一起移出轮换（它们打的是同一份免费额度）
-    if (quota && failed && instances) {
-      for (const i of instances) {
-        if (i.template === failed.template && !i.apiKey && !(i.apiKeys && i.apiKeys.length > 0)) coolIds.add(i.id);
-      }
-    }
-    const now = Date.now();
-    for (const id of coolIds) {
-      const h = this.health.get(id) ?? { cooldownUntil: 0, fails: 0 };
-      h.fails++;
-      h.cooldownUntil = now + (quota ? this.quotaCooldownMs : this.cooldownMs);
-      this.health.set(id, h);
-      if (session && this.sticky.get(session)?.instanceId === id) {
-        const p = this.sticky.get(session)!;
-        this.sticky.set(session, { instanceId: p.instanceId, pinnedAt: p.pinnedAt, failed: true });
-      }
+  /** 实例失败 → 冷却；若它是当前会话黏性绑定的实例，把 pin 标记 failed（下次 select 确定性迁移，不回去试死出口） */
+  fail(session: string | undefined, instanceId: string, status?: number, _instances?: InstanceConfig[]): void {
+    const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
+    h.fails++;
+    // 配额/限流 → 长冷却（默认 1 小时=额度窗口，实例被移出轮换）；普通失败 → 短冷却（默认 30s）
+    h.cooldownUntil = Date.now() + (Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs);
+    this.health.set(instanceId, h);
+    if (session && this.sticky.get(session)?.instanceId === instanceId) {
+      const p = this.sticky.get(session)!;
+      this.sticky.set(session, { instanceId: p.instanceId, pinnedAt: p.pinnedAt, failed: true });
     }
   }
 
