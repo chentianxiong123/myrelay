@@ -35,6 +35,44 @@ export function countDistinctModels(models: { id: string; owned_by: string }[]):
   return seen.size;
 }
 
+
+
+/**
+ * 解析 mihomo config.yaml 的 `listeners:` 块（行级，无 yaml 依赖）。
+ * 兼容缩进块序列与非缩进（indentless）块序列两种风格。
+ * 返回 [{ name, port, proxy }]，proxy = 该监听器固定的出站节点名。
+ */
+function parseMihomoListeners(text: string): { name: string; port: number; proxy: string }[] {
+  const out: { name: string; port: number; proxy: string }[] = [];
+  const lines = text.split("\n");
+  let i = 0;
+  while (i < lines.length && lines[i].trim() !== "listeners:") i++;
+  if (i >= lines.length) return out;
+  i++;
+  const unq = (s: string) => (s.length >= 2 && ((s[0] === "'" && s[s.length - 1] === "'") || (s[0] === '"' && s[s.length - 1] === '"')) ? s.slice(1, -1) : s);
+  let cur: { name: string; port: number; proxy: string } | null = null;
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t) continue;
+    // 顶层新键（非 `-` 开头、无缩进）= listeners 块结束
+    if (!/^\s/.test(line) && !t.startsWith("-") && /^[A-Za-z0-9_-]+:/.test(t)) {
+      if (cur) { out.push(cur); cur = null; }
+      break;
+    }
+    if (t.startsWith("- name:")) {
+      if (cur) out.push(cur);
+      cur = { name: unq(t.slice(7).trim()), port: 0, proxy: "" };
+    } else if (cur && t.startsWith("port:")) {
+      cur.port = parseInt(t.slice(5).trim(), 10) || 0;
+    } else if (cur && t.startsWith("proxy:")) {
+      cur.proxy = unq(t.slice(6).trim());
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 /**
  * Bun.serve 入口。上游响应体原样管道给下游，不做任何缓冲——SSE 才能实时流。
  */
@@ -398,6 +436,38 @@ export function createServer(cfg: AppConfig) {
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
           return json(200, { ok: true, pool, applied });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
+
+      // 同步最新 mihomo 配置：读 mihomo config.yaml 的 listeners，导入/更新为代理池。
+      // 每个 listener 一个池（名=节点名，http://127.0.0.1:<port>），并确保「本机」直连池。
+      if (req.method === "POST" && path === "/api/proxy-pool/sync-mihomo") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const cfgPath = join(projectRoot(), "config.json");
+        try {
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.proxyPools = raw.proxyPools ?? {};
+          const mihomoPath = String(body.path ?? "").trim() || "/etc/mihomo/config.yaml";
+          const mihomoText = readFileSync(mihomoPath, "utf8");
+          const listeners = parseMihomoListeners(mihomoText);
+          if (!listeners.length) return json(400, { error: "no listeners found", path: mihomoPath });
+          let created = 0, updated = 0;
+          for (const l of listeners) {
+            const pname = String(l.proxy ?? "").trim() || String(l.name ?? "").trim();
+            if (!pname || !l.port) continue;
+            const pool = { proxyUrl: `http://127.0.0.1:${l.port}`, type: "http", isActive: true, strictProxy: false, noProxy: "" };
+            if (raw.proxyPools[pname]) { updated++; Object.assign(raw.proxyPools[pname], pool); }
+            else { created++; raw.proxyPools[pname] = pool; }
+          }
+          if (!raw.proxyPools["本机"]) {
+            raw.proxyPools["本机"] = { proxyUrl: "本机", type: "http", isActive: true, strictProxy: false, noProxy: "" };
+            created++;
+          }
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          reloadRuntime();
+          return json(200, { ok: true, created, updated, total: listeners.length, pools: Object.keys(raw.proxyPools).length });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
