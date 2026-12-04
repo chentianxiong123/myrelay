@@ -10,8 +10,8 @@ import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
 import { runProviderAction } from "./providers/actions.ts";
 
-export function buildRouter(cfg: AppConfig): Router {
-  return new Router(cfg);
+export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
+  return new Router(cfg, seedSticky);
 }
 
 function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
@@ -78,7 +78,9 @@ export function createServer(cfg: AppConfig) {
     liveCfg = next;
     configureStats(next.stats);
     configureLogLevel(next.logLevel);
-    router = buildRouter(next);
+    // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
+    const seedSticky = router?.gateway?.stickyMap;
+    router = buildRouter(next, seedSticky);
     gatewayKeys = gatewayKeysOf(next);
     return next;
   };

@@ -1,7 +1,7 @@
 import type { ChatResult, Template } from "./provider.ts";
 import type { AppConfig, InstanceConfig } from "./config.ts";
 import { isLocalProxy } from "./config.ts";
-import { Gateway } from "./gateway.ts";
+import { Gateway, type StickyEntry } from "./gateway.ts";
 import { logRequest } from "./monitor.ts";
 import { OpencodeZenTemplate } from "./providers/opencodezen.ts";
 import { OpenAITemplate } from "./providers/openai.ts";
@@ -49,12 +49,12 @@ export class Router {
   readonly gateway: Gateway;
   readonly cfg: AppConfig;
 
-  constructor(cfg: AppConfig) {
+  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>) {
     this.cfg = cfg;
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
-    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky);
+    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky);
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */
