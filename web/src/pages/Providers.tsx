@@ -16,6 +16,9 @@ import {
 import type { InstanceFilter, TemplateFilter, TemplateSummary } from '@/lib/providers'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
 
+/** 支持浏览器 OAuth 登录（免下载客户端）的模板类型 */
+const OAUTH_PROVIDERS = ['qoder', 'codebuddy', 'trae', 'nous', 'minimax-code', 'minimax-code-global', 'kimi']
+
 function Toggle({ on, disabled, label, onClick }: {
   on: boolean
   disabled?: boolean
@@ -727,7 +730,7 @@ export default function Providers() {
               </div>
             ))}
 
-            {(['qoder', 'codebuddy', 'trae'].includes(selectedTemplate.type)) && (
+            {OAUTH_PROVIDERS.includes(selectedTemplate.type) && (
               <OAuthLogin
                 templateType={selectedTemplate.type}
                 instanceId={selected.id}

@@ -27,6 +27,7 @@ export default function OAuthLogin({
   const [handle, setHandle] = useState('')
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  const [callbackUrl, setCallbackUrl] = useState('')
 
   async function start() {
     setErr(''); setMsg(''); setPhase('started')
@@ -47,7 +48,10 @@ export default function OAuthLogin({
     if (!handle) { setErr('没有登录句柄，请重新发起'); return }
     setPhase('polling'); setErr(''); setMsg('正在取票…')
     try {
-      const r = await api.providerAction(templateType, 'oauth_poll', { instanceId, handle, region })
+      const r = await api.providerAction(templateType, 'oauth_poll', {
+        instanceId, handle, region,
+        ...(callbackUrl.trim() ? { callbackUrl: callbackUrl.trim() } : {}),
+      })
       if (!r.ok) { setErr(r.error ?? '取票失败'); setPhase('started'); return }
       const st = r.result?.status
       if (st === 'pending') {
@@ -90,6 +94,19 @@ export default function OAuthLogin({
             <div className="break-all rounded bg-gray-950/60 px-2 py-1 text-[11px] text-emerald-300">
               <a href={url} target="_blank" rel="noreferrer" className="underline">打开授权页面 ↗</a>
               <div className="mt-1 select-all text-gray-500">{url}</div>
+            </div>
+          )}
+          {templateType === 'trae' && (
+            <div>
+              <label className="mb-1 block text-[11px] text-gray-500">
+                浏览器跳到 127.0.0.1 打不开时，把地址栏整条 URL 粘到这里
+              </label>
+              <input
+                value={callbackUrl}
+                onChange={e => setCallbackUrl(e.target.value)}
+                placeholder="http://127.0.0.1:18080/authorize?..."
+                className="w-full rounded border border-gray-700 bg-gray-900 px-2 py-1 text-[11px] font-mono"
+              />
             </div>
           )}
           <div className="flex gap-1.5">
