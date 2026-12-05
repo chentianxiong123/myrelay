@@ -121,5 +121,6 @@ export interface ConfigResponse {
     models: Array<{ id: string; enabled: boolean }>;
   }>;
   stickyCount: number;
+
 }
 

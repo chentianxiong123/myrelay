@@ -448,8 +448,11 @@ export default function SettingsPage() {
           <div className="text-sm font-semibold text-gray-300 mb-2">接口地址</div>
           <div className="space-y-2">
             <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/chat/completions</code>
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/embeddings<span className="text-gray-500">　文本嵌入（OpenAI 兼容，走供应商实例出口）</span></code>
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/search<span className="text-gray-500">　Web 搜索（聚合端口，provider 选供应商：ddg/bing/searxng 免密钥，brave/tavily/exa/serper/google-pse 需 key）</span></code>
             <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/messages<span className="text-gray-500">　Claude 协议</span></code>
             <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/responses<span className="text-gray-500">　Responses 协议</span></code>
+            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/api/mcp<span className="text-gray-500">　MCP 工具（search）</span></code>
             <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">GET&nbsp; {window.location.origin}/v1/models</code>
           </div>
         </div>
