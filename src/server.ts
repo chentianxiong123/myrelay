@@ -12,7 +12,7 @@ import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from ".
 import { runProviderAction } from "./providers/actions.ts";
 import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
-import { SEARCH_TOOL_CATALOG, catalogSummary, catalogDetail } from "./mcp-catalog.ts";
+import { SEARCH_TOOL_CATALOG, catalogToolDescription } from "./mcp-catalog.ts";
 
 export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
   return new Router(cfg, seedSticky);
@@ -220,62 +220,30 @@ export function createServer(cfg: AppConfig) {
   };
 
   /**
-   * MCP 工具：渐进式暴露。
-   * tools/list 里只放 11 个轻量条目（10 个 search_<provider> + get_tool_schema），
-   * 每个 search 工具的 description 是一句话摘要、inputSchema 只含 query/max_results；
-   * 调用 get_tool_schema(tool) 才返回该工具完整 schema + nativeFields + quota。
-   * 这样一个供应商 = 一个 MCP 工具，完整元数据按需索取，不塞常驻上下文。
+   * MCP 工具：一步式渐进暴露。
+   * 每个供应商 = 一个工具，完整能力（描述 + 全参数 schema + 额度 + 原生字段）在 tools/list 时
+   * 一次性给出，客户端 list 完即可直接调用——不再需要 get_tool_schema 中间调用。
+   * 一个供应商 = 一个 MCP 工具，避免「一个 search + provider 参数」的工具名不精确问题。
    */
-  const mcpTools = (): McpTool[] => {
-    const catalogTools: McpTool[] = SEARCH_TOOL_CATALOG.map(entry => ({
-      name: entry.name,
-      description: entry.summary,
-      inputSchema: {
-        type: "object",
-        properties: { query: { type: "string", description: "搜索词" }, max_results: { type: "number", description: "结果数 1-10（默认 5）" } },
-        required: ["query"],
-      },
-      async call(args) {
-        const provider = entry.name.slice("search_".length);
-        const query = String(args.query ?? "").trim();
-        if (!query) throw new Error("query is required");
-        const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
-        // 把目录工具的专属参数透传给 provider（extra）
-        const extra: Record<string, unknown> = {};
-        for (const k of ["search_type", "include_answer", "search_depth", "include_domains", "exclude_domains", "topic", "type", "category", "instances"]) {
-          if (args[k] !== undefined) extra[k] = args[k];
-        }
-        const r = await runSearch(provider, query, maxResults, undefined, extra);
-        if (r.status !== 200) throw new Error(r.error ?? `search failed: ${r.status}`);
-        return { provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via };
-      },
-    }));
-    const schemaTool: McpTool = {
-      name: "get_tool_schema",
-      description: "渐进式元数据：给一个 search_<provider> 工具名，返回它的完整 inputSchema、原生返回字段（nativeFields）、免费额度/认证说明。调用具体搜索工具前先调用本工具了解其能力与专属参数。\n可用工具:\n" + catalogSummary(),
-      inputSchema: {
-        type: "object",
-        properties: { tool: { type: "string", description: "search_<provider> 工具名（如 search_tavily）" } },
-        required: ["tool"],
-      },
-      async call(args) {
-        const name = String(args.tool ?? "").trim();
-        const entry = catalogDetail(name);
-        if (!entry) throw new Error(`unknown tool: ${name}（可用：${SEARCH_TOOL_CATALOG.map(e => e.name).join(", ")}）`);
-        const detail = entry.detail;
-        return {
-          tool: name,
-          description: detail.description,
-          inputSchema: detail.inputSchema,
-          nativeFields: detail.nativeFields,
-          quota: detail.quota,
-          keyUrl: detail.keyUrl,
-          noAuth: detail.noAuth,
-        };
-      },
-    };
-    return [schemaTool, ...catalogTools];
-  };
+  const mcpTools = (): McpTool[] => SEARCH_TOOL_CATALOG.map(entry => ({
+    name: entry.name,
+    description: catalogToolDescription(entry),
+    inputSchema: entry.detail.inputSchema,
+    async call(args) {
+      const provider = entry.name.slice("search_".length);
+      const query = String(args.query ?? "").trim();
+      if (!query) throw new Error("query is required");
+      const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
+      // 专属参数（渐进暴露里声明过的）透传给 provider（extra）
+      const extra: Record<string, unknown> = {};
+      for (const k of ["search_type", "include_answer", "search_depth", "include_domains", "exclude_domains", "topic", "type", "category", "instances"]) {
+        if (args[k] !== undefined) extra[k] = args[k];
+      }
+      const r = await runSearch(provider, query, maxResults, undefined, extra);
+      if (r.status !== 200) throw new Error(r.error ?? `search failed: ${r.status}`);
+      return { provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via };
+    },
+  }));
 
   const server = Bun.serve({
     hostname: liveCfg.bind,
