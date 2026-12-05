@@ -10,7 +10,7 @@ import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "./protocols/claude.ts";
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols/responses.ts";
 import { runProviderAction } from "./providers/actions.ts";
-import { searchDuckDuckGo } from "./search.ts";
+import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
 
 export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
@@ -163,26 +163,72 @@ export function createServer(cfg: AppConfig) {
     return gatewayKeys.includes(bearer) || (xkey !== "" && gatewayKeys.includes(xkey));
   };
 
-  /** 搜索出口：取一个启用的 websearch 实例（round-robin），解析 proxyPool → 代理 URL */
-  let searchIdx = 0;
-  const searchEgress = (): { proxy: string; ipFamily?: "auto" | "ipv4" | "ipv6"; strictProxy?: boolean; noProxy?: string } => {
-    const list = liveCfg.instances.filter(i => i.template === "websearch" && i.enabled === true);
-    if (!list.length) return { proxy: "" };
-    const inst = list[searchIdx++ % list.length];
+  /** 解析某个搜索实例的出口（命名池优先 → 内联 proxy；ipFamily/strictProxy/noProxy 同实例） */
+  const searchEgressFor = (inst: any): { proxy: string; ipFamily?: "auto" | "ipv4" | "ipv6"; strictProxy?: boolean; noProxy?: string } => {
     const pool = inst.proxyPool ? liveCfg.proxyPools?.[inst.proxyPool] : undefined;
     const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
-    return { proxy: usable?.proxyUrl ?? inst.proxy ?? "", ipFamily: inst.ipFamily, strictProxy: usable?.strictProxy, noProxy: inst.noProxy };
+    return {
+      proxy: usable?.proxyUrl ?? inst.proxy ?? "",
+      ipFamily: inst.ipFamily,
+      strictProxy: inst.strictProxy ?? usable?.strictProxy,
+      noProxy: inst.noProxy,
+    };
   };
 
-  /** MCP 工具：search（DDG 匿名免费）+ embed（转发上游） */
+  /** 搜索实例的 API key：单 key 或 key 池轮询 */
+  const searchKeyFor = (inst: any): string => {
+    if (typeof inst.apiKey === "string" && inst.apiKey) return inst.apiKey;
+    if (Array.isArray(inst.apiKeys) && inst.apiKeys.length) return String(router.gateway.pickKey(inst.id, inst.apiKeys) ?? "");
+    return "";
+  };
+
+  /**
+   * 聚合搜索主流程（/v1/search 与 MCP search 工具共用）：
+   * provider = 供应商 id；实例（= 该供应商的连接）多出时按 gateway 加权选取，失败换下一个。
+   */
+  const runSearch = async (providerId: string, query: string, maxResults: number, searchType?: string) => {
+    const provider = getSearchProvider(providerId);
+    if (!provider) return { status: 400, error: `unknown search provider: ${providerId}` };
+    const pool = liveCfg.instances.filter(i => i.template === providerId && i.enabled === true);
+    const usable = provider.noAuth ? pool : pool.filter(i => searchKeyFor(i) !== "");
+    if (!usable.length) {
+      return { status: 400, error: provider.noAuth
+        ? `provider ${providerId} 没有启用的实例（面板「供应商」页添加）`
+        : `provider ${providerId} 没有可用凭证（实例未配 API Key）` };
+    }
+    const session = `search:${providerId}`;
+    const tried = new Set<string>();
+    let lastErr = "";
+    for (let attempt = 0; attempt < Math.min(usable.length, 3); attempt++) {
+      const inst = router.gateway.select(session, usable.filter(i => !tried.has(i.id)));
+      if (!inst) break;
+      tried.add(inst.id);
+      try {
+        const out = await provider.search(query, maxResults, {
+          egress: searchEgressFor(inst),
+          apiKey: searchKeyFor(inst),
+          extra: { ...(inst as unknown as Record<string, unknown>), ...(searchType ? { search_type: searchType } : {}) },
+        });
+        router.gateway.ok(inst.id);
+        return { status: 200, provider: providerId, query, results: out.results, totalResults: out.totalResults, via: inst.id };
+      } catch (e) {
+        lastErr = String(e).slice(0, 200);
+        router.gateway.fail(session, inst.id);
+      }
+    }
+    return { status: 502, error: `search failed: ${lastErr}` };
+  };
+
+  /** MCP 工具：search（provider 参数选供应商，默认 duckduckgo）。嵌入是 REST，不是 MCP。 */
   const mcpTools = (): McpTool[] => [
     {
       name: "search",
-      description: "Web search（DuckDuckGo，匿名免费，走出口）。",
+      description: "Web search。provider: duckduckgo/bing/searxng（免密钥）或 serper/brave-search/tavily/exa/google-pse（需面板配 key），默认 duckduckgo。",
       inputSchema: {
         type: "object",
         properties: {
           query: { type: "string", description: "搜索词" },
+          provider: { type: "string", description: "搜索供应商 id（默认 duckduckgo）" },
           max_results: { type: "number", description: "结果数 1-10，默认 5" },
         },
         required: ["query"],
@@ -190,31 +236,11 @@ export function createServer(cfg: AppConfig) {
       async call(args) {
         const query = String(args.query ?? "").trim();
         if (!query) throw new Error("query is required");
+        const provider = String(args.provider ?? "duckduckgo").trim() || "duckduckgo";
         const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
-        const results = await searchDuckDuckGo(query, searchEgress(), maxResults);
-        return { provider: "duckduckgo", query, results };
-      },
-    },
-    {
-      name: "embed",
-      description: "文本嵌入（OpenAI 兼容，转发上游 /embeddings）。",
-      inputSchema: {
-        type: "object",
-        properties: {
-          model: { type: "string", description: "嵌入模型" },
-          input: { type: ["string", "array"], items: { type: "string" }, description: "文本或文本数组" },
-        },
-        required: ["model", "input"],
-      },
-      async call(args) {
-        const model = String(args.model ?? "");
-        if (!model) throw new Error("model is required");
-        const resolved = router.pick(model, "mcp");
-        if (!resolved) throw new Error(`unknown model: ${model}`);
-        const result = await router.embed(resolved, { model, input: args.input }, "mcp");
-        if (result.status !== 200 || !result.body) throw new Error(`embed failed: ${result.status}`);
-        const text = await new Response(result.body).text();
-        try { return JSON.parse(text); } catch { return { raw: text }; }
+        const r = await runSearch(provider, query, maxResults, args.search_type ? String(args.search_type) : undefined);
+        if (r.status !== 200) throw new Error(r.error ?? `search failed: ${r.status}`);
+        return { provider: r.provider, query, results: r.results, totalResults: r.totalResults };
       },
     },
   ];
@@ -297,14 +323,26 @@ export function createServer(cfg: AppConfig) {
           });
         }
         if (path === "/api/config") {
-          const templates = Object.entries(liveCfg.templates).map(([name, t]) => ({
-            name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
-            fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
-            keyUrl: t.keyUrl ?? "",
-            noKeyRequired: t.noKeyRequired ?? false,
-            // 成长中心动作声明（签到/积分/额度/任务领奖）→ 面板据此渲染按钮
-            actions: t.actions ?? [],
-          }));
+          // 搜索供应商合成模板：源码注册（不进 config.templates，不参与模型路由），
+          // 实例按 template=供应商 id 挂在这些"模板"下 → 面板按供应商布局展示。
+          const searchTemplates = searchProviderList().map(p => {
+            const fields: any[] = [];
+            if (!p.noAuth) fields.push({ key: "apiKey", label: "API Key", type: "password", secret: true, required: true, help: p.keyUrl ? `去 ${p.keyUrl} 申请` : "" });
+            if (p.id === "google-pse") fields.push({ key: "cx", label: "搜索引擎 ID (cx)", type: "text", required: true, help: "Programmable Search Engine 的引擎 ID" });
+            if (p.id === "searxng") fields.push({ key: "instances", label: "实例清单（逗号分隔，留空用默认）", type: "list", required: false, help: "覆盖默认公共 SearXNG 实例列表" });
+            return { name: p.id, type: "search", upstream: "", models: [], fields, keyUrl: p.keyUrl ?? "", noKeyRequired: !!p.noAuth, actions: [], help: p.help ?? "" };
+          });
+          const templates = [
+            ...Object.entries(liveCfg.templates).map(([name, t]) => ({
+              name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
+              fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
+              keyUrl: t.keyUrl ?? "",
+              noKeyRequired: t.noKeyRequired ?? false,
+              // 成长中心动作声明（签到/积分/额度/任务领奖）→ 面板据此渲染按钮
+              actions: t.actions ?? [],
+            })),
+            ...searchTemplates,
+          ];
           const gatewayAuth = { enabled: gatewayKeys.length > 0, keyCount: gatewayKeys.length };
           const gw = router.status();
           const instStats = new Map(getInstanceStats().map(s => [s.id, s]));
@@ -744,12 +782,22 @@ export function createServer(cfg: AppConfig) {
             if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
           }
           if (body.enabled !== undefined) target.enabled = !!body.enabled;
-          // 模板声明的任意额外凭据字段（realm/cosy/deviceId/cookie/...）都允许写；
-          // boolean 按布尔存，其余按字符串存（避免 "false" 变成真值）。
-          const tpl = raw.templates?.[target.template];
-          for (const field of tpl?.fields ?? []) {
+          // 模板声明的任意额外凭据字段（realm/cosy/deviceId/cookie/ cx/instances...）都允许写；
+          // boolean 按布尔存，list 拆数组，其余按字符串存（避免 "false" 变成真值）。
+          // 搜索供应商是合成模板（raw.templates 里没有），字段定义从源码注册表取。
+          const searchTplUpdate = SEARCH_PROVIDERS[target.template];
+          const tplFields = raw.templates?.[target.template]?.fields
+            ?? (searchTplUpdate ? [
+              ...(searchTplUpdate.noAuth ? [] : [{ key: "apiKey", type: "password" }]),
+              ...(searchTplUpdate.id === "google-pse" ? [{ key: "cx", type: "text" }] : []),
+              ...(searchTplUpdate.id === "searxng" ? [{ key: "instances", type: "list" }] : []),
+            ] : []);
+          for (const field of tplFields) {
             if (field.key === "apiKey" || body[field.key] === undefined) continue;
-            target[field.key] = field.type === "boolean" ? body[field.key] === true : String(body[field.key]);
+            const v = body[field.key];
+            target[field.key] = field.type === "boolean" ? v === true
+              : field.type === "list" ? String(v).split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+              : String(v);
           }
           if (body.disabledModels !== undefined) {
             target.disabledModels = Array.isArray(body.disabledModels)
@@ -803,7 +851,14 @@ export function createServer(cfg: AppConfig) {
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
           const template = String(body.template ?? Object.keys(raw.templates ?? {})[0] ?? "");
-          const tpl = raw.templates?.[template];
+          // 内置工具模板（MCP 工具实例）：不写进 config.templates（不参与模型路由），只作为实例来源。
+          // 搜索供应商同理：合成模板，实例按 template=供应商 id 挂载。
+          const BUILTIN_TOOL_TEMPLATES: Record<string, { type: string; models: string[]; fields: any[] }> = {
+            websearch: { type: "websearch", models: [], fields: [] },
+          };
+          const searchTpl = SEARCH_PROVIDERS[template];
+          const tpl = raw.templates?.[template] ?? BUILTIN_TOOL_TEMPLATES[template]
+            ?? (searchTpl ? { type: "search", models: [], fields: [] } : undefined);
           if (!tpl) return json(400, { error: `unknown template: ${template}` });
           const id = String(body.id ?? `${template}-${Date.now().toString(36)}`).trim();
           if ((raw.instances ?? []).some((i: any) => i.id === id)) return json(400, { error: `duplicate id: ${id}` });
@@ -815,11 +870,14 @@ export function createServer(cfg: AppConfig) {
             proxyPool: String(body.proxyPool ?? "").trim(),
             ipFamily: body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto",
           };
-          // 模板声明的额外凭据字段（realm/cosy/deviceId/...）在添加时一并保存；
-          // boolean 按布尔存，其余按字符串存。
-          for (const field of tpl.fields ?? []) {
+          // 模板声明的额外凭据字段（realm/cosy/deviceId/ cx/instances...）在添加时一并保存；
+          // boolean 按布尔存，list 按逗号/换行拆数组，其余按字符串存。
+          for (const field of [...(tpl.fields ?? []), ...(searchTpl?.id === "google-pse" ? [{ key: "cx", type: "text" }] : []), ...(searchTpl?.id === "searxng" ? [{ key: "instances", type: "list" }] : [])]) {
             if (field.key === "apiKey" || body[field.key] === undefined) continue;
-            instance[field.key] = field.type === "boolean" ? body[field.key] === true : String(body[field.key]);
+            const v = body[field.key];
+            instance[field.key] = field.type === "boolean" ? v === true
+              : field.type === "list" ? String(v).split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+              : String(v);
           }
           raw.instances.push(instance);
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
@@ -1039,19 +1097,18 @@ export function createServer(cfg: AppConfig) {
         });
       }
 
-      /* ── /v1/search：Web 搜索（匿名免费 DDG） ── */
+      /* ── /v1/search：聚合搜索端口（provider 即选供应商，实例多出时加权+故障转移） ── */
       if (req.method === "POST" && (path === "/v1/search" || path === "/search")) {
         let body: Record<string, any>;
         try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
+        const providerId = String(body.provider ?? body.model ?? "").trim();
         const query = String(body.query ?? "").trim();
+        if (!providerId) return json(400, { error: `missing provider（供应商 id：${Object.keys(SEARCH_PROVIDERS).join(" / ")}）` });
         if (!query) return json(400, { error: "missing query" });
         const maxResults = Math.max(1, Math.min(10, Number(body.max_results ?? 5) || 5));
-        try {
-          const results = await searchDuckDuckGo(query, searchEgress(), maxResults);
-          return json(200, { provider: "duckduckgo", query, results });
-        } catch (e) {
-          return json(502, { error: `search failed: ${String(e).slice(0, 200)}` });
-        }
+        const r = await runSearch(providerId, query, maxResults, body.search_type ? String(body.search_type) : undefined);
+        if (r.status !== 200) return json(r.status, { error: r.error });
+        return json(200, { provider: r.provider, query, results: r.results, totalResults: r.totalResults, via: r.via });
       }
 
       /* ── /api/mcp：MCP 工具端点（search / embed） ── */
