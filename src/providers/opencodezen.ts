@@ -106,6 +106,44 @@ export class OpencodeZenTemplate implements Template {
       headers: out,
     };
   }
+
+  /** OpenAI 兼容嵌入：转发到上游 /embeddings（走实例的出口/代理），透传响应。 */
+  async embed(
+    model: string,
+    body: Record<string, unknown>,
+    instance: InstanceConfig,
+  ): Promise<ChatResult> {
+    const modelId = model.startsWith("opencode/") ? model.slice("opencode/".length) : model;
+    const request: Record<string, unknown> = { ...body, model: modelId };
+    const url = `${this.upstream}/embeddings`;
+    const t0 = Date.now();
+    let resp: Response;
+    let via: string | null = null;
+    try {
+      const result = await netFetch(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${instance.apiKey || "public"}`,
+        },
+        body: JSON.stringify(request),
+      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      resp = result.response;
+      via = result.via;
+    } catch (e) {
+      const err = String(e).slice(0, 120);
+      log(instance.id, model, "embed-fetch-error", err);
+      record(502, this.type, err, instance.id);
+      return { status: 502, body: null };
+    }
+    const ms = Date.now() - t0;
+    log(instance.id, model, "embed-status", resp.status, `${(ms / 1000).toFixed(2)}s`, via ? `via=${via.slice(0, 32)}` : "direct");
+    record(resp.status, this.type, undefined, instance.id);
+    const out: Record<string, string> = {};
+    const ct = resp.headers.get("content-type");
+    if (ct) out["content-type"] = ct;
+    return { status: resp.status, body: resp.body, headers: out };
+  }
 }
 
 function log(...a: unknown[]): void {
