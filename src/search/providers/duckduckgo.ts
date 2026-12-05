@@ -17,7 +17,7 @@ async function ddgSearch(query: string, maxResults: number, ctx: SearchCtx): Pro
     "accept-language": "en-US,en;q=0.9",
     "content-type": "application/x-www-form-urlencoded",
   };
-  const opts = { strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily };
+  const opts = { noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily };
   const body = `q=${encodeURIComponent(query)}`;
   // 1) 拿 cookie（202 挑战也种 cookie）
   const r1 = await netFetch(url, { method: "POST", headers: base, body }, ctx.egress.proxy || "", opts);

@@ -3,7 +3,7 @@ import { Layers, Pencil, Plug, Trash2, Upload, Zap } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 
-type Pool = { proxyUrl: string; type: string; isActive: boolean; strictProxy: boolean; noProxy: string; bound: number }
+type Pool = { proxyUrl: string; type: string; isActive: boolean; noProxy: string; bound: number }
 
 export default function ProxiesPage() {
   const [msg, setMsg] = useState('')
@@ -18,7 +18,11 @@ export default function ProxiesPage() {
   const [formUrl, setFormUrl] = useState('')
   const [formType, setFormType] = useState('http')
   const [formActive, setFormActive] = useState(true)
-  const [formStrict, setFormStrict] = useState(false)
+
+  // mihomo 同步（可配置来源：本地文件 / HTTP URL / external-controller API）
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '', secret: '', host: '127.0.0.1', prefix: '', overwrite: true })
+  const setSync = (k: string, v: any) => setSyncCfg(c => ({ ...c, [k]: v }))
 
   // 批量导入
   const [impName, setImpName] = useState('')
@@ -48,7 +52,10 @@ export default function ProxiesPage() {
       setTemplatePool(pool)
     } catch (e: any) { setMsg(`读取配置失败：${e.message}`) }
   }
-  useEffect(() => { loadPools(); loadTemplates() }, [])
+  useEffect(() => {
+    loadPools(); loadTemplates()
+    api.getMihomoSync().then(c => setSyncCfg({ ...c, secret: '' })).catch(() => {})
+  }, [])
 
   const savePool = async () => {
     const name = formName.trim()
@@ -57,10 +64,10 @@ export default function ProxiesPage() {
     setBusy('save')
     try {
       await api.saveProxyPool(name, {
-        proxyUrl: formUrl.trim(), type: formType, isActive: formActive, strictProxy: formStrict,
+        proxyUrl: formUrl.trim(), type: formType, isActive: formActive,
       })
       setMsg(`池「${name}」已保存`)
-      setEditing(null); setFormName(''); setFormUrl(''); setFormActive(true); setFormStrict(false)
+      setEditing(null); setFormName(''); setFormUrl(''); setFormActive(true)
       await loadPools()
     } catch (e: any) { setMsg(`保存失败：${e.message}`) } finally { setBusy(null) }
   }
@@ -68,15 +75,15 @@ export default function ProxiesPage() {
   const startEdit = (name: string) => {
     const p = pools[name]
     setEditing(name); setFormName(name); setFormUrl(p?.proxyUrl ?? '')
-    setFormType(p?.type === 'socks5' ? 'socks5' : 'http'); setFormActive(p?.isActive !== false); setFormStrict(p?.strictProxy === true)
+    setFormType(p?.type === 'socks5' ? 'socks5' : 'http'); setFormActive(p?.isActive !== false)
   }
-  const cancelEdit = () => { setEditing(null); setFormName(''); setFormUrl(''); setFormActive(true); setFormStrict(false) }
+  const cancelEdit = () => { setEditing(null); setFormName(''); setFormUrl(''); setFormActive(true) }
 
   const toggleActive = async (name: string) => {
     const p = pools[name]
     setBusy(name)
     try {
-      await api.saveProxyPool(name, { proxyUrl: p.proxyUrl, type: p.type, isActive: !(p.isActive !== false), strictProxy: p.strictProxy })
+      await api.saveProxyPool(name, { proxyUrl: p.proxyUrl, type: p.type, isActive: !(p.isActive !== false), noProxy: p.noProxy })
       await loadPools()
     } catch (e: any) { setMsg(`更新失败：${e.message}`) } finally { setBusy(null) }
   }
@@ -97,8 +104,8 @@ export default function ProxiesPage() {
   const syncMihomo = async () => {
     setBusy('sync')
     try {
-      const r = await api.syncMihomo()
-      setMsg(`同步 mihomo 配置：${r.total} 个监听（新建 ${r.created}，更新 ${r.updated}）`)
+      const r = await api.syncMihomo(syncCfg)
+      setMsg(`同步完成（${r.mode}）：发现 ${r.total} 个，新建 ${r.created}，更新 ${r.updated}，跳过 ${r.unchanged}`)
       await loadPools()
     } catch (e: any) { setMsg(`同步失败：${e.message}`) } finally { setBusy(null) }
   }
@@ -163,10 +170,6 @@ export default function ProxiesPage() {
           <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={formActive} onChange={e => setFormActive(e.target.checked)} className="accent-emerald-500" />启用
           </label>
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" checked={formStrict} onChange={e => setFormStrict(e.target.checked)} className="accent-emerald-500" />
-            <span className="text-xs">严格代理（连不上直接失败，不回退直连）</span>
-          </label>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={savePool} disabled={busy === 'save'}
@@ -201,16 +204,67 @@ export default function ProxiesPage() {
         </button>
       </div>
 
+      {/* mihomo 同步：可配置来源，默认折叠 */}
+      <div className="mb-4 rounded-lg border border-gray-800 bg-gray-900">
+        <button onClick={() => setSyncOpen(v => !v)} className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-gray-300 hover:text-emerald-300">
+          <span>同步 mihomo（可配置来源）</span>
+          <span className="text-xs text-gray-500">{syncOpen ? '收起 ▲' : '展开配置 ▼'}</span>
+        </button>
+        {syncOpen && <div className="space-y-3 border-t border-gray-800 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <label className="w-24 shrink-0 text-xs text-gray-400">来源模式</label>
+            <select value={syncCfg.mode} onChange={e => setSync('mode', e.target.value)} className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm">
+              <option value="file">本地/指定路径 config.yaml</option>
+              <option value="url">HTTP(S) 拉取 config.yaml</option>
+              <option value="api">external-controller REST API</option>
+            </select>
+          </div>
+          {syncCfg.mode === 'file' && <div className="flex items-center gap-2">
+            <label className="w-24 shrink-0 text-xs text-gray-400">配置文件路径</label>
+            <input value={syncCfg.path} onChange={e => setSync('path', e.target.value)} placeholder="/etc/mihomo/config.yaml" className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
+          </div>}
+          {syncCfg.mode === 'url' && <div className="flex items-center gap-2">
+            <label className="w-24 shrink-0 text-xs text-gray-400">配置 URL</label>
+            <input value={syncCfg.url} onChange={e => setSync('url', e.target.value)} placeholder="https://example.com/mihomo/config.yaml" className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
+          </div>}
+          {syncCfg.mode === 'api' && <>
+            <div className="flex items-center gap-2">
+              <label className="w-24 shrink-0 text-xs text-gray-400">控制器地址</label>
+              <input value={syncCfg.controller} onChange={e => setSync('controller', e.target.value)} placeholder="127.0.0.1:9090（可带 http://）" className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="w-24 shrink-0 text-xs text-gray-400">Bearer secret</label>
+              <input type="password" value={syncCfg.secret} onChange={e => setSync('secret', e.target.value)} placeholder="mihomo secret（无则留空）" className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
+            </div>
+          </>}
+          <div className="flex items-center gap-2">
+            <label className="w-24 shrink-0 text-xs text-gray-400" title="listener 端口所在主机；mihomo 不在本机时填它的 IP">出口主机</label>
+            <input value={syncCfg.host} onChange={e => setSync('host', e.target.value)} placeholder="127.0.0.1" className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-gray-400">池名前缀</label>
+              <input value={syncCfg.prefix} onChange={e => setSync('prefix', e.target.value)} placeholder="可选，如 家宽-" className="w-32 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" />
+            </div>
+            <label className="flex items-center gap-1.5 text-xs text-gray-400">
+              <input type="checkbox" checked={!!syncCfg.overwrite} onChange={e => setSync('overwrite', e.target.checked)} />覆盖同名池
+            </label>
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <button onClick={syncMihomo} disabled={busy === 'sync'} className="rounded bg-emerald-700 px-3 py-1.5 text-sm text-white hover:bg-emerald-600 disabled:opacity-50">
+              {busy === 'sync' ? '同步中…' : '开始同步'}
+            </button>
+            <span className="text-[11px] text-gray-500">file/url：按 listeners 的节点名建池；api：从 /proxies 发现节点，指向 mihomo 的 mixed-port</span>
+          </div>
+        </div>}
+      </div>
+
       {/* 池列表 */}
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div className="text-sm font-semibold text-gray-300">代理池</div>
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-500">{poolNames.length} 个池</span>
-            <button onClick={syncMihomo} disabled={busy === 'sync'}
-              className="inline-flex items-center gap-1 rounded bg-gray-800 px-2.5 py-1 text-xs hover:bg-gray-700 disabled:opacity-50">
-              {busy === 'sync' ? '同步中…' : '同步 mihomo'}
-            </button>
           </div>
         </div>
         {poolNames.length === 0 && (
@@ -230,7 +284,6 @@ export default function ProxiesPage() {
                   <span className={`rounded px-1.5 py-0.5 text-[10px] ${p?.isActive === false ? 'bg-gray-800 text-gray-500' : 'bg-emerald-900/40 text-emerald-400'}`}>
                     {p?.isActive === false ? '停用' : '启用'}
                   </span>
-                  {p?.strictProxy && <span className="rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-400">严格</span>}
                   <span className="text-xs text-gray-600">{p?.type === 'socks5' ? 'socks5' : 'http'} · 使用中 {p?.bound ?? 0}</span>
                   <span className="ml-auto flex items-center gap-2 text-xs">
                     <button onClick={() => testPool(name)} disabled={busy === name}

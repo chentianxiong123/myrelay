@@ -107,8 +107,6 @@ export function noProxyMatch(host: string, list: string): boolean {
 }
 
 export interface ProxyOpts {
-  /** 严格代理：代理必须存在且必须成功，失败不回退直连 */
-  strictProxy?: boolean;
   /** 直连白名单（逗号分隔），命中则绕过代理 */
   noProxy?: string;
   /**
@@ -174,28 +172,22 @@ async function pinFetch(
   return resp;
 }
 
-/** 决定出站模式：直连 或 走代理。严格模式缺代理会抛错（不偷偷直连）。 */
+/** 决定出站模式：直连 或 走代理。配了代理失败一律不回退直连（在 fetchVia 层保证）。 */
 function resolveEgress(
   url: string,
   proxyUrl: string | undefined,
   opts?: ProxyOpts,
 ): { mode: "direct" } | { mode: "proxy"; proxyUrl: string } {
   const host = hostOf(url);
-  // 显式直连白名单：用户选择，不算泄 IP（即使 strictProxy=true）
+  // 显式直连白名单：用户选择，不算泄 IP
   if (host && opts?.noProxy && noProxyMatch(host, opts.noProxy)) return { mode: "direct" };
-  if (!proxyUrl) {
-    // 严格模式要求代理，但没配 → 直接报错，绝不偷偷直连
-    if (opts?.strictProxy) {
-      throw new Error("proxy required but none configured (strictProxy=true)");
-    }
-    return { mode: "direct" };
-  }
+  if (!proxyUrl) return { mode: "direct" };
   return { mode: "proxy", proxyUrl };
 }
 
 /**
  * 通用 provider 出站：不带指纹、按代理协议分流。
- *  - 空代理      → Bun 原生 fetch（直连；strictProxy=true 时抛错）
+ *  - 空代理      → Bun 原生 fetch（直连；这是用户显式选择）
  *  - noProxy 命中 → 直连（用户显式白名单）
  *  - http/https  → Bun 原生 fetch + `proxy` 选项（不改 TLS 指纹；强制 respectNoProxy:false，
  *                  防止机器 NO_PROXY 环境变量绕过我们显式配置的代理而泄真实 IP）
@@ -245,7 +237,7 @@ function parseEgressIp(text: string): string {
   return "";
 }
 
-/** 通过指定出口（空=直连）查询公网 IP；strictProxy 强制走代理。 */
+/** 通过指定出口（空=直连）查询公网 IP。 */
 async function probeEgressIp(
   proxyUrl: string,
   opts?: ProxyOpts,
@@ -333,7 +325,7 @@ export async function testProxy(
   const family = ipFamily || "auto";
   try {
     const via = url ? proxyKey(url) : null;
-    const proxied = await probeEgressIp(url, { ...(url ? { strictProxy: true } : {}), ipFamily: family });
+    const proxied = await probeEgressIp(url, { ipFamily: family });
     let directIp: string | undefined;
     if (url) {
       try { directIp = (await probeEgressIp("", { ipFamily: family })).ip; } catch { /* 直连失败不算测试失败 */ }

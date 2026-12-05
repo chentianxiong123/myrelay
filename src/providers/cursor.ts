@@ -67,7 +67,7 @@ export class CursorTemplate implements Template {
     try {
       const resp = await fetchVia(`${this.base}/api/chat`, {
         method: "POST", headers, body: JSON.stringify(chatReqToCursor(body, model)),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
       record(resp.status, this.type, resp.status === 403 ? "risk_control" : undefined, instance.id);

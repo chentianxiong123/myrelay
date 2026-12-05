@@ -13,7 +13,7 @@ async function googlePseSearch(query: string, maxResults: number, ctx: SearchCtx
   if (!cx) throw new Error("google-pse: missing cx (搜索引擎 ID)");
   const url = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(ctx.apiKey)}&cx=${encodeURIComponent(cx)}&q=${encodeURIComponent(query)}&num=${Math.min(maxResults, 10)}`;
   const r = await netFetch(url, { method: "GET" }, ctx.egress.proxy || "", {
-    strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
   });
   const data: any = await r.response.json();
   if (!r.response.ok) throw new Error(`google-pse: ${r.response.status} ${JSON.stringify(data).slice(0, 160)}`);

@@ -139,7 +139,7 @@ export class CodeBuddyTemplate implements Template {
     try {
       const resp = await fetchVia(`${this.base}/chat/completions`, {
         method: "POST", headers, body: JSON.stringify(payload),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
 

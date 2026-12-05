@@ -69,13 +69,15 @@ export const api = {
   testProxy: (proxyUrl: string, ipFamily?: string) =>
     postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/proxy/test', { proxyUrl, ipFamily }),
   getProxyPools: () =>
-    fetchJSON<{ pools: Record<string, { proxyUrl: string; type: string; isActive: boolean; strictProxy: boolean; noProxy: string; bound: number }> }>('/api/proxy-pools'),
-  saveProxyPool: (name: string, cfg: { proxyUrl: string; type?: string; isActive?: boolean; strictProxy?: boolean; noProxy?: string }) =>
+    fetchJSON<{ pools: Record<string, { proxyUrl: string; type: string; isActive: boolean; noProxy: string; bound: number }> }>('/api/proxy-pools'),
+  saveProxyPool: (name: string, cfg: { proxyUrl: string; type?: string; isActive?: boolean; noProxy?: string }) =>
     postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/save', { name, ...cfg }),
   importProxyPool: (name: string, text: string, scheme?: string) =>
     postJSON<{ ok: boolean; name: string; created: number; total: number }>('/api/proxy-pool/import', { name, text, scheme }),
-  syncMihomo: () =>
-    postJSON<{ ok: boolean; created: number; updated: number; total: number }>('/api/proxy-pool/sync-mihomo', {}),
+  syncMihomo: (cfg?: Record<string, any>) =>
+    postJSON<{ ok: boolean; created: number; updated: number; unchanged: number; total: number; mode: string; config?: Record<string, any> }>('/api/proxy-pool/sync-mihomo', cfg ?? {}),
+  getMihomoSync: () =>
+    fetchJSON<{ mode: string; path: string; url: string; controller: string; secret: string; host: string; prefix: string; overwrite: boolean }>('/api/proxy-pool/sync-mihomo'),
   deleteProxyPool: (name: string) =>
     postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
   testProxyPool: (proxyUrl: string, type?: string) =>

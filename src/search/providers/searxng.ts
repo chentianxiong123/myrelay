@@ -34,7 +34,7 @@ async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
     const r = await netFetch(REGISTRY_URL, {
       method: "GET", headers: { "accept": "application/json", "user-agent": SEARX_UA },
     }, ctx.egress.proxy || "", {
-      strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+      noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
     });
     if (!r.response.ok) return [];
     const ct = r.response.headers.get("content-type") ?? "";
@@ -64,7 +64,7 @@ async function fetchEnvsList(ctx: SearchCtx): Promise<string[]> {
   try {
     const r = await netFetch(ENVS_URL, { method: "GET", headers: { "user-agent": SEARX_UA } },
       ctx.egress.proxy || "", {
-        strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+        noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
       });
     if (!r.response.ok) return [];
     const html = await r.response.text();
@@ -131,7 +131,7 @@ async function searxSearch(query: string, maxResults: number, ctx: SearchCtx): P
       const r = await netFetch(`${base}/search?q=${encodeURIComponent(query)}&format=json&pageno=1`, {
         method: "GET", headers: { "user-agent": SEARX_UA, "accept": "application/json" },
       }, ctx.egress.proxy || "", {
-        strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+        noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
       });
       if (r.response.ok) {
         const ct = r.response.headers.get("content-type") ?? "";
@@ -145,7 +145,7 @@ async function searxSearch(query: string, maxResults: number, ctx: SearchCtx): P
       const h = await netFetch(`${base}/search?q=${encodeURIComponent(query)}`, {
         method: "GET", headers: { "user-agent": SEARX_UA },
       }, ctx.egress.proxy || "", {
-        strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+        noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
       });
       if (h.response.ok) {
         const html = await h.response.text();

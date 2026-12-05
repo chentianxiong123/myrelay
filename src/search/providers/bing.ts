@@ -16,7 +16,7 @@ async function bingSearch(query: string, maxResults: number, ctx: SearchCtx): Pr
     method: "GET",
     headers: { "user-agent": BING_UA, "accept-language": "zh-CN,zh;q=0.9,en;q=0.8" },
   }, ctx.egress.proxy || "", {
-    strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
   });
   const html = await r.response.text();
   return parseBing(html, maxResults);

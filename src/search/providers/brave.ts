@@ -13,7 +13,7 @@ async function braveSearch(query: string, maxResults: number, ctx: SearchCtx): P
     method: "GET",
     headers: { "accept": "application/json", "X-Subscription-Token": ctx.apiKey },
   }, ctx.egress.proxy || "", {
-    strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
   });
   const data: any = await r.response.json();
   if (!r.response.ok) throw new Error(`brave-search: ${r.response.status} ${JSON.stringify(data).slice(0, 160)}`);

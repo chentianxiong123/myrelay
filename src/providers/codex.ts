@@ -40,7 +40,7 @@ export class CodexTemplate implements Template {
     try {
       const resp = await fetchVia(`${this.base}/responses`, {
         method: "POST", headers, body: JSON.stringify(req),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       const out: Record<string, string> = {};
       const ct = resp.headers.get("content-type");

@@ -15,7 +15,7 @@ async function diffbotSearch(query: string, maxResults: number, ctx: SearchCtx):
     headers: { "content-type": "application/json", "accept": "application/json", "authorization": `Bearer ${ctx.apiKey}` },
     body: JSON.stringify({ text: [query], size: Math.min(maxResults, 10) }),
   }, ctx.egress.proxy || "", {
-    strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
   });
   const data: any = await r.response.json();
   if (!r.response.ok) throw new Error(`diffbot: ${r.response.status} ${JSON.stringify(data).slice(0, 160)}`);

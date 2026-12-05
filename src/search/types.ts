@@ -7,7 +7,6 @@
 export interface Egress {
   proxy?: string;
   ipFamily?: "auto" | "ipv4" | "ipv6";
-  strictProxy?: boolean;
   noProxy?: string;
 }
 

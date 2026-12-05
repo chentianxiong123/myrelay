@@ -103,7 +103,7 @@ export class TraeTemplate implements Template {
       try {
         const resp = await fetchVia(`${host}${PATH_CHAT}`, {
           method: "POST", headers: base, body: payload,
-        }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+        }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
         const ms = Date.now() - t0;
         log(instance.id, model, realm, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
         record(resp.status, this.type, resp.status === 4008 ? "quota_exceeded" : undefined, instance.id);

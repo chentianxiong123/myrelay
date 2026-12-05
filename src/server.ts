@@ -163,14 +163,13 @@ export function createServer(cfg: AppConfig) {
     return gatewayKeys.includes(bearer) || (xkey !== "" && gatewayKeys.includes(xkey));
   };
 
-  /** 解析某个搜索实例的出口（命名池优先 → 内联 proxy；ipFamily/strictProxy/noProxy 同实例） */
-  const searchEgressFor = (inst: any): { proxy: string; ipFamily?: "auto" | "ipv4" | "ipv6"; strictProxy?: boolean; noProxy?: string } => {
+  /** 解析某个搜索实例的出口（命名池优先 → 内联 proxy；ipFamily/noProxy 同实例） */
+  const searchEgressFor = (inst: any): { proxy: string; ipFamily?: "auto" | "ipv4" | "ipv6"; noProxy?: string } => {
     const pool = inst.proxyPool ? liveCfg.proxyPools?.[inst.proxyPool] : undefined;
     const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
     return {
       proxy: usable?.proxyUrl ?? inst.proxy ?? "",
       ipFamily: inst.ipFamily,
-      strictProxy: inst.strictProxy ?? usable?.strictProxy,
       noProxy: inst.noProxy,
     };
   };
@@ -394,11 +393,17 @@ export function createServer(cfg: AppConfig) {
               proxyUrl: p?.proxyUrl ?? "",
               type: p?.type === "socks5" ? "socks5" : "http",
               isActive: p?.isActive !== false,
-              strictProxy: p?.strictProxy === true,
               noProxy: p?.noProxy ?? "",
               bound: usage[name] ?? 0,
             }])),
           });
+        }
+        if (path === "/api/proxy-pool/sync-mihomo") {
+          try {
+            const raw = JSON.parse(readFileSync(join(projectRoot(), "config.json"), "utf8"));
+            const s = raw["mihomoSync"] ?? {};
+            return json(200, { mode: s.mode ?? "file", path: s.path ?? "/etc/mihomo/config.yaml", url: s.url ?? "", controller: s.controller ?? "", secret: s.secret ? "******" : "", host: s.host ?? "127.0.0.1", prefix: s.prefix ?? "", overwrite: s.overwrite !== false });
+          } catch { return json(200, { mode: "file", path: "/etc/mihomo/config.yaml", url: "", controller: "", secret: "", host: "127.0.0.1", prefix: "", overwrite: true }); }
         }
         if (path === "/api/logs") {
           const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
@@ -480,8 +485,7 @@ export function createServer(cfg: AppConfig) {
               proxyUrl,
               type: String(body.type ?? "") === "socks5" ? "socks5" : "http",
               isActive: body.isActive === undefined ? true : body.isActive === true,
-              strictProxy: body.strictProxy === true,
-              noProxy: normUrl(body.noProxy),
+                            noProxy: normUrl(body.noProxy),
             };
           } else if (path === "/api/proxy-pool/import") {
             // 批量导入：每行一个代理 → 各自生成一个池（<name>-1, <name>-2, …）
@@ -497,7 +501,6 @@ export function createServer(cfg: AppConfig) {
                 proxyUrl: u,
                 type: /^socks5:\/\//i.test(u) ? "socks5" : "http",
                 isActive: true,
-                strictProxy: false,
                 noProxy: "",
               };
               created++;
@@ -537,33 +540,91 @@ export function createServer(cfg: AppConfig) {
       }
 
 
-      // 同步最新 mihomo 配置：读 mihomo config.yaml 的 listeners，导入/更新为代理池。
-      // 每个 listener 一个池（名=节点名，http://127.0.0.1:<port>）。「本机」直连是实例自身的出口模式（proxyPool 空 + ipFamily），不是池。
+      // 同步 mihomo → 代理池。三种来源（可配置、不写死）：
+      //   mode=file   本地/任意路径的 config.yaml（path 可填，默认 /etc/mihomo/config.yaml）
+      //   mode=url    HTTP(S) 拉取 config.yaml（url 可填）
+      //   mode=api    mihomo external-controller REST API（/configs?format=... 不含 listeners，
+      //               所以从 /proxies 的节点名生成「selector 组」池；若本机能连外控，也可直接给
+      //               controller 上的 mixed-port 生成池，见 body.host/port）
+      // 配置保存在 config.json 的 mihomoSync 段（secret 随配置存，不回显给前端）。
+      // 池名 = listener.proxy（节点名），URL = http://<host>:<listener.port>。host 默认 127.0.0.1，可配（mihomo 不在本机时用它的 LAN IP）。
       if (req.method === "POST" && path === "/api/proxy-pool/sync-mihomo") {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
+        const SYNC_KEY = "mihomoSync";
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          // 合并并保存配置（只在用户提交字段时更新，前端每次都带上完整配置）
+          const saved = raw[SYNC_KEY] ?? {};
+          const pick = (k: string, d: string) => {
+            const v = body[k];
+            if (v === undefined || v === null) return String(saved[k] ?? d);
+            return String(v).trim() || d;
+          };
+          const syncCfg = {
+            mode: pick("mode", "file"),           // file | url | api
+            path: pick("path", "/etc/mihomo/config.yaml"),
+            url: pick("url", ""),
+            controller: pick("controller", ""),   // external-controller，如 127.0.0.1:9090
+            secret: pick("secret", ""),           // Bearer token
+            host: pick("host", "127.0.0.1"),      // listener 所在主机（mihomo 不在本机时改这里）
+            prefix: pick("prefix", ""),           // 池名前缀（可选，避免和现有池冲突）
+            overwrite: body.overwrite !== undefined ? !!body.overwrite : true,
+          };
+          if (!['file', 'url', 'api'].includes(syncCfg.mode)) return json(400, { error: "mode must be file | url | api" });
+
+          // 1) 取 listener 列表：[{name, port, proxy}]
+          let listeners: { name: string; port: number; proxy: string }[] = [];
+          if (syncCfg.mode === "file") {
+            listeners = parseMihomoListeners(readFileSync(syncCfg.path, "utf8"));
+          } else if (syncCfg.mode === "url") {
+            if (!syncCfg.url) return json(400, { error: "url required when mode=url" });
+            const r = await fetch(syncCfg.url, { headers: { "user-agent": "myrelay/1.0" } });
+            if (!r.ok) return json(502, { error: `fetch config failed: HTTP ${r.status}` });
+            listeners = parseMihomoListeners(await r.text());
+          } else {
+            // api 模式：从 external-controller 的 /proxies 取所有节点，生成「指向本机混合端口」的池
+            // 理由：external-controller API 不暴露 listeners 端口；能用的出口还是 mihomo 自己的 socks/mixed 端口。
+            // 若用户已在本机/远端开了 listeners，用 file/url 模式即可；api 模式适合动态发现节点名。
+            if (!syncCfg.controller) return json(400, { error: "controller required when mode=api (e.g. 127.0.0.1:9090)" });
+            const base = syncCfg.controller.replace(/^https?:\/\//, '').replace(/\/$/, '');
+            const scheme = syncCfg.controller.startsWith('https://') ? 'https' : 'http';
+            const headers: Record<string, string> = {};
+            if (syncCfg.secret) headers['authorization'] = `Bearer ${syncCfg.secret}`;
+            const r = await fetch(`${scheme}://${base}/proxies`, { headers });
+            if (!r.ok) return json(502, { error: `mihomo API failed: HTTP ${r.status}` });
+            const data: any = await r.json();
+            const ps = data?.proxies ?? {};
+            const cfgData: any = await (await fetch(`${scheme}://${base}/configs`, { headers })).json().catch(() => ({}));
+            const mixPort = Number(cfgData?.['mixed-port']) || 7890;
+            listeners = Object.entries<any>(ps)
+              .filter(([, v]) => v && v.type && !['Direct', 'Reject', 'Compatible', 'Pass'].includes(v.type))
+              .map(([name]) => ({ name, port: mixPort, proxy: name }));
+          }
+          if (!listeners.length) return json(400, { error: "no listeners/proxies found", mode: syncCfg.mode });
+
+          // 2) 写入代理池
           raw.proxyPools = raw.proxyPools ?? {};
-          const mihomoPath = String(body.path ?? "").trim() || "/etc/mihomo/config.yaml";
-          const mihomoText = readFileSync(mihomoPath, "utf8");
-          const listeners = parseMihomoListeners(mihomoText);
-          if (!listeners.length) return json(400, { error: "no listeners found", path: mihomoPath });
-          let created = 0, updated = 0;
+          let created = 0, updated = 0, unchanged = 0;
           for (const l of listeners) {
-            const pname = String(l.proxy ?? "").trim() || String(l.name ?? "").trim();
-            if (!pname || !l.port) continue;
-            const pool = { proxyUrl: `http://127.0.0.1:${l.port}`, type: "http", isActive: true, strictProxy: false, noProxy: "" };
-            if (raw.proxyPools[pname]) { updated++; Object.assign(raw.proxyPools[pname], pool); }
+            const nodeName = String(l.proxy ?? "").trim() || String(l.name ?? "").trim();
+            if (!nodeName || !l.port) continue;
+            const pname = syncCfg.prefix ? `${syncCfg.prefix}${nodeName}` : nodeName;
+            const proxyUrl = `http://${syncCfg.host}:${l.port}`;
+            const pool = { proxyUrl, type: "http", isActive: true, noProxy: "" };
+            const old = raw.proxyPools[pname];
+            if (old && !syncCfg.overwrite) { unchanged++; continue; }
+            if (old) { updated++; Object.assign(old, pool); }
             else { created++; raw.proxyPools[pname] = pool; }
           }
+          // secret 保存到配置（面板回显时脱敏）
+          raw[SYNC_KEY] = syncCfg;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
-          return json(200, { ok: true, created, updated, total: listeners.length, pools: Object.keys(raw.proxyPools).length });
-        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+          return json(200, { ok: true, created, updated, unchanged, total: listeners.length, pools: Object.keys(raw.proxyPools).length, mode: syncCfg.mode, config: { ...syncCfg, secret: syncCfg.secret ? '******' : '' } });
+        } catch (e) { return json(500, { error: String(e).slice(0, 160) }); }
       }
-
       if (req.method === "POST" && path === "/api/models/probe") {
         // 上游模型探测：每个上游的 /models 路径规则不同，见 src/probe.ts
         let body: any;
@@ -771,8 +832,7 @@ export function createServer(cfg: AppConfig) {
           if (body.name !== undefined) target.name = String(body.name).trim();
           if (body.proxy !== undefined) target.proxy = String(body.proxy);
           if (body.proxyPool !== undefined) target.proxyPool = String(body.proxyPool).trim();
-          if (body.strictProxy !== undefined) target.strictProxy = !!body.strictProxy;
-          if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
+                    if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
           if (body.ipFamily !== undefined) {
             const v = String(body.ipFamily);
             target.ipFamily = v === "ipv4" || v === "ipv6" ? v : "auto";
