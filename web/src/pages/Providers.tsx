@@ -389,7 +389,7 @@ export default function Providers() {
 
   useEffect(() => { load(); loadPools() }, [])
 
-  const summaries = useMemo(() => cfg ? summarizeTemplates(cfg) : [], [cfg])
+  const summaries = useMemo(() => cfg ? summarizeTemplates({ ...cfg, templates: cfg.templates.filter(t => t.type !== 'search'), instances: cfg.instances.filter(i => cfg.templates.some(t => t.type !== 'search' && t.name === i.template)) }) : [], [cfg])
   const shownTemplates = useMemo(
     () => filterTemplateSummaries(summaries, templateQuery, templateFilter),
     [summaries, templateQuery, templateFilter],
@@ -825,7 +825,7 @@ export default function Providers() {
               }}
               className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
             >
-              {cfg?.templates.map(template => (
+              {cfg?.templates.filter(t => t.type !== 'search').map(template => (
                 <option key={template.name} value={template.name}>{template.name}</option>
               ))}
             </select>
