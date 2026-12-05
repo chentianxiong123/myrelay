@@ -3,11 +3,12 @@ import type { SearchProvider, SearchOutcome, SearchCtx } from "../types.ts";
 import { makeResult, stripTags, unwrapGoogleUrl } from "../make.ts";
 
 /**
- * SearXNG 实例来源 = 无限：
- * searx.space 的 data/instances.json 是自更新的机器可读注册表（实例自助 PR 登记，每天刷新），
- * 按 TLS 等级 + 月在线率过滤后取前 40、打散轮换。这就是"无限来源"——清单自己会长大，
- * 每次拉最新的，缓存 6h。优先级：用户实例（extra.instances）> 注册表 > 兜底清单。
- * 2026-12 实测：注册表绝大多数实例被 429/反爬挡住，自建才是稳路。
+ * SearXNG 实例来源 = 无限（双 feed）：
+ * 1) searx.space/data/instances.json —— 官方注册表，实例自助 PR 登记、24h 刷新、机器可读
+ * 2) alex.envs.net/searxng.html —— 非官方清单，专收「故意不上 searx.space」的实例（躲流量），
+ *    带实时 status_OK/DOWN/PROT 色标，只要 OK
+ * 两路合并去重、按质量排序、打散轮换，6h 缓存。优先级：用户实例 > 双 feed > 兜底清单。
+ * 2026-12 实测：公共实例绝大多数被 429/反爬挡住，自建才是稳路。
  */
 const DEFAULT_INSTANCES = [
   "https://searx.be",
@@ -21,12 +22,14 @@ const DEFAULT_INSTANCES = [
 
 let registryCache: { at: number; urls: string[] } | null = null;
 const REGISTRY_TTL_MS = 6 * 3600 * 1000;
+/** feed 1：searx.space 官方注册表（PR 自助登记、24h 刷新、机器可读） */
 const REGISTRY_URL = "https://searx.space/data/instances.json";
 const REGISTRY_TOP_N = 40;
+/** feed 2：alex.envs.net 非官方清单——专收「故意不上 searx.space」的实例（躲流量），带实时 status_OK/DOWN/PROT 色标 */
+const ENVS_URL = "https://alex.envs.net/searxng.html";
 
-/** 从 searx.space 注册表拉活跃实例（失败/空返回空数组，调用方回落兜底清单） */
+/** feed 1：官方注册表 */
 async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
-  if (registryCache && Date.now() - registryCache.at < REGISTRY_TTL_MS) return registryCache.urls;
   try {
     const r = await netFetch(REGISTRY_URL, {
       method: "GET", headers: { "accept": "application/json", "user-agent": SEARX_UA },
@@ -52,10 +55,37 @@ async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
       rows.push({ u: url.replace(/\/+$/, ""), score: gs * 100 + up });
     }
     rows.sort((a, b) => b.score - a.score);
-    const urls = rows.slice(0, REGISTRY_TOP_N).map(x => x.u);
-    if (urls.length) { registryCache = { at: Date.now(), urls }; return urls; }
-  } catch { /* 注册表不可达 → 兜底 */ }
-  return [];
+    return rows.slice(0, REGISTRY_TOP_N).map(x => x.u);
+  } catch { return []; }
+}
+
+/** feed 2：非官方「未登记实例」清单（只要 status_OK；DOWN/PROT=有反爬保护 跳过） */
+async function fetchEnvsList(ctx: SearchCtx): Promise<string[]> {
+  try {
+    const r = await netFetch(ENVS_URL, { method: "GET", headers: { "user-agent": SEARX_UA } },
+      ctx.egress.proxy || "", {
+        strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+      });
+    if (!r.response.ok) return [];
+    const html = await r.response.text();
+    const out: string[] = [];
+    for (const row of html.split(/<\/tr>/i)) {
+      const href = /<td class="site"><a class="dest" href="([^"]+)"/i.exec(row);
+      if (!href) continue;
+      if (!/class="status_OK"/i.test(row)) continue;
+      out.push(href[1].replace(/\/+$/, ""));
+    }
+    return out;
+  } catch { return []; }
+}
+
+/** 合并两个 feed 并去重，6h 缓存 */
+async function fetchFeeds(ctx: SearchCtx): Promise<string[]> {
+  if (registryCache && Date.now() - registryCache.at < REGISTRY_TTL_MS) return registryCache.urls;
+  const [a, b] = await Promise.all([fetchRegistry(ctx), fetchEnvsList(ctx)]);
+  const urls = [...new Set([...a, ...b])];
+  if (urls.length) registryCache = { at: Date.now(), urls };
+  return urls;
 }
 
 /** 打散（Fisher-Yates），避免所有请求都先打第一名 */
@@ -89,12 +119,12 @@ function instanceList(ctx: SearchCtx): string[] {
 
 async function searxSearch(query: string, maxResults: number, ctx: SearchCtx): Promise<SearchOutcome> {
   let lastErr = "";
-  // 用户显式实例优先；否则=注册表（无限来源，6h 缓存）；注册表挂了才用兜底清单
+  // 用户显式实例优先；否则=双 feed 合并（无限来源，6h 缓存）；全挂了才用兜底清单
   const userList = Array.isArray(ctx.extra?.instances)
     ? ctx.extra.instances.map((v: unknown) => String(v).trim().replace(/\/+$/, "")).filter(Boolean)
     : [];
-  const registry = userList.length ? [] : await fetchRegistry(ctx);
-  const pool = userList.length ? userList : registry.length ? shuffle(registry) : DEFAULT_INSTANCES;
+  const feed = userList.length ? [] : await fetchFeeds(ctx);
+  const pool = userList.length ? userList : feed.length ? shuffle(feed) : DEFAULT_INSTANCES;
   for (const base of pool) {
     try {
       // 先试 JSON（不少公共实例禁用了 format=json，会回 HTML）
@@ -162,6 +192,6 @@ export const searxng: SearchProvider = {
   id: "searxng",
   label: "SearXNG",
   noAuth: true,
-  help: "免 key；实例池自动从 searx.space 注册表拉取（无限来源，6h 缓存、按 TLS 等级+在线率过滤、打散轮换）。2026-12 实测公共实例 429/反爬全挡死，稳的路是自建 Docker 或在实例 instances 填可信实例。",
+  help: "免 key；实例池自动拉双 feed（searx.space 官方注册表 + alex.envs.net 未登记实例清单，无限来源，6h 缓存、打散轮换）。2026-12 实测公共实例 429/反爬全挡死，稳的路是自建 Docker 或在实例 instances 填可信实例。",
   search: searxSearch,
 };
