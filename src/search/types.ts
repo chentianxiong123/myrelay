@@ -28,6 +28,10 @@ export interface SearchResult {
 export interface SearchOutcome {
   results: SearchResult[];
   totalResults: number | null;
+  /** 供应商原生增值字段（如 Tavily include_answer 的直接回答），按需返回，不进每条结果 */
+  answer?: string | null;
+  /** 该供应商原始响应字段（渐进式暴露：get_tool_schema 里声明的 nativeFields 对应值） */
+  raw?: Record<string, unknown>;
 }
 
 /** 一次搜索的上下文：出口 + 凭证（来自所选实例） */

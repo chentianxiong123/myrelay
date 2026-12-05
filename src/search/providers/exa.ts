@@ -8,12 +8,17 @@ import { makeResult } from "../make.ts";
  */
 async function exaSearch(query: string, maxResults: number, ctx: SearchCtx): Promise<SearchOutcome> {
   if (!ctx.apiKey) throw new Error("exa: missing apiKey");
+  const ex = ctx.extra ?? {};
   const r = await netFetch("https://api.exa.ai/search", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": ctx.apiKey },
     body: JSON.stringify({
-      query, numResults: Math.min(maxResults, 10), type: "auto",
+      query, numResults: Math.min(maxResults, 10),
+      type: ["auto", "neural", "keyword"].includes(String(ex.type)) ? String(ex.type) : "auto",
       contents: { text: { maxCharacters: 1000 } },
+      ...(ex.include_domains ? { includeDomains: String(ex.include_domains).split(/[,\s]+/).filter(Boolean) } : {}),
+      ...(ex.exclude_domains ? { excludeDomains: String(ex.exclude_domains).split(/[,\s]+/).filter(Boolean) } : {}),
+      ...(ex.category ? { category: String(ex.category) } : {}),
     }),
   }, ctx.egress.proxy || "", {
     noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
@@ -24,7 +29,7 @@ async function exaSearch(query: string, maxResults: number, ctx: SearchCtx): Pro
   return {
     results: items.slice(0, maxResults).map((item: any, i: number) => makeResult( {
       title: item.title, url: item.url,
-      snippet: item.highlights?.[0] || item.text?.slice(0, 300) || "",
+      snippet: (Array.isArray(item.highlights) ? item.highlights.join(" … ") : item.highlights) || item.text?.slice(0, 300) || "",
       score: item.score, published_at: item.publishedDate || null,
       favicon_url: item.favicon || null, author: item.author || null,
       image_url: item.image || null,
