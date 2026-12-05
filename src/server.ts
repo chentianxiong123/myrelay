@@ -441,7 +441,7 @@ export function createServer(cfg: AppConfig) {
 
 
       // 同步最新 mihomo 配置：读 mihomo config.yaml 的 listeners，导入/更新为代理池。
-      // 每个 listener 一个池（名=节点名，http://127.0.0.1:<port>），并确保「本机」直连池。
+      // 每个 listener 一个池（名=节点名，http://127.0.0.1:<port>）。「本机」直连是实例自身的出口模式（proxyPool 空 + ipFamily），不是池。
       if (req.method === "POST" && path === "/api/proxy-pool/sync-mihomo") {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
@@ -460,10 +460,6 @@ export function createServer(cfg: AppConfig) {
             const pool = { proxyUrl: `http://127.0.0.1:${l.port}`, type: "http", isActive: true, strictProxy: false, noProxy: "" };
             if (raw.proxyPools[pname]) { updated++; Object.assign(raw.proxyPools[pname], pool); }
             else { created++; raw.proxyPools[pname] = pool; }
-          }
-          if (!raw.proxyPools["本机"]) {
-            raw.proxyPools["本机"] = { proxyUrl: "本机", type: "http", isActive: true, strictProxy: false, noProxy: "" };
-            created++;
           }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();

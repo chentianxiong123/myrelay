@@ -475,7 +475,7 @@ export default function Providers() {
     const name = template ?? activeTemplate ?? summaries[0]?.template.name ?? ''
     if (!name) return
     setAddTemplate(name)
-    setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false })
+    setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false, ipFamily: 'ipv4' })
     setShowKey(false)
     setAdding(true)
   }
@@ -487,7 +487,7 @@ export default function Providers() {
       const result = await api.addInstance({ template: addTemplate, ...newDraft })
       setMsg(`已添加实例 ${result.id}：${result.note}`)
       setAdding(false)
-      setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false })
+      setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false, ipFamily: 'ipv4' })
       await load()
     } catch (e: any) {
       setMsg(`添加失败：${e.message}`)
@@ -747,13 +747,17 @@ export default function Providers() {
             )}
 
             <div>
-              <label className="mb-1 block text-xs text-gray-400" title="命名池优先于内联代理；选择后内联代理禁用">命名代理池</label>
+              <label className="mb-1 block text-xs text-gray-400" title="本机出口=直连（选 IP 族）；代理池=走该池代理">出口</label>
               <select
-                value={draft.proxyPool ?? ''}
-                onChange={e => setDraft({ ...draft, proxyPool: e.target.value })}
+                value={draft.proxyPool || `local:${draft.ipFamily || 'ipv4'}`}
+                onChange={e => {
+                  const v = e.target.value
+                  if (v.startsWith('local:')) setDraft({ ...draft, proxyPool: '', ipFamily: v.slice(6) })
+                  else setDraft({ ...draft, proxyPool: v })
+                }}
                 className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
               >
-                <option value="">无（用下方内联代理）</option>
+                {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>本机出口（{f}）</option>)}
                 {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
@@ -761,7 +765,6 @@ export default function Providers() {
               value={draft.proxy ?? ''}
               onChange={v => setDraft({ ...draft, proxy: v })}
               ipFamily={draft.ipFamily}
-              onIpFamilyChange={v => setDraft({ ...draft, ipFamily: v })}
               disabled={!!draft.proxyPool}
             />
 
@@ -818,7 +821,7 @@ export default function Providers() {
               aria-label="模板"
               onChange={e => {
                 setAddTemplate(e.target.value)
-                setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false })
+                setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false, ipFamily: 'ipv4' })
               }}
               className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
             >
@@ -877,13 +880,17 @@ export default function Providers() {
           ))}
 
           <div>
-            <label className="mb-1 block text-xs text-gray-400" title="命名池优先于内联代理；选择后内联代理禁用">命名代理池</label>
+            <label className="mb-1 block text-xs text-gray-400" title="本机出口=直连（选 IP 族）；代理池=走该池代理">出口</label>
             <select
-              value={newDraft.proxyPool ?? ''}
-              onChange={e => setNewDraft({ ...newDraft, proxyPool: e.target.value })}
+              value={newDraft.proxyPool || `local:${newDraft.ipFamily || 'ipv4'}`}
+              onChange={e => {
+                const v = e.target.value
+                if (v.startsWith('local:')) setNewDraft({ ...newDraft, proxyPool: '', ipFamily: v.slice(6) })
+                else setNewDraft({ ...newDraft, proxyPool: v })
+              }}
               className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
             >
-              <option value="">无（用下方内联代理）</option>
+              {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>本机出口（{f}）</option>)}
               {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
@@ -891,7 +898,6 @@ export default function Providers() {
             value={newDraft.proxy ?? ''}
             onChange={v => setNewDraft({ ...newDraft, proxy: v })}
             ipFamily={newDraft.ipFamily}
-            onIpFamilyChange={v => setNewDraft({ ...newDraft, ipFamily: v })}
             disabled={!!newDraft.proxyPool}
           />
 
