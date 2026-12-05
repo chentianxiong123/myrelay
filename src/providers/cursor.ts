@@ -1,4 +1,4 @@
-import { cursorStreamToChat, chatReqToCursor } from "../protocols.ts";
+import { cursorStreamToChat, chatReqToCursor } from "../protocols/cursor.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
