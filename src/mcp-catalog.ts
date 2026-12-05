@@ -167,3 +167,18 @@ export function catalogSummary(): string {
 export function catalogDetail(name: string): SearchToolCatalogEntry | undefined {
   return SEARCH_TOOL_CATALOG.find(t => t.name === name);
 }
+
+/**
+ * 一步式：把该工具的完整能力元数据内嵌进 description，
+ * 让 MCP 客户端一次 tools/list 就拿到全部信息，无需再调 get_tool_schema。
+ */
+export function catalogToolDescription(entry: SearchToolCatalogEntry): string {
+  const d = entry.detail;
+  const lines = [
+    entry.summary,
+    `【能力】${d.description}`,
+    `【额度】${d.quota}${d.keyUrl ? `（密钥：${d.keyUrl}）` : "（免密钥）"}`,
+    `【原生字段】${d.nativeFields.join("、")}`,
+  ];
+  return lines.join("\n");
+}
