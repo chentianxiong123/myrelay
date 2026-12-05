@@ -119,6 +119,32 @@ export class Router {
     return result;
   }
 
+  /** 实际嵌入转发；出口/key 解析同 chat。模板不支持嵌入 → 400。 */
+  async embed(resolved: Resolved, body: Record<string, unknown>, session?: string): Promise<ChatResult> {
+    if (!resolved.template.embed) return { status: 400, body: null };
+    const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
+    const name = resolved.instance.proxyPool;
+    const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
+    const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
+    const poolUrl = usable?.proxyUrl ?? "";
+    const proxies = usable
+      ? (isLocalProxy(poolUrl) ? [] : [poolUrl])
+      : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
+    const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
+    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
+    const inst: InstanceConfig = {
+      ...resolved.instance, apiKey, proxy,
+      ...(usable && !isLocalProxy(poolUrl) && usable.strictProxy ? { strictProxy: true } : {}),
+    };
+    const t0 = performance.now();
+    const result = await resolved.template.embed(resolved.model, body, inst);
+    const ms = Math.round(performance.now() - t0);
+    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
+    if (result.status === 200) this.gateway.ok(resolved.instance.id);
+    else this.gateway.fail(session, resolved.instance.id, result.status);
+    return result;
+  }
+
   /** /v1/models：去重列出所有实例提供的模型 */
   modelList(): { id: string; object: string; owned_by: string }[] {
     const out: { id: string; object: string; owned_by: string }[] = [];

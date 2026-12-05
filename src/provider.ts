@@ -21,4 +21,10 @@ export interface Template {
     headers: Record<string, string> | undefined,
     instance: InstanceConfig,
   ): Promise<ChatResult>;
+  /** 嵌入（OpenAI 兼容 /embeddings）。不支持嵌入的模板不实现（可选）。 */
+  embed?(
+    model: string,
+    body: Record<string, unknown>,
+    instance: InstanceConfig,
+  ): Promise<ChatResult>;
 }

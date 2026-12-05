@@ -10,6 +10,8 @@ import { probeUpstream } from "./probe.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "./protocols/claude.ts";
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols/responses.ts";
 import { runProviderAction } from "./providers/actions.ts";
+import { searchDuckDuckGo } from "./search.ts";
+import { handleMcp, type McpTool } from "./mcp.ts";
 
 export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
   return new Router(cfg, seedSticky);
@@ -160,6 +162,62 @@ export function createServer(cfg: AppConfig) {
     const xkey = (req.headers.get("x-api-key") ?? "").trim();
     return gatewayKeys.includes(bearer) || (xkey !== "" && gatewayKeys.includes(xkey));
   };
+
+  /** 搜索出口：取一个启用的 websearch 实例（round-robin），解析 proxyPool → 代理 URL */
+  let searchIdx = 0;
+  const searchEgress = (): { proxy: string; ipFamily?: "auto" | "ipv4" | "ipv6"; strictProxy?: boolean; noProxy?: string } => {
+    const list = liveCfg.instances.filter(i => i.template === "websearch" && i.enabled === true);
+    if (!list.length) return { proxy: "" };
+    const inst = list[searchIdx++ % list.length];
+    const pool = inst.proxyPool ? liveCfg.proxyPools?.[inst.proxyPool] : undefined;
+    const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
+    return { proxy: usable?.proxyUrl ?? inst.proxy ?? "", ipFamily: inst.ipFamily, strictProxy: usable?.strictProxy, noProxy: inst.noProxy };
+  };
+
+  /** MCP 工具：search（DDG 匿名免费）+ embed（转发上游） */
+  const mcpTools = (): McpTool[] => [
+    {
+      name: "search",
+      description: "Web search（DuckDuckGo，匿名免费，走出口）。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "搜索词" },
+          max_results: { type: "number", description: "结果数 1-10，默认 5" },
+        },
+        required: ["query"],
+      },
+      async call(args) {
+        const query = String(args.query ?? "").trim();
+        if (!query) throw new Error("query is required");
+        const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
+        const results = await searchDuckDuckGo(query, searchEgress(), maxResults);
+        return { provider: "duckduckgo", query, results };
+      },
+    },
+    {
+      name: "embed",
+      description: "文本嵌入（OpenAI 兼容，转发上游 /embeddings）。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", description: "嵌入模型" },
+          input: { type: ["string", "array"], items: { type: "string" }, description: "文本或文本数组" },
+        },
+        required: ["model", "input"],
+      },
+      async call(args) {
+        const model = String(args.model ?? "");
+        if (!model) throw new Error("model is required");
+        const resolved = router.pick(model, "mcp");
+        if (!resolved) throw new Error(`unknown model: ${model}`);
+        const result = await router.embed(resolved, { model, input: args.input }, "mcp");
+        if (result.status !== 200 || !result.body) throw new Error(`embed failed: ${result.status}`);
+        const text = await new Response(result.body).text();
+        try { return JSON.parse(text); } catch { return { raw: text }; }
+      },
+    },
+  ];
 
   const server = Bun.serve({
     hostname: liveCfg.bind,
@@ -959,6 +1017,46 @@ export function createServer(cfg: AppConfig) {
           status: 200,
           headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
         });
+      }
+
+      /* ── /v1/embeddings：OpenAI 兼容嵌入 ── */
+      if (req.method === "POST" && (path === "/v1/embeddings" || path === "/embeddings")) {
+        let body: Record<string, any>;
+        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
+        const session = "embeddings";
+        const resolved = router.pick(String(body.model ?? ""), session);
+        if (!resolved) return json(404, { error: { message: `unknown model: ${body.model}`, type: "invalid_request_error" } });
+        const result = await router.embed(resolved, body, session);
+        if (result.status === 200 && result.body) {
+          const headers: Record<string, string> = { ...(result.headers ?? {}) };
+          if (!headers["content-type"]) headers["content-type"] = "application/json";
+          return new Response(result.body, { status: 200, headers });
+        }
+        let text = "";
+        try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+        return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
+          status: result.status, headers: { "content-type": "application/json", ...(result.headers ?? {}) },
+        });
+      }
+
+      /* ── /v1/search：Web 搜索（匿名免费 DDG） ── */
+      if (req.method === "POST" && (path === "/v1/search" || path === "/search")) {
+        let body: Record<string, any>;
+        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
+        const query = String(body.query ?? "").trim();
+        if (!query) return json(400, { error: "missing query" });
+        const maxResults = Math.max(1, Math.min(10, Number(body.max_results ?? 5) || 5));
+        try {
+          const results = await searchDuckDuckGo(query, searchEgress(), maxResults);
+          return json(200, { provider: "duckduckgo", query, results });
+        } catch (e) {
+          return json(502, { error: `search failed: ${String(e).slice(0, 200)}` });
+        }
+      }
+
+      /* ── /api/mcp：MCP 工具端点（search / embed） ── */
+      if (req.method === "POST" && path === "/api/mcp") {
+        return handleMcp(req, mcpTools());
       }
 
       return json(404, { error: "not found" });
