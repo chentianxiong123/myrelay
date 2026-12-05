@@ -27,6 +27,8 @@ const REGISTRY_URL = "https://searx.space/data/instances.json";
 const REGISTRY_TOP_N = 40;
 /** feed 2：alex.envs.net 非官方清单——专收「故意不上 searx.space」的实例（躲流量），带实时 status_OK/DOWN/PROT 色标 */
 const ENVS_URL = "https://alex.envs.net/searxng.html";
+/** feed 3：libredirect/instances data.json（GitHub 自动聚合 40+ 上游源，searxng clearnet ~80 个） */
+const LIBREDIRECT_URL = "https://raw.githubusercontent.com/libredirect/instances/main/data.json";
 
 /** feed 1：官方注册表 */
 async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
@@ -79,11 +81,27 @@ async function fetchEnvsList(ctx: SearchCtx): Promise<string[]> {
   } catch { return []; }
 }
 
-/** 合并两个 feed 并去重，6h 缓存 */
+/** feed 3：libredirect 聚合数据（searxng clearnet；tor 跳过） */
+async function fetchLibredirect(ctx: SearchCtx): Promise<string[]> {
+  try {
+    const r = await netFetch(LIBREDIRECT_URL, { method: "GET" }, ctx.egress.proxy || "", {
+      strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    });
+    if (!r.response.ok) return [];
+    const data: any = await r.response.json();
+    const c = data?.searxng?.clearnet;
+    if (!c) return [];
+    const urls = (typeof c === "object" && !Array.isArray(c) ? Object.keys(c) : Array.isArray(c) ? c : [])
+      .map((u: string) => String(u).replace(/\/+$/, ""));
+    return urls.filter((u: string) => u.startsWith("http"));
+  } catch { return []; }
+}
+
+/** 合并三 feed 并去重，6h 缓存 */
 async function fetchFeeds(ctx: SearchCtx): Promise<string[]> {
   if (registryCache && Date.now() - registryCache.at < REGISTRY_TTL_MS) return registryCache.urls;
-  const [a, b] = await Promise.all([fetchRegistry(ctx), fetchEnvsList(ctx)]);
-  const urls = [...new Set([...a, ...b])];
+  const [a, b, c] = await Promise.all([fetchRegistry(ctx), fetchEnvsList(ctx), fetchLibredirect(ctx)]);
+  const urls = [...new Set([...a, ...b, ...c])];
   if (urls.length) registryCache = { at: Date.now(), urls };
   return urls;
 }
