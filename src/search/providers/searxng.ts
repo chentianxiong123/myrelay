@@ -106,6 +106,6 @@ export const searxng: SearchProvider = {
   id: "searxng",
   label: "SearXNG",
   noAuth: true,
-  help: "免 key，轮换公共 SearXNG 实例（多被限流/反爬，best-effort）；在实例 instances 字段填自建/可信实例更稳。",
+  help: "免 key，轮换公共 SearXNG 实例（2026-12 实测：429/Anubis/Turnstile 全挡死，基本不可用）；稳的路是自建 Docker 或在实例 instances 填可信实例。",
   search: searxSearch,
 };
