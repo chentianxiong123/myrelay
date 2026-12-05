@@ -139,20 +139,20 @@ POST /v1/search
 
 **可触达全量：三源并集约 114 个 searxng 实例；若再手工并 RedirHub/Tzeentch 独占约 120–150。**
 
-### 5.2 已落地：三 feed 自动拉取（`src/search/providers/searxng.ts`）
+### 5.2 已落地：双 feed 自动拉取（`src/search/providers/searxng.ts`）
 
 ```
-优先级：用户实例（实例 extra.instances）> feed1+feed2+feed3 合并 > 兜底 DEFAULT_INSTANCES
-feed1：searx.space/data/instances.json（官方注册表，58 个）
+优先级：用户实例（实例 extra.instances）> feed1+feed2 合并 > 兜底 DEFAULT_INSTANCES
+feed1：searx.space/data/instances.json（官方注册表）
        过滤：normal 网络 + HTTP 200 + 月在线率 ≥95% + TLS ∈ {A+,A,B} → 取前 40
-feed2：alex.envs.net/searxng.html（非官方未登记清单，34 个，只要 status_OK）
-feed3：libredirect/instances data.json（GitHub 自动聚合 40+ 上游源，searxng clearnet ~80，
-       与我们重叠 58、独占增量 22：opnxng.com、search.privacyredirect.com、searx.dresden.network…）
+feed2：alex.envs.net/searxng.html（非官方未登记清单，只要 status_OK）
+feed3：libredirect/instances data.json——**曾接入（e16e22e），用户明确只要文档记录不接项目，已 revert（119352f）**。
+       内容：searxng clearnet ~80，与我们重叠 58、独占增量 22（opnxng.com、search.privacyredirect.com、searx.dresden.network…）
 合并：去重 → Fisher-Yates 打散 → 轮换；6h 进程内共享缓存；某实例先试 JSON 再降级 HTML，挑战页跳过
-池子规模：92 → 114（随三个上游自更新浮动）
+池子规模：92（双源）
 ```
 
-用户口径（2026-12-05 明确）：**能不能搜出结果不重要，重要的是能不能上到网站——能上就有办法搞**。所以三个 feed 全灌，质量过滤只作用于 feed1 的排序分，不再作为池子准入门槛（除了 feed1 的硬性离线/TLS 差过滤）。
+用户口径（2026-12-05 明确）：**能不能搜出结果不重要，重要的是能不能上到网站——能上就有办法搞**。聚合站只做文档记录（§5.1b），不接进项目，除非用户明确要求。
 
 ### 5.3 关键实战成果：公共 SearXNG 从「32/32 全灭」变成「真出结果」
 
