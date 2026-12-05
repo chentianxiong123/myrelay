@@ -140,7 +140,7 @@ export default function ProxiesPage() {
   return (
     <div className="mx-auto w-full max-w-5xl">
       <PageHeader icon={Layers} title="命名代理池" subtitle="跨实例复用的代理集合"
-        hint="一个池 = 一个出口：代理连接串，或「本机」（直连）。实例可引用池；删除前检查是否仍被引用。" />
+        hint="一个池 = 一个出口（代理连接串）。实例的「本机出口」是直连、不占池，在实例里直接选 IP 族；删除前检查是否仍被引用。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
       {/* 新建 / 编辑池 */}
@@ -157,7 +157,7 @@ export default function ProxiesPage() {
             <option value="socks5">socks5</option>
           </select>
         </div>
-        <input value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="出口：代理连接串（如 http://127.0.0.1:7890 或 socks5://user:pass@host:1080），或填「本机」= 直连（本机自身出口）"
+        <input value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="出口：代理连接串（如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890）"
           className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
         <div className="flex flex-wrap items-center gap-5 text-sm text-gray-300">
           <label className="flex items-center gap-1.5">
