@@ -13,7 +13,11 @@ async function tavilySearch(query: string, maxResults: number, ctx: SearchCtx): 
     headers: { "content-type": "application/json", "authorization": `Bearer ${ctx.apiKey}` },
     body: JSON.stringify({
       query, max_results: Math.min(maxResults, 10),
-      include_answer: false, search_depth: "basic",
+      include_answer: ctx.extra?.include_answer === true || ctx.extra?.include_answer === "true",
+      search_depth: ctx.extra?.search_depth === "advanced" ? "advanced" : "basic",
+      topic: ctx.extra?.topic === "news" ? "news" : "general",
+      ...(ctx.extra?.include_domains ? { include_domains: String(ctx.extra.include_domains).split(/[,\s]+/).filter(Boolean) } : {}),
+      ...(ctx.extra?.exclude_domains ? { exclude_domains: String(ctx.extra.exclude_domains).split(/[,\s]+/).filter(Boolean) } : {}),
     }),
   }, ctx.egress.proxy || "", {
     noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
@@ -28,6 +32,7 @@ async function tavilySearch(query: string, maxResults: number, ctx: SearchCtx): 
       source_type: null, image_url: null,
     }, i)),
     totalResults: null,
+    answer: typeof data?.answer === "string" ? data.answer : null,
   };
 }
 

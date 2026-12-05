@@ -12,6 +12,7 @@ import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from ".
 import { runProviderAction } from "./providers/actions.ts";
 import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
+import { SEARCH_TOOL_CATALOG, catalogSummary, catalogDetail } from "./mcp-catalog.ts";
 
 export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
   return new Router(cfg, seedSticky);
@@ -185,7 +186,7 @@ export function createServer(cfg: AppConfig) {
    * 聚合搜索主流程（/v1/search 与 MCP search 工具共用）：
    * provider = 供应商 id；实例（= 该供应商的连接）多出时按 gateway 加权选取，失败换下一个。
    */
-  const runSearch = async (providerId: string, query: string, maxResults: number, searchType?: string) => {
+  const runSearch = async (providerId: string, query: string, maxResults: number, searchType?: string, extraArgs?: Record<string, unknown>) => {
     const provider = getSearchProvider(providerId);
     if (!provider) return { status: 400, error: `unknown search provider: ${providerId}` };
     const pool = liveCfg.instances.filter(i => i.template === providerId && i.enabled === true);
@@ -206,10 +207,10 @@ export function createServer(cfg: AppConfig) {
         const out = await provider.search(query, maxResults, {
           egress: searchEgressFor(inst),
           apiKey: searchKeyFor(inst),
-          extra: { ...(inst as unknown as Record<string, unknown>), ...(searchType ? { search_type: searchType } : {}) },
+          extra: { ...(inst as unknown as Record<string, unknown>), ...(extraArgs ?? {}), ...(searchType ? { search_type: searchType } : {}) },
         });
         router.gateway.ok(inst.id);
-        return { status: 200, provider: providerId, query, results: out.results, totalResults: out.totalResults, via: inst.id };
+        return { status: 200, provider: providerId, query, results: out.results, totalResults: out.totalResults, answer: out.answer ?? null, via: inst.id };
       } catch (e) {
         lastErr = String(e).slice(0, 200);
         router.gateway.fail(session, inst.id);
@@ -218,31 +219,63 @@ export function createServer(cfg: AppConfig) {
     return { status: 502, error: `search failed: ${lastErr}` };
   };
 
-  /** MCP 工具：search（provider 参数选供应商，默认 duckduckgo）。嵌入是 REST，不是 MCP。 */
-  const mcpTools = (): McpTool[] => [
-    {
-      name: "search",
-      description: "Web search。provider: duckduckgo/bing/searxng（免密钥）或 serper/brave-search/tavily/exa/google-pse（需面板配 key），默认 duckduckgo。",
+  /**
+   * MCP 工具：渐进式暴露。
+   * tools/list 里只放 11 个轻量条目（10 个 search_<provider> + get_tool_schema），
+   * 每个 search 工具的 description 是一句话摘要、inputSchema 只含 query/max_results；
+   * 调用 get_tool_schema(tool) 才返回该工具完整 schema + nativeFields + quota。
+   * 这样一个供应商 = 一个 MCP 工具，完整元数据按需索取，不塞常驻上下文。
+   */
+  const mcpTools = (): McpTool[] => {
+    const catalogTools: McpTool[] = SEARCH_TOOL_CATALOG.map(entry => ({
+      name: entry.name,
+      description: entry.summary,
       inputSchema: {
         type: "object",
-        properties: {
-          query: { type: "string", description: "搜索词" },
-          provider: { type: "string", description: "搜索供应商 id（默认 duckduckgo）" },
-          max_results: { type: "number", description: "结果数 1-10，默认 5" },
-        },
+        properties: { query: { type: "string", description: "搜索词" }, max_results: { type: "number", description: "结果数 1-10（默认 5）" } },
         required: ["query"],
       },
       async call(args) {
+        const provider = entry.name.slice("search_".length);
         const query = String(args.query ?? "").trim();
         if (!query) throw new Error("query is required");
-        const provider = String(args.provider ?? "duckduckgo").trim() || "duckduckgo";
         const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
-        const r = await runSearch(provider, query, maxResults, args.search_type ? String(args.search_type) : undefined);
+        // 把目录工具的专属参数透传给 provider（extra）
+        const extra: Record<string, unknown> = {};
+        for (const k of ["search_type", "include_answer", "search_depth", "include_domains", "exclude_domains", "topic", "type", "category", "instances"]) {
+          if (args[k] !== undefined) extra[k] = args[k];
+        }
+        const r = await runSearch(provider, query, maxResults, undefined, extra);
         if (r.status !== 200) throw new Error(r.error ?? `search failed: ${r.status}`);
-        return { provider: r.provider, query, results: r.results, totalResults: r.totalResults };
+        return { provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via };
       },
-    },
-  ];
+    }));
+    const schemaTool: McpTool = {
+      name: "get_tool_schema",
+      description: "渐进式元数据：给一个 search_<provider> 工具名，返回它的完整 inputSchema、原生返回字段（nativeFields）、免费额度/认证说明。调用具体搜索工具前先调用本工具了解其能力与专属参数。\n可用工具:\n" + catalogSummary(),
+      inputSchema: {
+        type: "object",
+        properties: { tool: { type: "string", description: "search_<provider> 工具名（如 search_tavily）" } },
+        required: ["tool"],
+      },
+      async call(args) {
+        const name = String(args.tool ?? "").trim();
+        const entry = catalogDetail(name);
+        if (!entry) throw new Error(`unknown tool: ${name}（可用：${SEARCH_TOOL_CATALOG.map(e => e.name).join(", ")}）`);
+        const detail = entry.detail;
+        return {
+          tool: name,
+          description: detail.description,
+          inputSchema: detail.inputSchema,
+          nativeFields: detail.nativeFields,
+          quota: detail.quota,
+          keyUrl: detail.keyUrl,
+          noAuth: detail.noAuth,
+        };
+      },
+    };
+    return [schemaTool, ...catalogTools];
+  };
 
   const server = Bun.serve({
     hostname: liveCfg.bind,
@@ -1168,7 +1201,7 @@ export function createServer(cfg: AppConfig) {
         const maxResults = Math.max(1, Math.min(10, Number(body.max_results ?? 5) || 5));
         const r = await runSearch(providerId, query, maxResults, body.search_type ? String(body.search_type) : undefined);
         if (r.status !== 200) return json(r.status, { error: r.error });
-        return json(200, { provider: r.provider, query, results: r.results, totalResults: r.totalResults, via: r.via });
+        return json(200, { provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via });
       }
 
       /* ── /api/mcp：MCP 工具端点（search / embed） ── */
