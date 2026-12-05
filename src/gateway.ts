@@ -63,6 +63,30 @@ export class Gateway {
     return out.length ? out : instances.filter(i => i.enabled === true);
   }
 
+  /** 失败惩罚权重：0 次失败 = 1，N 次失败 = 1/(1+N)。失败越多 → 权重越低 → 越不调用 */
+  private weightOf(h: HealthState | undefined): number {
+    if (!h || h.fails <= 0) return 1;
+    return 1 / (1 + h.fails);
+  }
+
+  /**
+   * 加权轮询选一个（按失败惩罚权重）。
+   * 全部权重相等（都没失败）= 普通轮询（每实例均分）；
+   * 有失败的实例权重低 → 占的权重空间小 → 被抽中的频率按比例下降（失败越多越不调用）。
+   */
+  private pickWeighted(pool: InstanceConfig[]): InstanceConfig {
+    const weights = pool.map(i => this.weightOf(this.health.get(i.id)));
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (total <= 0) return pool[0];
+    let pos = this.rrIndex % total;
+    this.rrIndex++;
+    for (let k = 0; k < pool.length; k++) {
+      if (pos < weights[k]) return pool[k];
+      pos -= weights[k];
+    }
+    return pool[pool.length - 1];
+  }
+
   /** 打 pin：容量满则淘汰最旧（按 pinnedAt），再写入并刷新时间戳 */
   private pin(session: string, instanceId: string): void {
     const now = Date.now();
@@ -87,8 +111,8 @@ export class Gateway {
     if (pool.length === 0) return null;
     let chosen: InstanceConfig;
     if (this.strategy === "round-robin") {
-      chosen = pool[this.rrIndex % pool.length];
-      this.rrIndex++;
+      // 加权轮询：都健康 = 普通轮询；有失败的实例权重低 → 抽中少
+      chosen = this.pickWeighted(pool);
     } else {
       const bound = this.sticky.get(session);
       // 黏性「一直」：已有 pin（未失败）且实例仍健康 → 沿用并续期，永久黏住，不回去试坏的
@@ -97,8 +121,8 @@ export class Gateway {
         this.sticky.set(session, { instanceId: inst.id, pinnedAt: Date.now() });
         chosen = inst;
       } else {
-        // 新会话 / 故障待迁移（bound.failed，或 pin 实例已不在健康池）→ 轮询下一个健康实例 + 打 pin（永久黏住）
-        chosen = pool[this.rrIndex++ % pool.length];
+        // 新会话 / 故障待迁移（bound.failed，或 pin 实例已不在健康池）→ 加权轮询下一个（失败越多越少抽中）+ 打 pin（永久黏住）
+        chosen = this.pickWeighted(pool);
         this.pin(session, chosen.id);
       }
     }
@@ -114,8 +138,10 @@ export class Gateway {
   fail(session: string | undefined, instanceId: string, status?: number, _instances?: InstanceConfig[]): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    // 配额/限流 → 冷却（默认 5 分钟，短暂移出轮换）；普通失败 → 短冷却（默认 30s）
-    h.cooldownUntil = Date.now() + (Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs);
+    // 配额/限流 → 冷却（默认 5 分钟）；普通失败 → 短冷却（默认 30s）。
+    // 冷却随失败次数放大（×1+N）：连挂的实例冷却更久，避免反复打到坏出口
+    const base = Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs;
+    h.cooldownUntil = Date.now() + base * (1 + h.fails);
     this.health.set(instanceId, h);
     if (session && this.sticky.get(session)?.instanceId === instanceId) {
       const p = this.sticky.get(session)!;
@@ -123,9 +149,13 @@ export class Gateway {
     }
   }
 
-  /** 成功 → 清冷却（实例恢复） */
+  /** 成功 → 实例恢复；失败惩罚衰减（每次成功减 1，不硬清零），保留一段较低权重 = 失败过的实例短暂降权 */
   ok(instanceId: string): void {
-    this.health.delete(instanceId);
+    const h = this.health.get(instanceId);
+    if (!h) return;
+    h.fails = Math.max(0, h.fails - 1);
+    h.cooldownUntil = 0;
+    this.health.set(instanceId, h);
   }
 
   /** 从账号池按策略选一个 key（轮询）。空池返回 undefined（= Bearer public） */
