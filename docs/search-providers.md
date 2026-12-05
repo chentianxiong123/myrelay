@@ -39,7 +39,7 @@ POST /v1/search
 | `duckduckgo` | ✅ | 无限（匿名 HTML 两步 cookie） | html.duckduckgo.com/html/ | ✅ 经香港池出结果 |
 | `bing` | ✅ | 无限（HTML 解析） | cn.bing.com/search（无代理）/ www.bing.com（走代理） | ✅ 出结果（CN 索引相关性一般） |
 | `firecrawl` | ✅ | 每 IP 每日限额（0 点 UTC 重置），有 fc- key 限额更高 | api.firecrawl.dev/v2/search | ✅ keyless 实测出结果 |
-| `searxng` | ✅ | 公共实例全灭；自建无限 | 自填实例 `instances` | ⚠️ 见 §4，等用户自建实例 |
+| `searxng` | ✅ | 公共实例双 feed 自动拉取（无限来源） | 双 feed 自动（searx.space + alex.envs.net） | ✅ 实测出结果（2026-12-05，经香港池） |
 | `serper` | 🔑 | 注册送 2500 次（一次性） | google.serper.dev/search | ✅ 假 key 403 冒泡（路由/头/分支对） |
 | `brave-search` | 🔑 | $5/月但**要绑卡** | api.search.brave.com/res/v1/web/search | ✅ 假 key 422 冒泡 |
 | `tavily` | 🔑 | 1000 credits/月，免卡 | api.tavily.com/search | ✅ 假 key 401 冒泡 |
@@ -67,7 +67,7 @@ POST /v1/search
 
 ## 4. 公共 SearXNG 实例实测全记录（2026-12-05）
 
-**结论：32 个实例无一生还。** 失败模式四类：
+**结论：32 个实例无一生还（单轮直测）。** 失败模式四类： —— 注：后接双 feed 自动拉取后 SearXNG 已复活，见 §5.3
 
 ### 第一轮（searx.space 高在线率实例 + 用户提到的 priv.au）
 
@@ -96,36 +96,52 @@ POST /v1/search
 
 ---
 
-## 5. 无限来源：searx.space 实例注册表（重点）
+## 5. 无限来源：实例目录大盘点 + 双 feed 落地（重点）
 
-**这不是一份死清单，是一个自更新的机器可读注册表。**
+### 5.1 「searx.space 类似站点」一共找到 11 个，活着的有 3 类
 
-- **`https://searx.space/data/instances.json`** 直接可拉（HEAD 请求可验证，24h 刷新，响应时间 3h 一更）
-- 实例管理员通过 **[searxng/searx-instances](https://github.com/searxng/searx-instances)** 仓库 PR **自助登记**——新实例持续出现，清单自己会长大
-- 每条含：在线状态、TLS 等级（A+/A/B/C/D）、月在线率、版本、IPv6、响应时间、各引擎错误率
+| # | 来源 | 性质 | 状态 |
+|---|---|---|---|
+| 1 | **[searx.space](https://searx.space/)** + `data/instances.json` | 官方注册表：PR 自助登记（searxng/searx-instances 仓库）、24h 刷新、机器可读、含 TLS 等级/在线率/响应时间 | ✅ 已接 |
+| 2 | **[alex.envs.net/searxng.html](https://alex.envs.net/searxng.html)** | 非官方清单："Working SearXNG instances which are **not listed by searx.space**"——专收故意不登记的实例（躲流量），带实时 `status_OK/DOWN/PROT` 三色标 + 随机跳转 | ✅ **已接，实测出结果** |
+| 3 | **[instances.top](https://instances.top/)** | 跨服务实例目录（12 平台：Invidious/Nitter/Redlib/Priviblur/Rimgo/**SearXNG**/Wikiless/BreezeWiki/PrivateBin/GotHub…），SearXNG 一节 8 实例 | 活着，未接（覆盖与 1/2 重叠） |
+| 4 | [searxng/searx-instances](https://github.com/searxng/searx-instances) | #1 的数据源仓库 | ✅ 活着 |
+| 5 | [searx/searx Wiki](https://github.com/searx/searx/wiki/Searx-instances) | 老 searx（非 NG）wiki 目录 | ⚠️ 2019 后停更，大多 down |
+| 6 | [searchengine.party](https://searchengine.party/) | 隐私搜索引擎结构化对比表（SSL 等级/日志政策/onion/POST 支持等维度） | 活着，不同形态（评测表非清单） |
+| 7 | [mendel5/alternative-front-ends](https://github.com/mendel5/alternative-front-ends) | 元目录：各 front-end 服务的 public instances 链接汇总 | 活着 |
+| 8 | LibreX [instances.json](https://github.com/hnhx/librex) | 同类生态（LibreX 引擎）的实例清单，形态同 instances.json | 活着，不同引擎 |
+| 9 | Whoogle [public instances](https://github.com/benbusby/whoogle-search#public-instances) | 同类生态（Whoogle）README 清单 | 活着，不同引擎 |
+| 10 | **[farside.link](http://farside.link/)** | 随机跳转可用实例的服务 | ❌ **2026-07 已关停存档**（关停原因：机器人检测普及后无法可靠运营） |
+| 11 | stats.searx.xyz / greycoder 2022 榜单 | 健康报告站 / 博客实测榜 | ❌ 已死 / 过期 |
 
-### 已落地：注册表自动拉取（`src/search/providers/searxng.ts`）
+**结论：严格同类且活着的只有 #1（官方）+ #2（非官方未登记）+ #3（跨服务目录），其余是数据源/停更/异形态/已死。但这 2 个 feed 都接了——"无限来源"成立。**
+
+### 5.2 已落地：双 feed 自动拉取（`src/search/providers/searxng.ts`）
 
 ```
-优先级：用户实例（实例 extra.instances）> searx.space 注册表 > 兜底 DEFAULT_INSTANCES
-过滤：network_type=normal 且 HTTP 200 且 月在线率 ≥95% 且 TLS 等级 ∈ {A+,A,B}
-排序：等级分 × 100 + 月在线率 → 取前 40 → Fisher-Yates 打散 → 轮换
-缓存：6h（进程内）；每个实例先试 JSON，失败自动降级 HTML，挑战页检测跳过
+优先级：用户实例（实例 extra.instances）> feed1+feed2 合并 > 兜底 DEFAULT_INSTANCES
+feed1：searx.space/data/instances.json
+       过滤：normal 网络 + HTTP 200 + 月在线率 ≥95% + TLS ∈ {A+,A,B} → 取前 40
+feed2：alex.envs.net/searxng.html
+       解析 <td class="site"> 行，只要 status_OK（DOWN/PROT=有反爬保护 跳过）
+合并：去重 → Fisher-Yates 打散 → 轮换；6h 进程内共享缓存；某实例先试 JSON 再降级 HTML，挑战页跳过
 ```
 
-- **实测验证**：一次真实搜索的错误信息里出现 `search.liuzj.net`——不在兜底清单中，只能来自注册表 → 自动拉取链路工作正常
-- 换言之：即使今天 32/32 全灭，**明天注册表上新实例，我们的池子自动跟进**，无需改代码、无需手动维护清单
-- 公共实例 quota 打光时，这条路提供理论上的无限候选；实测敌人是 429/反爬（见 §4），所以定位是"自动补充"而非"主力"
+### 5.3 关键实战成果：公共 SearXNG 从「32/32 全灭」变成「真出结果」
 
-### 反代 + 注册表的组合策略（未实施，记录在案）
+- feed2（未登记实例）是**制胜关键**：那些实例故意不上 searx.space 就是为了躲流量，所以没被 429 打烂
+- 实测：`POST /v1/search {"provider":"searxng","query":"myrelay github"}` 经香港池**真出 3 条结果**（含 github.com/sandwichfarm/myrelay.page）
+- 之前 §4 全灭的结论仍成立（凭单 feed1），但加了 feed2 后 SearXNG 不再是摆设
+- 两个 feed 都自更新：明天有新实例，池子自动跟进，零维护
 
-1. 注册表拉取 → 按 §6 的 DoH+直连方法筛选"IP 层通"的实例
-2. 7 个已验证网络层通的（priv.au/xka.cz/sx.xo.st/shrt.win/searxng.website/jaydenha.uk/oloke.xyz）做慢速轮换池
-3. myrelay 当前端反代：客户端只记 myrelay 一个地址，7 实例轮换分摊 429 压力
+### 5.4 反代 + 双 feed 组合策略（未实施，记录在案）
+
+1. 双 feed 合并 → 按 §6 的 DoH+直连方法筛「IP 层通」的实例
+2. 已验证网络层通的 7 个（priv.au/xka.cz/sx.xo.st/shrt.win/searxng.website/jaydenha.uk/oloke.xyz）做慢速轮换池
+3. myrelay 当前端反代：客户端只记 myrelay 一个地址，轮换分摊 429 压力
 4. 结论：**可行但价值有限**（429 按请求方 IP 限，只是延缓），真正值得反代的是自建实例
 
 ---
-
 ## 6. IP 层直连测试（大陆无代理 → 真实 IP）
 
 方法：经香港池用 DoH（dns.google/resolve）拿真实 IP（绕开大陆 DNS 污染——直接解析 `www.gruble.de` 会得到 `face:b00c` 这种 Facebook 投毒 IP），再 `curl --resolve H:443:真实IP` 直连测 TCP+TLS。
