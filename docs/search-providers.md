@@ -96,7 +96,37 @@ POST /v1/search
 
 ---
 
-## 5. IP 层直连测试（大陆无代理 → 真实 IP）
+## 5. 无限来源：searx.space 实例注册表（重点）
+
+**这不是一份死清单，是一个自更新的机器可读注册表。**
+
+- **`https://searx.space/data/instances.json`** 直接可拉（HEAD 请求可验证，24h 刷新，响应时间 3h 一更）
+- 实例管理员通过 **[searxng/searx-instances](https://github.com/searxng/searx-instances)** 仓库 PR **自助登记**——新实例持续出现，清单自己会长大
+- 每条含：在线状态、TLS 等级（A+/A/B/C/D）、月在线率、版本、IPv6、响应时间、各引擎错误率
+
+### 已落地：注册表自动拉取（`src/search/providers/searxng.ts`）
+
+```
+优先级：用户实例（实例 extra.instances）> searx.space 注册表 > 兜底 DEFAULT_INSTANCES
+过滤：network_type=normal 且 HTTP 200 且 月在线率 ≥95% 且 TLS 等级 ∈ {A+,A,B}
+排序：等级分 × 100 + 月在线率 → 取前 40 → Fisher-Yates 打散 → 轮换
+缓存：6h（进程内）；每个实例先试 JSON，失败自动降级 HTML，挑战页检测跳过
+```
+
+- **实测验证**：一次真实搜索的错误信息里出现 `search.liuzj.net`——不在兜底清单中，只能来自注册表 → 自动拉取链路工作正常
+- 换言之：即使今天 32/32 全灭，**明天注册表上新实例，我们的池子自动跟进**，无需改代码、无需手动维护清单
+- 公共实例 quota 打光时，这条路提供理论上的无限候选；实测敌人是 429/反爬（见 §4），所以定位是"自动补充"而非"主力"
+
+### 反代 + 注册表的组合策略（未实施，记录在案）
+
+1. 注册表拉取 → 按 §6 的 DoH+直连方法筛选"IP 层通"的实例
+2. 7 个已验证网络层通的（priv.au/xka.cz/sx.xo.st/shrt.win/searxng.website/jaydenha.uk/oloke.xyz）做慢速轮换池
+3. myrelay 当前端反代：客户端只记 myrelay 一个地址，7 实例轮换分摊 429 压力
+4. 结论：**可行但价值有限**（429 按请求方 IP 限，只是延缓），真正值得反代的是自建实例
+
+---
+
+## 6. IP 层直连测试（大陆无代理 → 真实 IP）
 
 方法：经香港池用 DoH（dns.google/resolve）拿真实 IP（绕开大陆 DNS 污染——直接解析 `www.gruble.de` 会得到 `face:b00c` 这种 Facebook 投毒 IP），再 `curl --resolve H:443:真实IP` 直连测 TCP+TLS。
 
@@ -124,7 +154,7 @@ searxng.eshnetwork.space（173.66.2.41）、searxng.bassblitzed.net（104.4.9.21
 
 ---
 
-## 6. 决策记录
+## 7. 决策记录
 
 1. **聚合而非每供应商一端口**：`provider` 参数 + normalizer 统一格式，纯照 9router 的数据模型；客户端面对一种响应格式。
 2. **搜索供应商回供应商页，不新开页面**：合成模板注入，出口（代理池/IP 族/key）全用原生字段；MCP 不配单独页面。
@@ -134,11 +164,11 @@ searxng.eshnetwork.space（173.66.2.41）、searxng.bassblitzed.net（104.4.9.21
 
 ---
 
-## 7. 数据来源
+## 8. 数据来源
 
 | 来源 | 内容 |
 |---|---|
-| [searx.space](https://searx.space/) + `data/instances.json` | 唯一权威公共实例清单（24h 更新，响应时间 3h）；About 页明确承认公共实例质量差 |
+| [searx.space](https://searx.space/) + `data/instances.json` | **无限来源**：唯一权威公共实例注册表，PR 自助登记、24h 刷新，机器可读；本项目已落地自动拉取（见 §5） |
 | [searxng/searx-instances](https://github.com/searxng/searx-instances) | 上述清单的后台仓库，PR 增删实例 |
 | [searxng/searxng](https://github.com/searxng/searxng) 文档 | settings.yml 的 `search.formats` / limiter / 安装 |
 | [farside.link](http://farside.link/) | 曾是随机实例跳转服务，**已关停存档**（最后静态列表含 searx.dresden.network 等），归档于 Internet Archive |
