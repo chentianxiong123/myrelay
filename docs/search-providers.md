@@ -119,18 +119,40 @@ POST /v1/search
 | 15 | searx.space 排序规则（HTML grade → 默认 /search 可用 → TLS → CSP → 在线率 5% 档 → 版本 → ≥3 引擎） | 解释池子排序逻辑 | 已用于 feed1 过滤 |
 
 
-**结论：严格同类且活着的只有 #1（官方）+ #2（非官方未登记）+ #3（跨服务目录），其余是数据源/停更/异形态/已死。但这 2 个 feed 都接了——"无限来源"成立。**
+**结论：严格同类且活着的只有 #1（官方）+ #2（非官方未登记），但这 2 个 feed 都接了；聚合收录站（## B 类）另给出 feed3。distinct 机器可读实例源已用尽。**
 
-### 5.2 已落地：双 feed 自动拉取（`src/search/providers/searxng.ts`）
+### 5.1b 聚合收录站/重定向器大盘点（2026-12-05 第二轮）
+
+| 站 | 内容 | 性质 |
+|---|---|---|
+| [instances.top](https://instances.top/) | 12 平台 51 实例 | 静态聚合目录 |
+| [alex.envs.net](https://alex.envs.net/) UnScripted | 无 JS 导航（Search/Tube/Social/Wiki/Misc）+ Dirs 区 | 静态导航（feed2 同源） |
+| [libertytools.io/frontends](https://libertytools.io/frontends) | 前后端大全 + 重定向器 | 静态清单 |
+| [searchengine.party](https://searchengine.party/) | 40+ 搜索引擎结构化对比（SSL/日志/onion/POST/GET URL 模板） | 结构化对比表 |
+| [usefulwebsiteindex.com](https://www.usefulwebsiteindex.com/listing/searxng-instances) | 通用目录有 SearXNG listing 页 | 镜像/介绍 |
+| [libredirect/instances data.json](https://github.com/libredirect/instances) | **GitHub 自动聚合 40+ 上游源，searxng clearnet 80** | ✅ feed3 已接 |
+| [RedirHub](https://redirhub.neocities.org/) | Search 81（searx 15 + searxng 43 + librex 12）+ pastebin 216 等 | 静态重定向器 |
+| [Tzeentch](https://alternator.hstn.me/) | 随机重跳聚合器（searxng/searx/whoogle/invidious） | 静态重定向器 |
+| [NoPlagiarism/instances-list](https://github.com/NoPlagiarism/instances-list) | auto-updated per-service JSON | GitHub 聚合 |
+| [shakahl/libredirect-instances](https://github.com/shakahl/libredirect-instances) | fork，README 是**「源的源」**：40+ 原始 instances.json 直链 | GitHub 聚合 |
+| mendel5/alternative-front-ends、digitalblossom/alternative-frontends、jamesponddotco/awesome-privacy-front-ends | awesome 清单 | GitHub awesome |
+
+**可触达全量：三源并集约 114 个 searxng 实例；若再手工并 RedirHub/Tzeentch 独占约 120–150。**
+
+### 5.2 已落地：三 feed 自动拉取（`src/search/providers/searxng.ts`）
 
 ```
-优先级：用户实例（实例 extra.instances）> feed1+feed2 合并 > 兜底 DEFAULT_INSTANCES
-feed1：searx.space/data/instances.json
+优先级：用户实例（实例 extra.instances）> feed1+feed2+feed3 合并 > 兜底 DEFAULT_INSTANCES
+feed1：searx.space/data/instances.json（官方注册表，58 个）
        过滤：normal 网络 + HTTP 200 + 月在线率 ≥95% + TLS ∈ {A+,A,B} → 取前 40
-feed2：alex.envs.net/searxng.html
-       解析 <td class="site"> 行，只要 status_OK（DOWN/PROT=有反爬保护 跳过）
+feed2：alex.envs.net/searxng.html（非官方未登记清单，34 个，只要 status_OK）
+feed3：libredirect/instances data.json（GitHub 自动聚合 40+ 上游源，searxng clearnet ~80，
+       与我们重叠 58、独占增量 22：opnxng.com、search.privacyredirect.com、searx.dresden.network…）
 合并：去重 → Fisher-Yates 打散 → 轮换；6h 进程内共享缓存；某实例先试 JSON 再降级 HTML，挑战页跳过
+池子规模：92 → 114（随三个上游自更新浮动）
 ```
+
+用户口径（2026-12-05 明确）：**能不能搜出结果不重要，重要的是能不能上到网站——能上就有办法搞**。所以三个 feed 全灌，质量过滤只作用于 feed1 的排序分，不再作为池子准入门槛（除了 feed1 的硬性离线/TLS 差过滤）。
 
 ### 5.3 关键实战成果：公共 SearXNG 从「32/32 全灭」变成「真出结果」
 
