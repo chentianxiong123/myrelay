@@ -98,7 +98,7 @@ POST /v1/search
 
 ## 5. 无限来源：实例目录大盘点 + 双 feed 落地（重点）
 
-### 5.1 「searx.space 类似站点」一共找到 11 个，活着的有 3 类
+### 5.1 「searx.space 类似站点」一共找到 11+4 个，活着的独立机器可读源只有 2 个
 
 | # | 来源 | 性质 | 状态 |
 |---|---|---|---|
@@ -113,6 +113,11 @@ POST /v1/search
 | 9 | Whoogle [public instances](https://github.com/benbusby/whoogle-search#public-instances) | 同类生态（Whoogle）README 清单 | 活着，不同引擎 |
 | 10 | **[farside.link](http://farside.link/)** | 随机跳转可用实例的服务 | ❌ **2026-07 已关停存档**（关停原因：机器人检测普及后无法可靠运营） |
 | 11 | stats.searx.xyz / greycoder 2022 榜单 | 健康报告站 / 博客实测榜 | ❌ 已死 / 过期 |
+| 12 | **[LibreY instances.json](https://github.com/Ahwxorg/librey)**（仓库自带 `instances.json` + 任意实例 `/instances.php`） | 同类生态（LibreX 血统，非 searxng）15 clearnet 实例 | ⚠️ 活着但**实测不可用**：api.php 返回反爬 challenge HTML，ly.owo.si/librey.org 直连失败 |
+| 13 | [usefulwebsiteindex.com/listing/searxng-instances](https://www.usefulwebsiteindex.com/listing/searxng-instances) | 第三方目录站，内容为 searx.space 数据镜像 | 活着，非独立数据源 |
+| 14 | Tiekötter 状态页/仓库（paulgo.io、anonsearch.win、baresearch.org、etsi.me 背后的 uptime monitor） | 半独立 uptime 监测源 | 活着，机器可读性未确认 |
+| 15 | searx.space 排序规则（HTML grade → 默认 /search 可用 → TLS → CSP → 在线率 5% 档 → 版本 → ≥3 引擎） | 解释池子排序逻辑 | 已用于 feed1 过滤 |
+
 
 **结论：严格同类且活着的只有 #1（官方）+ #2（非官方未登记）+ #3（跨服务目录），其余是数据源/停更/异形态/已死。但这 2 个 feed 都接了——"无限来源"成立。**
 
