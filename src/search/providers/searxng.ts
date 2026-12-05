@@ -3,10 +3,11 @@ import type { SearchProvider, SearchOutcome, SearchCtx } from "../types.ts";
 import { makeResult, stripTags, unwrapGoogleUrl } from "../make.ts";
 
 /**
- * SearXNG 公共实例（免 key）。默认清单可按配置覆盖：
- * 实例的额外字段 instances（逗号分隔），或 config.json 的 searchProviders.searxng.instances。
- * 公共实例现状：多数被 429 限流或 JS/Anubis 反爬挡住。按顺序轮换，跳过失败/空结果；
- * 稳定用法是填自建/可信实例（JSON format=json 或 HTML 均可解析）。
+ * SearXNG 实例来源 = 无限：
+ * searx.space 的 data/instances.json 是自更新的机器可读注册表（实例自助 PR 登记，每天刷新），
+ * 按 TLS 等级 + 月在线率过滤后取前 40、打散轮换。这就是"无限来源"——清单自己会长大，
+ * 每次拉最新的，缓存 6h。优先级：用户实例（extra.instances）> 注册表 > 兜底清单。
+ * 2026-12 实测：注册表绝大多数实例被 429/反爬挡住，自建才是稳路。
  */
 const DEFAULT_INSTANCES = [
   "https://searx.be",
@@ -17,6 +18,55 @@ const DEFAULT_INSTANCES = [
   "https://search.rhscz.eu",
   "https://searxng.world",
 ];
+
+let registryCache: { at: number; urls: string[] } | null = null;
+const REGISTRY_TTL_MS = 6 * 3600 * 1000;
+const REGISTRY_URL = "https://searx.space/data/instances.json";
+const REGISTRY_TOP_N = 40;
+
+/** 从 searx.space 注册表拉活跃实例（失败/空返回空数组，调用方回落兜底清单） */
+async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
+  if (registryCache && Date.now() - registryCache.at < REGISTRY_TTL_MS) return registryCache.urls;
+  try {
+    const r = await netFetch(REGISTRY_URL, {
+      method: "GET", headers: { "accept": "application/json", "user-agent": SEARX_UA },
+    }, ctx.egress.proxy || "", {
+      strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    });
+    if (!r.response.ok) return [];
+    const ct = r.response.headers.get("content-type") ?? "";
+    if (!ct.includes("json")) return [];
+    const data: any = await r.response.json();
+    const instances = data?.instances;
+    if (!instances || typeof instances !== "object") return [];
+    const rows: Array<{ u: string; score: number }> = [];
+    for (const [url, meta] of Object.entries<any>(instances)) {
+      if (!meta || meta.network_type !== "normal") continue;
+      const http = meta.http || {};
+      if (http.status_code !== 200) continue;
+      const up = (meta.uptime || {}).uptimeMonth || 0;
+      if (up < 95) continue;                        // 月在线率 <95% 不要
+      const grade = String(http.grade || "").toUpperCase();
+      const gs = grade === "A+" ? 4 : grade === "A" ? 3 : grade === "B" ? 2 : grade === "C" ? 1 : 0;
+      if (gs < 2) continue;                         // TLS C/D 不要
+      rows.push({ u: url.replace(/\/+$/, ""), score: gs * 100 + up });
+    }
+    rows.sort((a, b) => b.score - a.score);
+    const urls = rows.slice(0, REGISTRY_TOP_N).map(x => x.u);
+    if (urls.length) { registryCache = { at: Date.now(), urls }; return urls; }
+  } catch { /* 注册表不可达 → 兜底 */ }
+  return [];
+}
+
+/** 打散（Fisher-Yates），避免所有请求都先打第一名 */
+function shuffle(list: string[]): string[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
 
 /** 反爬/挑战页特征（searx.be 的 JS 验证、inetol 的 Anubis 安全检查等） */
 function isChallengePage(html: string): boolean {
@@ -39,7 +89,13 @@ function instanceList(ctx: SearchCtx): string[] {
 
 async function searxSearch(query: string, maxResults: number, ctx: SearchCtx): Promise<SearchOutcome> {
   let lastErr = "";
-  for (const base of instanceList(ctx)) {
+  // 用户显式实例优先；否则=注册表（无限来源，6h 缓存）；注册表挂了才用兜底清单
+  const userList = Array.isArray(ctx.extra?.instances)
+    ? ctx.extra.instances.map((v: unknown) => String(v).trim().replace(/\/+$/, "")).filter(Boolean)
+    : [];
+  const registry = userList.length ? [] : await fetchRegistry(ctx);
+  const pool = userList.length ? userList : registry.length ? shuffle(registry) : DEFAULT_INSTANCES;
+  for (const base of pool) {
     try {
       // 先试 JSON（不少公共实例禁用了 format=json，会回 HTML）
       const r = await netFetch(`${base}/search?q=${encodeURIComponent(query)}&format=json&pageno=1`, {
@@ -106,6 +162,6 @@ export const searxng: SearchProvider = {
   id: "searxng",
   label: "SearXNG",
   noAuth: true,
-  help: "免 key，轮换公共 SearXNG 实例（2026-12 实测：429/Anubis/Turnstile 全挡死，基本不可用）；稳的路是自建 Docker 或在实例 instances 填可信实例。",
+  help: "免 key；实例池自动从 searx.space 注册表拉取（无限来源，6h 缓存、按 TLS 等级+在线率过滤、打散轮换）。2026-12 实测公共实例 429/反爬全挡死，稳的路是自建 Docker 或在实例 instances 填可信实例。",
   search: searxSearch,
 };
