@@ -7,7 +7,8 @@ import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getSt
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
-import { claudeReqToChat, chatResToClaude, chatStreamToClaude, responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols.ts";
+import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "./protocols/claude.ts";
+import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols/responses.ts";
 import { runProviderAction } from "./providers/actions.ts";
 
 export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {

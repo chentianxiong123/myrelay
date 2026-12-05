@@ -1,11 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import {
   claudeReqToChat, chatResToClaude, chatStreamToClaude,
+} from "../src/protocols/claude.ts";
+import {
   responsesReqToChat, chatResToResponses, chatStreamToResponses,
+} from "../src/protocols/responses.ts";
+import {
   chatReqToTrae, traeStreamToChat,
+} from "../src/protocols/trae.ts";
+import {
   chatReqToCursor, cursorStreamToChat,
+} from "../src/protocols/cursor.ts";
+import {
   chatReqToQoder, qoderStreamToChat,
-} from "../src/protocols.ts";
+} from "../src/protocols/qoder.ts";
 
 /* ───────────── /v1/messages ───────────── */
 

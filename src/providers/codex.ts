@@ -1,4 +1,4 @@
-import { chatReqToResponses, responsesResToChat, responsesStreamToChat } from "../protocols.ts";
+import { chatReqToResponses, responsesResToChat, responsesStreamToChat } from "../protocols/responses.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";

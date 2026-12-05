@@ -1,4 +1,4 @@
-import { chatReqToTrae, traeStreamToChat } from "../protocols.ts";
+import { chatReqToTrae, traeStreamToChat } from "../protocols/trae.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";

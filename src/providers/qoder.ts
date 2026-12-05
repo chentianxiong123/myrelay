@@ -1,4 +1,4 @@
-import { chatReqToQoder, qoderStreamToChat } from "../protocols.ts";
+import { chatReqToQoder, qoderStreamToChat } from "../protocols/qoder.ts";
 import { aesCbcEncryptB64, encodeBody as encodeBodyStr, md5hex, randomHex, rsaWrapB64 } from "../crypto/cosy.ts";
 import { randomUUID } from "node:crypto";
 import { fetchVia } from "../net.ts";
