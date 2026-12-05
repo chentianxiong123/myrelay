@@ -1,20 +1,22 @@
 import { useState, useEffect, lazy, Suspense, useCallback } from 'react'
-import { LayoutDashboard, Server, Settings, Activity, Layers, FileText, LogOut } from 'lucide-react'
+import { LayoutDashboard, Server, Settings, Activity, Layers, FileText, LogOut, Globe } from 'lucide-react'
 import { api } from './lib/api'
 
 // 按需加载：用哪个页面才加载哪个，不预载全部
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Providers = lazy(() => import('./pages/Providers'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
 const ProxiesPage = lazy(() => import('./pages/Proxies'))
 const LogsPage = lazy(() => import('./pages/Logs'))
 const LoginScreen = lazy(() => import('./pages/Login'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
-type Page = 'dashboard' | 'providers' | 'proxies' | 'logs' | 'settings'
+type Page = 'dashboard' | 'providers' | 'search' | 'proxies' | 'logs' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'providers', label: '供应商', icon: Server },
+  { id: 'search', label: '搜索供应商', icon: Globe },
   { id: 'proxies', label: '代理池', icon: Layers },
   { id: 'logs', label: '日志', icon: FileText },
   { id: 'settings', label: '设置', icon: Settings },
@@ -115,6 +117,7 @@ export default function App() {
         <Suspense fallback={<div className="p-8 text-center text-sm text-gray-500">加载中…</div>}>
           {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
           {page === 'providers' && <Providers />}
+          {page === 'search' && <SearchPage />}
           {page === 'proxies' && <ProxiesPage />}
           {page === 'logs' && <LogsPage />}
           {page === 'settings' && <SettingsPage />}

@@ -1,0 +1,923 @@
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import {
+  AlertCircle, ArrowLeft, CheckCircle, ChevronRight, Layers, MoreHorizontal,
+  PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle,
+} from 'lucide-react'
+import { Dialog } from '@/components/ui/dialog'
+import GrowthCenter from '@/components/GrowthCenter'
+import OAuthLogin from '@/components/OAuthLogin'
+import { PageHeader } from '@/components/PageHeader'
+import ModelManager from '@/components/ModelManager'
+import { api } from '@/lib/api'
+import {
+  filterInstances, filterTemplateSummaries, isInstanceConfigured,
+  isInstanceCooling, openModelCount, summarizeTemplates,
+} from '@/lib/providers'
+import type { InstanceFilter, TemplateFilter, TemplateSummary } from '@/lib/providers'
+import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
+
+/** 支持浏览器 OAuth 登录（免下载客户端）的模板类型 */
+const OAUTH_PROVIDERS = ['qoder', 'codebuddy', 'trae', 'nous', 'minimax-code', 'minimax-code-global', 'kimi', 'codex', 'claude']
+
+function Toggle({ on, disabled, label, onClick }: {
+  on: boolean
+  disabled?: boolean
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={e => { e.stopPropagation(); onClick() }}
+      className={`relative inline-flex h-5 w-10 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+        on ? 'bg-emerald-500' : 'bg-gray-700'
+      }`}
+    >
+      <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : 'translate-x-1'}`} />
+    </button>
+  )
+}
+
+function FilterChips<T extends string>({ value, options, onChange }: {
+  value: T
+  options: Array<{ value: T; label: string }>
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="flex items-center gap-1 rounded-lg border border-gray-800 bg-gray-900 p-1">
+      {options.map(option => (
+        <button
+          key={option.value}
+          onClick={() => onChange(option.value)}
+          className={`rounded px-2.5 py-1 text-xs whitespace-nowrap transition ${
+            value === option.value
+              ? 'bg-emerald-600/20 text-emerald-300'
+              : 'text-gray-500 hover:bg-gray-800 hover:text-gray-300'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 出口代理输入 + 「测试」按钮：测试走该代理的真实出口 IP，对照直连确认没泄 IP。 */
+function ProxyField({ value, onChange, ipFamily, onIpFamilyChange, disabled }: {
+  value: string
+  onChange: (v: string) => void
+  ipFamily?: string
+  onIpFamilyChange?: (v: string) => void
+  disabled?: boolean
+}) {
+  const [testing, setTesting] = useState(false)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof api.testProxy>> | null>(null)
+
+  async function runTest() {
+    setTesting(true)
+    setResult(null)
+    try {
+      setResult(await api.testProxy(value, ipFamily))
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <label className="block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
+        {onIpFamilyChange && (
+          <div className="flex items-center gap-1 text-xs" title="只作用于直连（无代理时）；有代理时由代理决定出口族">
+            <span className="text-gray-500">出口IP族</span>
+            {['auto', 'ipv4', 'ipv6'].map(v => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => onIpFamilyChange(v)}
+                className={`rounded px-1.5 py-0.5 ${(ipFamily || 'auto') === v ? 'bg-emerald-600/30 text-emerald-300' : 'text-gray-500 hover:bg-gray-800'}`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <input
+          value={value}
+          onChange={e => { onChange(e.target.value); setResult(null) }}
+          placeholder={disabled ? '使用命名代理池' : '[CONNECTION_STRING]'}
+          disabled={disabled}
+          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm disabled:opacity-40"
+        />
+        <button
+          type="button"
+          onClick={runTest}
+          disabled={testing || disabled}
+          className="shrink-0 rounded border border-gray-700 bg-gray-800 px-3 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+        >
+          {testing ? '测试中…' : '测试'}
+        </button>
+      </div>
+      {result && (
+        <div className={`mt-1.5 rounded border px-2 py-1.5 text-xs ${
+          result.ok ? 'border-emerald-800 bg-emerald-900/20 text-emerald-300' : 'border-red-800 bg-red-900/20 text-red-300'
+        }`}>
+          {result.ok ? (
+            <>
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                <span>出口 IP: <b className="font-mono">{result.ip}</b></span>
+                {result.via && <span className="font-mono text-gray-400">{result.via}</span>}
+                {typeof result.latencyMs === 'number' && <span className="text-gray-400">{result.latencyMs}ms</span>}
+              </div>
+              {result.directIp && (
+                <div className="mt-0.5 text-gray-400">直连对照: <span className="font-mono">{result.directIp}</span></div>
+              )}
+              {result.warning && <div className="mt-0.5 text-amber-300">⚠ {result.warning}</div>}
+            </>
+          ) : (
+            <div>✗ {result.error || '测试失败'}</div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SearchBox({ value, onChange, placeholder }: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+}) {
+  return (
+    <div className="relative min-w-0 flex-1">
+      <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+      <input
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full rounded-lg border border-gray-800 bg-gray-900 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-emerald-600/60"
+      />
+    </div>
+  )
+}
+
+function StatusPill({ instance, template }: { instance: InstanceInfo; template: TemplateInfo | undefined }) {
+  if (isInstanceCooling(instance)) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-400">
+        <XCircle className="h-3 w-3" />冷却 {Math.ceil((instance.health?.cooldownLeftMs ?? 0) / 1000)}s
+      </span>
+    )
+  }
+  if (instance.enabled !== true) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-gray-500/15 px-2 py-0.5 text-[11px] text-gray-400">
+        <PauseCircle className="h-3 w-3" />停用
+      </span>
+    )
+  }
+  if (!isInstanceConfigured(instance, template)) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-400">
+        <AlertCircle className="h-3 w-3" />待配置
+      </span>
+    )
+  }
+  const status = instance.stats?.status
+  if (status === 'error') {
+    return <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-400">异常</span>
+  }
+  if (status === 'degraded') {
+    return <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-400">波动</span>
+  }
+  if (!instance.stats || instance.stats.total === 0) {
+    return <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-[11px] text-gray-400">就绪</span>
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-400">
+      <CheckCircle className="h-3 w-3" />正常
+    </span>
+  )
+}
+
+function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: () => void }) {
+  const { template, enabled, ready, attention, disabled, modelCount, status } = summary
+  const statusText = status === 'attention' ? '需关注' : status === 'healthy' ? '正常' : '未启用'
+  const statusTone = status === 'attention'
+    ? 'bg-amber-400'
+    : status === 'healthy'
+      ? 'bg-emerald-400'
+      : 'bg-gray-600'
+
+  return (
+    <button
+      onClick={onOpen}
+      className="w-full rounded-xl border border-gray-800 bg-gray-900 p-3 text-left transition hover:border-emerald-700/60 hover:bg-gray-900/60 sm:p-4"
+    >
+      <div className="flex items-center gap-3">
+        <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 sm:flex">
+          <Layers className="h-4 w-4 text-emerald-400" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-sm font-semibold text-gray-100">{template.name}</span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-500">
+              <span className={`h-1.5 w-1.5 rounded-full ${statusTone}`} />{statusText}
+            </span>
+          </div>
+          <div className="mt-1 truncate font-mono text-[11px] text-gray-600" title={template.upstream}>
+            {template.upstream || template.type}
+          </div>
+        </div>
+
+        <div className="hidden shrink-0 grid-cols-4 gap-5 text-center md:grid">
+          <div>
+            <div className="text-[10px] text-gray-600">启用</div>
+            <div className="mt-0.5 text-sm text-gray-300">{enabled.length}<span className="text-gray-600">/{enabled.length + disabled}</span></div>
+          </div>
+          <div>
+            <div className="text-[10px] text-gray-600">就绪</div>
+            <div className="mt-0.5 text-sm text-emerald-400">{ready}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-gray-600">异常</div>
+            <div className={`mt-0.5 text-sm ${attention ? 'text-amber-400' : 'text-gray-500'}`}>{attention}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-gray-600">模型</div>
+            <div className="mt-0.5 text-sm text-gray-300">{modelCount}</div>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-gray-600" />
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 md:hidden">
+        <span>启用 {enabled.length}/{enabled.length + disabled}</span>
+        <span>就绪 {ready}</span>
+        <span className={attention ? 'text-amber-400' : ''}>异常 {attention}</span>
+        <span>模型 {modelCount}</span>
+      </div>
+    </button>
+  )
+}
+
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, onDelete }: {
+  instance: InstanceInfo
+  template: TemplateInfo
+  pending: boolean
+  onOpen: () => void
+  onToggle: () => void
+  onModels: () => void
+  onDelete: () => void
+}) {
+  const models = openModelCount(instance, template)
+  const totalModels = template.models.length
+  const stats = instance.stats
+  const rate = stats && stats.total > 0 ? (100 - stats.error_rate).toFixed(1) : '—'
+  const closeMenu = (e: MouseEvent<HTMLButtonElement>) => e.currentTarget.closest('details')?.removeAttribute('open')
+
+  return (
+    <div className={`rounded-xl border bg-gray-900 transition ${
+      instance.enabled === true ? 'border-gray-800' : 'border-gray-800/60 opacity-70'
+    }`}>
+      <div className="flex items-center gap-2 p-3 sm:gap-3">
+        <button onClick={onOpen} className="min-w-0 flex-1 text-left">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-medium text-gray-100">{instance.name || instance.id}</span>
+            <StatusPill instance={instance} template={template} />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+            <span className="max-w-40 truncate font-mono" title={instance.proxy || '直连'}>{instance.proxy || '直连'}</span>
+            <span>{totalModels ? `${models}/${totalModels} 模型` : instance.apiKey ? "密钥已配置" : "免密钥"}</span>
+            <span>{rate === '—' ? '暂无请求' : `${rate}% · ${stats?.total ?? 0} 次`}</span>
+            {stats && stats.total > 0 && <span>{stats.success} 成功 / {stats.failure} 失败</span>}
+          </div>
+        </button>
+
+        <Toggle
+          on={instance.enabled === true}
+          disabled={pending}
+          label={`${instance.name || instance.id} ${instance.enabled === true ? '已启用' : '已停用'}`}
+          onClick={onToggle}
+        />
+
+        <details className="relative shrink-0">
+          <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-800 hover:text-gray-200 [&::-webkit-details-marker]:hidden">
+            <MoreHorizontal className="h-4 w-4" />
+          </summary>
+          <div className="absolute right-0 top-9 z-20 w-36 rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl">
+            <button onClick={e => { closeMenu(e); onOpen() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-300 hover:bg-gray-700">
+              <Pencil className="h-3.5 w-3.5" />编辑
+            </button>
+            <button onClick={e => { closeMenu(e); onModels() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-300 hover:bg-gray-700">
+              <Radar className="h-3.5 w-3.5" />模型管理
+            </button>
+            <button onClick={e => { closeMenu(e); onDelete() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-red-400 hover:bg-red-500/10">
+              <Trash2 className="h-3.5 w-3.5" />删除
+            </button>
+          </div>
+        </details>
+      </div>
+    </div>
+  )
+}
+
+export default function SearchPage() {
+  const [cfg, setCfg] = useState<ConfigResponse | null>(null)
+  const [msg, setMsg] = useState('')
+  const [activeTemplate, setActiveTemplate] = useState<string | null>(null)
+  const [templateQuery, setTemplateQuery] = useState('')
+  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('all')
+  const [instanceQuery, setInstanceQuery] = useState('')
+  const [instanceFilter, setInstanceFilter] = useState<InstanceFilter>('all')
+  const [selected, setSelected] = useState<InstanceInfo | null>(null)
+  const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: false, disabledModels: [] as string[] })
+  const [showKey, setShowKey] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const runFieldAction = async (field: { key: string; action?: { name: string; label: string; targetField?: string; uses?: string[] } }) => {
+    if (!field.action || !selectedTemplate) return
+    setActionBusy(true); setActionError('')
+    try {
+      const body: Record<string, any> = {}
+      const uses = field.action.uses ?? []
+      if (uses.length) { for (const k of uses) body[k] = draft[k] }
+      else { for (const [k, v] of Object.entries(draft)) if (v !== undefined && v !== '' && !['name', 'proxy', 'proxyPool', 'template', 'enabled', 'disabledModels'].includes(k)) body[k] = v }
+      const r = await api.providerAction(selectedTemplate.type, field.action.name, body)
+      if (!r.ok) { setActionError(r.error ?? '动作失败'); return }
+      const target = field.action.targetField ?? field.key
+      if (r.result && r.result[target] !== undefined) setDraft(d => ({ ...d, [target]: r.result![target] }))
+      setActionError('')
+    } catch (e) {
+      setActionError(String(e).slice(0, 120))
+    } finally {
+      setActionBusy(false)
+    }
+  }
+  const [modelMgr, setModelMgr] = useState<InstanceInfo | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [addTemplate, setAddTemplate] = useState('')
+  const [newDraft, setNewDraft] = useState<Record<string, any>>({ name: '', proxy: '', apiKey: '', enabled: false })
+  const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
+  const [saving, setSaving] = useState(false)
+  // 命名代理池（供实例选择引用）
+  const [poolNames, setPoolNames] = useState<string[]>([])
+
+  const loadPools = async () => {
+    try {
+      const r = await api.getProxyPools()
+      setPoolNames(Object.keys(r.pools ?? {}))
+    } catch { /* 池读取失败不阻塞页面 */ }
+  }
+
+  const load = async () => {
+    try {
+      const next = await api.getConfig()
+      setCfg(next)
+      return next
+    } catch (e: any) {
+      setMsg(`加载失败：${e.message}`)
+      return null
+    }
+  }
+
+  useEffect(() => { load(); loadPools() }, [])
+
+  const summaries = useMemo(() => cfg ? summarizeTemplates({ ...cfg, templates: cfg.templates.filter(t => t.type === 'search'), instances: cfg.instances.filter(i => cfg.templates.some(t => t.type === 'search' && t.name === i.template)) }) : [], [cfg])
+  const shownTemplates = useMemo(
+    () => filterTemplateSummaries(summaries, templateQuery, templateFilter),
+    [summaries, templateQuery, templateFilter],
+  )
+  const activeSummary = summaries.find(s => s.template.name === activeTemplate)
+  const activeTemplateInfo = activeSummary?.template
+  const shownInstances = useMemo(
+    () => filterInstances(activeSummary?.instances ?? [], activeTemplateInfo, instanceQuery, instanceFilter),
+    [activeSummary, activeTemplateInfo, instanceQuery, instanceFilter],
+  )
+
+  const openTemplate = (name: string) => {
+    setActiveTemplate(name)
+    setInstanceQuery('')
+    setInstanceFilter('all')
+  }
+
+  const open = (instance: InstanceInfo) => {
+    setSelected(instance)
+    setDraft({
+      ...instance,
+      proxy: instance.proxy ?? '',
+      apiKey: instance.apiKey ?? '',
+      enabled: instance.enabled === true,
+      disabledModels: instance.disabledModels ?? [],
+    })
+    setShowKey(false)
+  }
+
+  const save = async () => {
+    if (!selected || saving) return
+    setSaving(true)
+    try {
+      const result = await api.updateInstance(selected.id, draft)
+      setMsg(`${selected.name || selected.id}：${result.note}`)
+      setSelected(null)
+      await load()
+    } catch (e: any) {
+      setMsg(`保存失败：${e.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async (instance: InstanceInfo) => {
+    if (!confirm(`删除实例 ${instance.name || instance.id}？`)) return
+    try {
+      await api.deleteInstance(instance.id)
+      if (selected?.id === instance.id) setSelected(null)
+      setMsg('已删除实例')
+      await load()
+    } catch (e: any) {
+      setMsg(`删除失败：${e.message}`)
+    }
+  }
+
+  const toggleInstance = async (instance: InstanceInfo, next: boolean) => {
+    const previous = pendingToggle[instance.id] ?? instance.enabled === true
+    setPendingToggle(current => ({ ...current, [instance.id]: next }))
+    setCfg(current => current ? {
+      ...current,
+      instances: current.instances.map(i => i.id === instance.id ? { ...i, enabled: next } : i),
+    } : current)
+    try {
+      const result = await api.updateInstance(instance.id, { enabled: next })
+      setMsg(`${instance.name || instance.id} 已${next ? '启用' : '停用'}（${result.note}）`)
+      await load()
+    } catch (e: any) {
+      setCfg(current => current ? {
+        ...current,
+        instances: current.instances.map(i => i.id === instance.id ? { ...i, enabled: previous } : i),
+      } : current)
+      setMsg(`${instance.name || instance.id} 开关失败，已回滚：${e.message}`)
+    } finally {
+      setPendingToggle(current => {
+        const { [instance.id]: _, ...rest } = current
+        return rest
+      })
+    }
+  }
+
+  const openAdd = (template?: string) => {
+    const name = template ?? activeTemplate ?? summaries[0]?.template.name ?? ''
+    if (!name) return
+    setAddTemplate(name)
+    setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false, ipFamily: 'ipv4' })
+    setShowKey(false)
+    setAdding(true)
+  }
+
+  const add = async () => {
+    if (!addTemplate || saving) return
+    setSaving(true)
+    try {
+      const result = await api.addInstance({ template: addTemplate, ...newDraft })
+      setMsg(`已添加实例 ${result.id}：${result.note}`)
+      setAdding(false)
+      setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false, ipFamily: 'ipv4' })
+      await load()
+    } catch (e: any) {
+      setMsg(`添加失败：${e.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const addTemplateInfo = cfg?.templates.find(t => t.name === addTemplate)
+  const selectedTemplate = selected ? cfg?.templates.find(t => t.name === selected.template) : undefined
+  const selectedKeyUrl = selectedTemplate?.keyUrl ?? ''
+  const selectedDisabled: string[] = draft.disabledModels ?? []
+  const selectedModels = selectedTemplate?.models ?? []
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      {activeTemplateInfo && activeSummary ? (
+        <>
+          <button onClick={() => setActiveTemplate(null)} className="mb-3 inline-flex items-center gap-1 text-xs text-gray-500 transition hover:text-emerald-300">
+            <ArrowLeft className="h-3.5 w-3.5" />模板总览
+          </button>
+          <PageHeader
+            icon={Layers}
+            title={activeTemplateInfo.name}
+            subtitle={activeTemplateInfo.upstream || "Web 搜索 · " + activeTemplateInfo.name}
+            hint="实例独立配置代理与密钥；开关立即生效。"
+            actions={
+              <>
+                <button onClick={load} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
+                  <RefreshCw className="h-4 w-4" />刷新
+                </button>
+                <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
+                  <Plus className="h-4 w-4" />实例
+                </button>
+              </>
+            }
+          />
+        </>
+      ) : (
+        <PageHeader
+          icon={Server}
+          title="搜索供应商"
+          subtitle="Web 搜索供应商总览"
+          hint="搜索供应商与主模型供应商相互独立；点击管理搜索实例。POST /v1/search 的 provider 即模板名。"
+          actions={
+            <>
+              <button onClick={load} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
+                <RefreshCw className="h-4 w-4" />刷新
+              </button>
+              <button onClick={() => openAdd()} disabled={!summaries.length} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500 disabled:opacity-50">
+                <Plus className="h-4 w-4" />实例
+              </button>
+            </>
+          }
+        />
+      )}
+
+      {msg && <div className="mb-4 rounded-lg bg-emerald-900/30 px-3 py-2 text-sm text-emerald-300">{msg}</div>}
+
+      {activeTemplateInfo && activeSummary ? (
+        <>
+          <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
+            <SearchBox value={instanceQuery} onChange={setInstanceQuery} placeholder="搜索实例、ID 或代理…" />
+            <FilterChips
+              value={instanceFilter}
+              onChange={setInstanceFilter}
+              options={[
+                { value: 'all', label: '全部' },
+                { value: 'enabled', label: '启用' },
+                { value: 'disabled', label: '停用' },
+                { value: 'attention', label: '异常' },
+              ]}
+            />
+          </div>
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+            <span>启用 {activeSummary.enabled.length}</span>
+            <span>就绪 {activeSummary.ready}</span>
+            <span className={activeSummary.attention ? 'text-amber-400' : ''}>异常 {activeSummary.attention}</span>
+            <span>停用 {activeSummary.disabled}</span>
+            <span>模型 {activeSummary.modelCount}</span>
+            <span className="ml-auto text-gray-600">显示 {shownInstances.length} / {activeSummary.instances.length}</span>
+          </div>
+          <div className="space-y-2">
+            {shownInstances.map(instance => (
+              <InstanceRow
+                key={instance.id}
+                instance={instance}
+                template={activeTemplateInfo}
+                pending={pendingToggle[instance.id] === true || pendingToggle[instance.id] === false}
+                onOpen={() => open(instance)}
+                onToggle={() => toggleInstance(instance, instance.enabled !== true)}
+                onModels={() => setModelMgr(instance)}
+                onDelete={() => remove(instance)}
+              />
+            ))}
+          </div>
+          {!shownInstances.length && (
+            <div className="rounded-xl border border-dashed border-gray-800 py-12 text-center">
+              <div className="text-sm text-gray-400">{activeSummary.instances.length ? '没有匹配的实例' : '这个模板还没有实例'}</div>
+              {!activeSummary.instances.length && (
+                <button onClick={() => openAdd(activeTemplateInfo.name)} className="mt-3 inline-flex items-center gap-1 text-sm text-emerald-400 hover:text-emerald-300">
+                  <Plus className="h-4 w-4" />添加第一个实例
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="mb-4 rounded-lg border border-emerald-900/40 bg-emerald-900/10 px-3 py-2 text-xs text-emerald-300">
+            搜索供应商与主模型供应商分开管理；调用 <code className="font-mono">POST /v1/search</code> 时用 <code className="font-mono">provider=模板名</code> 选供应商。模板字段仅搜索接口使用。
+          </div>
+          <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
+            <SearchBox value={templateQuery} onChange={setTemplateQuery} placeholder="搜索模板、上游或实例…" />
+            <FilterChips
+              value={templateFilter}
+              onChange={setTemplateFilter}
+              options={[
+                { value: 'all', label: '全部' },
+                { value: 'active', label: '已启用' },
+                { value: 'attention', label: '异常' },
+              ]}
+            />
+          </div>
+          <div className="mb-3 text-xs text-gray-600">
+            显示 {shownTemplates.length} / {summaries.length} 个模板
+            <span className="ml-2">异常 = 有实例已启用但未配密钥 / 冷却中 / 统计报错</span>
+          </div>
+          <div className="space-y-2">
+            {shownTemplates.map(summary => (
+              <TemplateRow key={summary.template.name} summary={summary} onOpen={() => openTemplate(summary.template.name)} />
+            ))}
+          </div>
+          {!shownTemplates.length && (
+            <div className="rounded-xl border border-dashed border-gray-800 py-12 text-center">
+              <div className="text-sm text-gray-400">
+                {templateQuery ? '没有匹配的模板'
+                  : templateFilter === 'active' ? '还没有启用的供应商'
+                  : templateFilter === 'attention' ? '没有异常的模板'
+                  : '还没有模板'}
+              </div>
+              {!templateQuery && templateFilter === 'active' && (
+                <button onClick={() => setTemplateFilter('all')} className="mt-3 text-sm text-emerald-400 hover:text-emerald-300">查看全部模板</button>
+              )}
+              {!templateQuery && templateFilter === 'attention' && (
+                <div className="mt-3 text-xs text-gray-600">异常指实例已启用但没配密钥、正在冷却或统计报错；这里为空说明没有这类问题。</div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {modelMgr && (
+        <ModelManager
+          instance={modelMgr}
+          onClose={() => setModelMgr(null)}
+          onSaved={message => { setMsg(message); load() }}
+        />
+      )}
+
+      {selected && selectedTemplate && (
+        <Dialog open onClose={() => setSelected(null)} title={selected.name || selected.id} width="max-w-lg">
+          <div className="space-y-4">
+            {(selectedTemplate as any)?.help && <div className="rounded border border-emerald-900/40 bg-emerald-900/10 px-2 py-1.5 text-[11px] leading-tight text-emerald-300">{(selectedTemplate as any).help}</div>}
+            <div>
+              <label className="mb-1 block text-xs text-gray-400">实例名称</label>
+              <input
+                value={draft.name ?? ''}
+                onChange={e => setDraft({ ...draft, name: e.target.value })}
+                placeholder="如 主力 / 备用"
+                className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">
+              <span>启用此实例</span>
+              <input type="checkbox" checked={draft.enabled === true} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />
+            </label>
+
+            {(selectedTemplate.fields ?? [{ key: 'apiKey', label: 'API 密钥', secret: true }]).map(field => (
+              <div key={field.key}>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs text-gray-400">
+                    {field.label}{field.required && <span className="ml-0.5 text-red-400">*</span>}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {field.key === 'apiKey' && selectedKeyUrl && (
+                      <a href={selectedKeyUrl} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 hover:underline">获取密钥 ↗</a>
+                    )}
+                    {field.action && (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => runFieldAction(field)}
+                        className="rounded bg-emerald-700 px-2 py-0.5 text-xs text-white hover:bg-emerald-600 disabled:opacity-50"
+                      >
+                        {actionBusy ? '处理中…' : field.action.label}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {field.type === 'boolean' ? (
+                  <label className="flex cursor-pointer items-center justify-between rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm">
+                    <span className="text-xs text-gray-400">{field.help ?? ''}</span>
+                    <input type="checkbox" checked={draft[field.key] === true || draft[field.key] === 'true'} onChange={e => setDraft({ ...draft, [field.key]: e.target.checked })} />
+                  </label>
+                ) : field.type === 'select' ? (
+                  <select
+                    value={draft[field.key] ?? ''}
+                    onChange={e => setDraft({ ...draft, [field.key]: e.target.value })}
+                    className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+                  >
+                    {(field.options ?? []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                ) : (field.secret || field.type === 'password') ? (
+                  <div className="relative">
+                    <input
+                      type={showKey ? 'text' : 'password'}
+                      value={draft[field.key] ?? ''}
+                      onChange={e => setDraft({ ...draft, [field.key]: e.target.value })}
+                      placeholder={field.placeholder}
+                      className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 pr-14 font-mono text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey(value => !value)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded bg-gray-700 px-1.5 py-0.5 text-xs text-gray-300 hover:bg-gray-600"
+                    >
+                      {showKey ? '隐藏' : '显示'}
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    value={draft[field.key] ?? ''}
+                    onChange={e => setDraft({ ...draft, [field.key]: e.target.value })}
+                    placeholder={field.placeholder}
+                    className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
+                  />
+                )}
+                {field.type !== 'boolean' && field.help && (
+                  <div className="mt-1 text-[11px] leading-tight text-gray-500">{field.help}</div>
+                )}
+                {actionError && <div className="mt-1 text-[11px] text-red-400">{actionError}</div>}
+              </div>
+            ))}
+
+            {OAUTH_PROVIDERS.includes(selectedTemplate.type) && (
+              <OAuthLogin
+                templateType={selectedTemplate.type}
+                instanceId={selected.id}
+                region={draft.realm}
+              />
+            )}
+
+            {(selectedTemplate.actions?.length ?? 0) > 0 && (
+              <GrowthCenter
+                templateType={selectedTemplate.type}
+                instanceId={selected.id}
+                actions={selectedTemplate.actions ?? []}
+              />
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs text-gray-400" title="本机出口=直连（选 IP 族）；代理池=走该池代理">出口</label>
+              <select
+                value={draft.proxyPool || `local:${draft.ipFamily || 'ipv4'}`}
+                onChange={e => {
+                  const v = e.target.value
+                  if (v.startsWith('local:')) setDraft({ ...draft, proxyPool: '', ipFamily: v.slice(6) })
+                  else setDraft({ ...draft, proxyPool: v })
+                }}
+                className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+              >
+                {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>本机出口（{f}）</option>)}
+                {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+            <ProxyField
+              value={draft.proxy ?? ''}
+              onChange={v => setDraft({ ...draft, proxy: v })}
+              ipFamily={draft.ipFamily}
+              disabled={!!draft.proxyPool}
+            />
+
+            {selectedModels.length > 0 && <div>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-xs text-gray-400">模型清单</div>
+                <button onClick={() => setModelMgr(selected)} className="inline-flex items-center gap-1 rounded bg-gray-700 px-2.5 py-1 text-xs text-gray-200 hover:bg-gray-600">
+                  <Radar className="h-3.5 w-3.5" />管理上游模型
+                </button>
+              </div>
+              <div className="mb-2 flex items-center justify-between text-xs text-gray-500">
+                <span title="只影响此实例对外暴露的模型">开放模型</span>
+                <span>{selectedModels.filter(model => !selectedDisabled.includes(model)).length} / {selectedModels.length}</span>
+              </div>
+              <div className="max-h-56 divide-y divide-gray-800 overflow-y-auto rounded-lg border border-gray-700">
+                {selectedModels.map(model => {
+                  const on = !selectedDisabled.includes(model)
+                  return (
+                    <label key={model} className="flex cursor-pointer items-center justify-between px-3 py-1.5 text-sm hover:bg-gray-800/50">
+                      <span className="truncate pr-2 font-mono text-emerald-300">{model}</span>
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={e => setDraft(current => ({
+                          ...current,
+                          disabledModels: e.target.checked
+                            ? (current.disabledModels ?? []).filter((value: string) => value !== model)
+                            : [...(current.disabledModels ?? []), model],
+                        }))}
+                      />
+                    </label>
+                  )
+                })}
+                {!selectedModels.length && <div className="px-3 py-4 text-center text-xs text-gray-500">暂无模型</div>}
+              </div>
+            </div>}
+
+            <div className="flex justify-end gap-2 border-t border-gray-800 pt-4">
+              <button onClick={() => setSelected(null)} className="rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">取消</button>
+              <button onClick={save} disabled={saving} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-500 disabled:opacity-50">
+                {saving ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      <Dialog open={adding} onClose={() => setAdding(false)} title="添加实例" width="max-w-lg">
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs text-gray-400">模板</label>
+            <select
+              value={addTemplate}
+              aria-label="模板"
+              onChange={e => {
+                setAddTemplate(e.target.value)
+                setNewDraft({ name: '', proxy: '', apiKey: '', enabled: false, ipFamily: 'ipv4' })
+              }}
+              className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+            >
+              {cfg?.templates.filter(t => t.type === 'search').map(template => (
+                <option key={template.name} value={template.name}>{template.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-gray-400">名称</label>
+            <input
+              value={newDraft.name ?? ''}
+              onChange={e => setNewDraft({ ...newDraft, name: e.target.value })}
+              placeholder="如 主力 / 备用"
+              className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+            />
+          </div>
+
+          {(addTemplateInfo?.fields ?? [{ key: 'apiKey', label: 'API 密钥', secret: true }]).map(field => (
+            <div key={field.key}>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs text-gray-400">
+                  {field.label}{field.required && <span className="ml-0.5 text-red-400">*</span>}
+                </label>
+                {field.key === 'apiKey' && addTemplateInfo?.keyUrl && (
+                  <a href={addTemplateInfo.keyUrl} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 hover:underline">获取密钥 ↗</a>
+                )}
+              </div>
+              {field.secret ? (
+                <div className="relative">
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    value={newDraft[field.key] ?? ''}
+                    onChange={e => setNewDraft({ ...newDraft, [field.key]: e.target.value })}
+                    placeholder={field.placeholder}
+                    className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 pr-14 font-mono text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey(value => !value)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded bg-gray-700 px-1.5 py-0.5 text-xs text-gray-300 hover:bg-gray-600"
+                  >
+                    {showKey ? '隐藏' : '显示'}
+                  </button>
+                </div>
+              ) : (
+                <input
+                  value={newDraft[field.key] ?? ''}
+                  onChange={e => setNewDraft({ ...newDraft, [field.key]: e.target.value })}
+                  placeholder={field.placeholder}
+                  className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-sm"
+                />
+              )}
+            </div>
+          ))}
+
+          <div>
+            <label className="mb-1 block text-xs text-gray-400" title="本机出口=直连（选 IP 族）；代理池=走该池代理">出口</label>
+            <select
+              value={newDraft.proxyPool || `local:${newDraft.ipFamily || 'ipv4'}`}
+              onChange={e => {
+                const v = e.target.value
+                if (v.startsWith('local:')) setNewDraft({ ...newDraft, proxyPool: '', ipFamily: v.slice(6) })
+                else setNewDraft({ ...newDraft, proxyPool: v })
+              }}
+              className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
+            >
+              {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>本机出口（{f}）</option>)}
+              {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+          <ProxyField
+            value={newDraft.proxy ?? ''}
+            onChange={v => setNewDraft({ ...newDraft, proxy: v })}
+            ipFamily={newDraft.ipFamily}
+            disabled={!!newDraft.proxyPool}
+          />
+
+          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">
+            <span>添加后启用</span>
+            <input type="checkbox" checked={newDraft.enabled === true} onChange={e => setNewDraft({ ...newDraft, enabled: e.target.checked })} />
+          </label>
+
+          <div className="flex justify-end gap-2 border-t border-gray-800 pt-4">
+            <button onClick={() => setAdding(false)} className="rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">取消</button>
+            <button onClick={add} disabled={saving || !addTemplate} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-500 disabled:opacity-50">
+              {saving ? '添加中…' : '添加'}
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  )
+}
