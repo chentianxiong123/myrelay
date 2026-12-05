@@ -100,13 +100,6 @@ export interface InstanceConfig {
   /** 该实例禁用的模型（不对外提供）；空 = 全部开放。颗粒度是实例级，不是网关级 */
   disabledModels?: string[];
   /**
-   * 严格代理：置 true 时该实例必须走代理。
-   *  - 代理配置了但连不上 → 直接失败，绝不回退直连（防真实 IP 泄漏）
-   *  - 没配置代理 → 直接报错，不偷偷直连
-   * 缺省 false。注意：只要配置了代理，失败一律不回退直连（这是无条件保证）。
-   */
-  strictProxy?: boolean;
-  /**
    * 直连白名单（逗号分隔），命中则绕过代理直连。这是用户显式选择，不算泄 IP。
    * 支持 `*`、`.example.com`（含子域）、`example.com`（含子域）。
    */
@@ -184,8 +177,6 @@ export interface ProxyPoolConfig {
   type?: "http" | "socks5";
   /** 是否启用；false 时该池不参与解析（对应 9router 的 isActive） */
   isActive?: boolean;
-  /** 严格代理：池不可用/连不上时直接失败，绝不回退直连 */
-  strictProxy?: boolean;
   /** 不走代理的域名清单（逗号分隔），透传给 fetch 的 no-proxy */
   noProxy?: string;
 }
@@ -268,7 +259,6 @@ export function normalizeProxyPools(raw: any): Record<string, ProxyPoolConfig> {
       proxyUrl: url,
       type: v.type === "socks5" ? "socks5" : "http",
       isActive: v.isActive === undefined ? true : v.isActive === true,
-      strictProxy: v.strictProxy === true,
       noProxy: typeof v.noProxy === "string" ? v.noProxy : "",
     };
   }

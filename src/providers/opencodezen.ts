@@ -77,7 +77,7 @@ export class OpencodeZenTemplate implements Template {
     try {
       const result = await netFetch(url, {
         method: "POST", headers: wireHeaders, body: JSON.stringify(built.body),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       resp = result.response;
       via = result.via;
     } catch (e) {
@@ -127,7 +127,7 @@ export class OpencodeZenTemplate implements Template {
           authorization: `Bearer ${instance.apiKey || "public"}`,
         },
         body: JSON.stringify(request),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       resp = result.response;
       via = result.via;
     } catch (e) {

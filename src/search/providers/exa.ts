@@ -16,7 +16,7 @@ async function exaSearch(query: string, maxResults: number, ctx: SearchCtx): Pro
       contents: { text: { maxCharacters: 1000 } },
     }),
   }, ctx.egress.proxy || "", {
-    strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
   });
   const data: any = await r.response.json();
   if (!r.response.ok) throw new Error(`exa: ${r.response.status} ${JSON.stringify(data).slice(0, 160)}`);

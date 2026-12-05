@@ -26,7 +26,7 @@ export class OpenAITemplate implements Template {
     try {
       const resp = await fetchVia(`${this.base}/chat/completions`, {
         method: "POST", headers, body: JSON.stringify({ ...body, model }),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");

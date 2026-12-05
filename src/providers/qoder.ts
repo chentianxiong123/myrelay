@@ -128,7 +128,7 @@ export class QoderTemplate implements Template {
         headers["user-agent"] = "Go-http-client/2.0";
         const resp = await fetchVia(url, {
           method: "POST", headers, body: encoded,
-        }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+        }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
         const ms = Date.now() - t0;
         log(instance.id, model, "cosy", "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
         record(resp.status, this.type, resp.status === 401 || resp.status === 403 ? "auth_expired" : undefined, instance.id);
@@ -143,7 +143,7 @@ export class QoderTemplate implements Template {
       if (key) headers.authorization = `Bearer ${key}`;
       const resp = await fetchVia(url, {
         method: "POST", headers, body: payloadJson,
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       log(instance.id, model, "bearer", "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
       record(resp.status, this.type, undefined, instance.id);

@@ -16,7 +16,7 @@ async function firecrawlSearch(query: string, maxResults: number, ctx: SearchCtx
     method: "POST", headers,
     body: JSON.stringify({ query, limit: Math.min(maxResults, 20) }),
   }, ctx.egress.proxy || "", {
-    strictProxy: ctx.egress.strictProxy, noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
+    noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
   });
   const data: any = await r.response.json();
   if (!r.response.ok) throw new Error(`firecrawl: ${r.response.status} ${JSON.stringify(data).slice(0, 160)}`);

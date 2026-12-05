@@ -120,7 +120,7 @@ export class AnthropicTemplate implements Template {
     try {
       const resp = await fetchVia(`${this.base}/messages`, {
         method: "POST", headers, body: JSON.stringify(payload),
-      }, instance.proxy || "", { strictProxy: instance.strictProxy, noProxy: instance.noProxy, ipFamily: instance.ipFamily });
+      }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       if (!resp.ok || !resp.body) {
         record(resp.status, this.type, undefined, instance.id);

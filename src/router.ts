@@ -105,11 +105,7 @@ export class Router {
       : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
     const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
     const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
-    // 构造本次实际使用的实例视图（真实代理池的严格模式透传给实例；本机直连无严格一说）
-    const inst: InstanceConfig = {
-      ...resolved.instance, apiKey, proxy,
-      ...(usable && !isLocalProxy(poolUrl) && usable.strictProxy ? { strictProxy: true } : {}),
-    };
+    const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
     const t0 = performance.now();
     const result = await resolved.template.chat(resolved.model, body, headers, inst);
     const ms = Math.round(performance.now() - t0);
@@ -132,10 +128,7 @@ export class Router {
       : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
     const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
     const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
-    const inst: InstanceConfig = {
-      ...resolved.instance, apiKey, proxy,
-      ...(usable && !isLocalProxy(poolUrl) && usable.strictProxy ? { strictProxy: true } : {}),
-    };
+    const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
     const t0 = performance.now();
     const result = await resolved.template.embed(resolved.model, body, inst);
     const ms = Math.round(performance.now() - t0);
