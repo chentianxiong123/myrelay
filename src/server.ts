@@ -18,6 +18,15 @@ export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./g
   return new Router(cfg, seedSticky);
 }
 
+/**
+ * 对外状态码改写：网关记账/冷却/日志始终用原始状态码，这里只改写给客户端的码。
+ * 典型用途：429 → 503，提示下游是瞬时网络问题，引导 agent 退避重试而不是罢工。
+ */
+export function publicStatus(status: number, map?: Record<string, number>): number {
+  if (!map) return status;
+  return map[String(status)] ?? status;
+}
+
 function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(obj), {
     status,
@@ -404,6 +413,7 @@ export function createServer(cfg: AppConfig) {
               port: liveCfg.port,
               strategy: liveCfg.strategy,
               cooldownMs: liveCfg.cooldownMs,
+              errorStatusMap: liveCfg.errorStatusMap ?? {},
               sticky: liveCfg.sticky,
               stats: getStatsConfig(),
             },
@@ -1096,9 +1106,12 @@ export function createServer(cfg: AppConfig) {
         } catch {
           /* ignore */
         }
+        const outStatus = publicStatus(result.status, liveCfg.errorStatusMap);
+        const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
+        // 对外 503 等瞬时错误：给个 Retry-After，引导下游退避重试
+        if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
         return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
-          status: result.status,
-          headers: { "content-type": "application/json", ...(result.headers ?? {}) },
+          status: outStatus, headers,
         });
       }
 
@@ -1121,7 +1134,7 @@ export function createServer(cfg: AppConfig) {
         if (result.status !== 200 || !result.body) {
           let text = "";
           try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-          return claudeError(result.status, text || `upstream ${result.status}`);
+          return claudeError(publicStatus(result.status, liveCfg.errorStatusMap), text || `upstream ${result.status}`);
         }
 
         // 上游一律流式；客户端要非流式就聚合
@@ -1154,8 +1167,11 @@ export function createServer(cfg: AppConfig) {
         if (result.status !== 200 || !result.body) {
           let text = "";
           try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+          const outStatus = publicStatus(result.status, liveCfg.errorStatusMap);
+          const headers: Record<string, string> = { "content-type": "application/json" };
+          if (outStatus === 503) headers["Retry-After"] = "30";
           return new Response(text || JSON.stringify({ error: { message: `upstream ${result.status}` } }), {
-            status: result.status, headers: { "content-type": "application/json" },
+            status: outStatus, headers,
           });
         }
 
@@ -1184,8 +1200,11 @@ export function createServer(cfg: AppConfig) {
         }
         let text = "";
         try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+        const outStatus = publicStatus(result.status, liveCfg.errorStatusMap);
+        const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
+        if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
         return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
-          status: result.status, headers: { "content-type": "application/json", ...(result.headers ?? {}) },
+          status: outStatus, headers,
         });
       }
 
