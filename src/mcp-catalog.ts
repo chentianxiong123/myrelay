@@ -99,9 +99,9 @@ export const SEARCH_TOOL_CATALOG: SearchToolCatalogEntry[] = [
   },
   {
     name: "search_tavily",
-    summary: "Tavily（agent 优化搜索），需 key，1000 credits/月免卡；支持 answer/深度/域名过滤。",
+    summary: "Tavily（agent 优化搜索），免 key（keyless 限速）或填 key 1000 credits/月；支持 answer/深度/域名过滤。",
     detail: {
-      description: "Tavily Search（Bearer）。支持 include_answer（直接回答）、search_depth=advanced（2 credits）、域名黑白名单、topic=news。",
+      description: "Tavily Search。无 key 带 X-Tavily-Access-Mode: keyless（免费限速、响应同 schema）；有 key 用 Bearer（1000 credits/月）。支持 include_answer、search_depth=advanced、域名黑白名单、topic=news。",
       inputSchema: {
         type: "object",
         properties: {
@@ -115,14 +115,14 @@ export const SEARCH_TOOL_CATALOG: SearchToolCatalogEntry[] = [
         required: commonRequired,
       },
       nativeFields: ["title", "url", "content", "score", "published_date", "answer", "position"],
-      quota: "1000 credits/月免卡；basic 1 credit，advanced 2 credits", keyUrl: "https://tavily.com/", noAuth: false,
+      quota: "keyless 免费限速；有 key 1000 credits/月（basic 1 / advanced 2 credits）", keyUrl: "https://tavily.com/", noAuth: true,
     },
   },
   {
     name: "search_exa",
-    summary: "Exa 神经/语义搜索，需 key，注册送 $10 + $10/月；返回全文/highlights/author。",
+    summary: "Exa 神经/语义搜索，免 key（匿名 MCP 限速）或填 key 送 $10 + $10/月；返回全文/highlights/author。",
     detail: {
-      description: "Exa Search（x-api-key）。type=neural 语义搜索（招牌）；contents.text 抓全文；highlights 多条。",
+      description: "Exa。无 key 走匿名 MCP（mcp.exa.ai/mcp 的 web_search_exa，免费限速）；有 key 走 REST（x-api-key，type=neural 语义搜索、contents.text 抓全文）。",
       inputSchema: {
         type: "object",
         properties: {
@@ -135,7 +135,7 @@ export const SEARCH_TOOL_CATALOG: SearchToolCatalogEntry[] = [
         required: commonRequired,
       },
       nativeFields: ["title", "url", "text", "highlights", "score", "publishedDate", "favicon", "author", "image", "position"],
-      quota: "注册送 $10 + $10/月免卡", keyUrl: "https://exa.ai/", noAuth: false,
+      quota: "匿名 MCP 免费限速；有 key 送 $10 + $10/月免卡", keyUrl: "https://exa.ai/", noAuth: true,
     },
   },
   {
@@ -156,6 +156,16 @@ export const SEARCH_TOOL_CATALOG: SearchToolCatalogEntry[] = [
       inputSchema: { type: "object", properties: { ...common }, required: commonRequired },
       nativeFields: ["title", "url", "content", "score", "date", "position"],
       quota: "10000 credits/月免卡，60 QPM", keyUrl: "https://www.diffbot.com/pricing", noAuth: false,
+    },
+  },
+  {
+    name: "search_parallel",
+    summary: "Parallel 免 key 公共 MCP 搜索（自带索引 + 长摘录，匿名限流）；支持 objective / search_queries。",
+    detail: {
+      description: "调用 search.parallel.ai/mcp 的 web_search：先 initialize 取会话，再 tools/call；objective=检索目标，search_queries=3-6 词关键词（最多 5 条）。带 x-api-key 走付费层提额。",
+      inputSchema: { type: "object", properties: { ...common, objective: { type: "string", description: "自然语言检索目标" }, search_queries: { type: "array", items: { type: "string" }, description: "3-6 词关键词查询，最多 5 条" } }, required: commonRequired },
+      nativeFields: ["title", "url", "snippet", "excerpts", "publish_date", "search_id", "position"],
+      quota: "公共 MCP 匿名免费层（突发 429；有 x-api-key 提额）", keyUrl: "https://parallel.ai/", noAuth: true,
     },
   },
 ];

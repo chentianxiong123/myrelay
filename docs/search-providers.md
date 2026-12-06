@@ -1,7 +1,7 @@
 # 搜索供应商接入与公共 SearXNG 实例实测记录
 
 > 记录时间：2026-12-05 ｜ 对应提交：`3e192f5`（8 家）、`bf78b9b`（Firecrawl/Diffbot）
-> 结论先行：聚合端口 `/v1/search` 共 10 家供应商全部源码接入；公共 SearXNG 实例实测全军覆没（32/32 不可用），SearXNG 的可用路径只有自建。
+> 结论先行：聚合端口 `/v1/search` 共 11 家供应商全部源码接入；公共 SearXNG 实例实测全军覆没（32/32 不可用），SearXNG 的可用路径只有自建。
 
 ---
 
@@ -26,24 +26,25 @@ POST /v1/search
 |---|---|
 | `src/search/types.ts` | SearchProvider / SearchResult / SearchCtx 统一数据模型 |
 | `src/search/make.ts` | makeResult（归一化）、实体解码、displayUrl、google 跳转解包 |
-| `src/search/index.ts` | SEARCH_PROVIDERS 注册表（10 家） |
+| `src/search/index.ts` | SEARCH_PROVIDERS 注册表（11 家） |
 | `src/search/providers/*.ts` | 每家供应商 |
 | `src/server.ts` | `/v1/search` 路由、runSearch、`/api/config` 合成模板注入、instance/add\|update 字段支持 |
 
 ---
 
-## 2. 10 家供应商登记表
+## 2. 11 家供应商登记表
 
 | provider | 免 key | 免费额度（2026-12 核对） | 端点 | 实测 |
 |---|---|---|---|---|
 | `duckduckgo` | ✅ | 无限（匿名 HTML 两步 cookie） | html.duckduckgo.com/html/ | ✅ 经香港池出结果 |
 | `bing` | ✅ | 无限（HTML 解析） | cn.bing.com/search（无代理）/ www.bing.com（走代理） | ✅ 出结果（CN 索引相关性一般） |
 | `firecrawl` | ✅ | 每 IP 每日限额（0 点 UTC 重置），有 fc- key 限额更高 | api.firecrawl.dev/v2/search | ✅ keyless 实测出结果 |
+| `parallel` | ✅ | 公共 MCP 匿名免费层（突发 429，带 x-api-key 提额） | search.parallel.ai/mcp 的 web_search | ✅ 实测出结果 |
 | `searxng` | ✅ | 公共实例双 feed 自动拉取（无限来源） | 双 feed 自动（searx.space + alex.envs.net） | ✅ 实测出结果（2026-12-05，经香港池） |
 | `serper` | 🔑 | 注册送 2500 次（一次性） | google.serper.dev/search | ✅ 假 key 403 冒泡（路由/头/分支对） |
 | `brave-search` | 🔑 | $5/月但**要绑卡** | api.search.brave.com/res/v1/web/search | ✅ 假 key 422 冒泡 |
-| `tavily` | 🔑 | 1000 credits/月，免卡 | api.tavily.com/search | ✅ 假 key 401 冒泡 |
-| `exa` | 🔑 | $10/月 + 注册送 $10，免卡 | api.exa.ai/search | ✅ 假 key 401 冒泡 |
+| `tavily` | ✅/🔑 | keyless 头免费限速；有 key 1000 credits/月 | api.tavily.com/search | ✅ keyless 实测出结果 |
+| `exa` | ✅/🔑 | 匿名 MCP 免费限速；有 key 送 $10 | mcp.exa.ai/mcp 的 web_search_exa / api.exa.ai/search | ✅ 匿名 MCP 实测出结果 |
 | `google-pse` | 🔑 | 100 次/天；**已停止新注册，2027-01-01 关停** | googleapis.com/customsearch/v1 | ✅ 假 key 400 冒泡 |
 | `diffbot` | 🔑 | 10,000 credits/月、60 QPM、免绑卡，独立爬取索引 | llm.diffbot.com/api/v1/web_search | ✅ 假 key 401 冒泡 |
 
