@@ -12,7 +12,7 @@ import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from ".
 import { runProviderAction } from "./providers/actions.ts";
 import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
-import { SEARCH_TOOL_CATALOG, catalogToolDescription } from "./mcp-catalog.ts";
+import { SEARCH_TOOL_CATALOG } from "./mcp-catalog.ts";
 
 export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
   return new Router(cfg, seedSticky);
@@ -220,30 +220,60 @@ export function createServer(cfg: AppConfig) {
   };
 
   /**
-   * MCP 工具：一步式渐进暴露。
-   * 每个供应商 = 一个工具，完整能力（描述 + 全参数 schema + 额度 + 原生字段）在 tools/list 时
-   * 一次性给出，客户端 list 完即可直接调用——不再需要 get_tool_schema 中间调用。
-   * 一个供应商 = 一个 MCP 工具，避免「一个 search + provider 参数」的工具名不精确问题。
+   * MCP 工具：单工具 + 渐进式「先查用法，再搜索」（方案 4）。
+   *
+   * tools/list 只暴露一个 search 工具，描述里列出全部供应商名（模型用前就知道有哪些供应商）。
+   * 第 1 次调用 search(provider="tavily")（无 query）→ 返回该供应商的完整 inputSchema、
+   *   原生字段、额度说明——专属 schema 作为「工具返回值」按需进上下文，不常驻。
+   * 第 2 次调用 search(provider="tavily", query=..., 专属参数) → 真正搜索。
+   * 两步都用同一个工具，靠 query 有无区分「查用法」和「搜索」，没有第二个中间工具。
    */
-  const mcpTools = (): McpTool[] => SEARCH_TOOL_CATALOG.map(entry => ({
-    name: entry.name,
-    description: catalogToolDescription(entry),
-    inputSchema: entry.detail.inputSchema,
+  const mcpTools = (): McpTool[] => [{
+    name: "search",
+    description: "Web 搜索。供应商: " + Object.keys(SEARCH_PROVIDERS).join(", ")
+      + "。用法：先 search(provider=供应商名) 查该供应商的完整参数 schema 与免费额度，再 search(provider=供应商名, query=搜索词, ...参数) 执行搜索。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        provider: { type: "string", description: "供应商 id（见描述列表）。不传 query 时=查询该供应商用法" },
+        query: { type: "string", description: "搜索词（省略则只查用法，不搜索）" },
+        max_results: { type: "number", description: "结果数 1-10，默认 5" },
+      },
+      required: ["provider"],
+    },
     async call(args) {
-      const provider = entry.name.slice("search_".length);
+      const provider = String(args.provider ?? "").trim();
+      if (!provider) throw new Error("provider is required（可用：" + Object.keys(SEARCH_PROVIDERS).join(", ") + "）");
+      const entry = SEARCH_TOOL_CATALOG.find(e => e.name === `search_${provider}`);
+      if (!entry) throw new Error(`unknown provider: ${provider}（可用：${Object.keys(SEARCH_PROVIDERS).join(", ")}）`);
+
+      // 无 query → 第一阶段：返回该供应商的完整用法（schema 按需进上下文，不常驻）
       const query = String(args.query ?? "").trim();
-      if (!query) throw new Error("query is required");
+      if (!query) {
+        return {
+          mode: "schema",
+          provider,
+          description: entry.detail.description,
+          inputSchema: entry.detail.inputSchema,
+          nativeFields: entry.detail.nativeFields,
+          quota: entry.detail.quota,
+          keyUrl: entry.detail.keyUrl,
+          noAuth: entry.detail.noAuth,
+          hint: "请用以上 inputSchema 的参数（含 query）再次调用 search 执行搜索。",
+        };
+      }
+
+      // 有 query → 第二阶段：真正搜索，专属参数透传给 provider
       const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
-      // 专属参数（渐进暴露里声明过的）透传给 provider（extra）
       const extra: Record<string, unknown> = {};
       for (const k of ["search_type", "include_answer", "search_depth", "include_domains", "exclude_domains", "topic", "type", "category", "instances"]) {
         if (args[k] !== undefined) extra[k] = args[k];
       }
       const r = await runSearch(provider, query, maxResults, undefined, extra);
       if (r.status !== 200) throw new Error(r.error ?? `search failed: ${r.status}`);
-      return { provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via };
+      return { mode: "results", provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via };
     },
-  }));
+  }];
 
   const server = Bun.serve({
     hostname: liveCfg.bind,
