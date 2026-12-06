@@ -3,14 +3,16 @@ import type { SearchProvider, SearchOutcome, SearchCtx } from "../types.ts";
 import { makeResult } from "../make.ts";
 
 /**
- * Tavily Search API（Bearer 头）。
- * 免费额度：1000 credits/月（tavily.com 注册即送）。
+ * Tavily Search：无 key 时走官方 keyless（X-Tavily-Access-Mode: keyless，有速率限制、同 schema）；
+ * 有 key 时走 Bearer（1000 credits/月免费，advanced/域名过滤等全参数可用）。
  */
 async function tavilySearch(query: string, maxResults: number, ctx: SearchCtx): Promise<SearchOutcome> {
-  if (!ctx.apiKey) throw new Error("tavily: missing apiKey");
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (ctx.apiKey) headers["authorization"] = `Bearer ${ctx.apiKey}`;
+  else headers["X-Tavily-Access-Mode"] = "keyless";
   const r = await netFetch("https://api.tavily.com/search", {
     method: "POST",
-    headers: { "content-type": "application/json", "authorization": `Bearer ${ctx.apiKey}` },
+    headers,
     body: JSON.stringify({
       query, max_results: Math.min(maxResults, 10),
       include_answer: ctx.extra?.include_answer === true || ctx.extra?.include_answer === "true",
@@ -39,7 +41,9 @@ async function tavilySearch(query: string, maxResults: number, ctx: SearchCtx): 
 export const tavily: SearchProvider = {
   id: "tavily",
   label: "Tavily",
+  noAuth: true,
+  optionalKey: true,
   keyUrl: "https://tavily.com/",
-  help: "免费额度 1000 credits/月，需 API key（Bearer）。",
+  help: "免 key：X-Tavily-Access-Mode: keyless（免费、有限速、响应同 schema）；填 key 走 1000 credits/月免费额度，advanced/域名过滤等全参数。",
   search: tavilySearch,
 };

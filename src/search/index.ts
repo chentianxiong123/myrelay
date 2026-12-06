@@ -13,11 +13,12 @@ import { serper } from "./providers/serper.ts";
 import { googlePse } from "./providers/google-pse.ts";
 import { firecrawl } from "./providers/firecrawl.ts";
 import { diffbot } from "./providers/diffbot.ts";
+import { parallel } from "./providers/parallel.ts";
 
 export const SEARCH_PROVIDERS: Record<string, SearchProvider> = {
   duckduckgo, bing, searxng,
   "brave-search": brave, tavily, exa, serper, "google-pse": googlePse,
-  firecrawl, diffbot,
+  firecrawl, diffbot, parallel,
 };
 
 export function getSearchProvider(id: string): SearchProvider | undefined {

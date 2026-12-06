@@ -266,7 +266,7 @@ export function createServer(cfg: AppConfig) {
       // 有 query → 第二阶段：真正搜索，专属参数透传给 provider
       const maxResults = Math.max(1, Math.min(10, Number(args.max_results ?? 5) || 5));
       const extra: Record<string, unknown> = {};
-      for (const k of ["search_type", "include_answer", "search_depth", "include_domains", "exclude_domains", "topic", "type", "category", "instances"]) {
+      for (const k of ["search_type", "include_answer", "search_depth", "include_domains", "exclude_domains", "topic", "type", "category", "instances", "objective", "search_queries"]) {
         if (args[k] !== undefined) extra[k] = args[k];
       }
       const r = await runSearch(provider, query, maxResults, undefined, extra);
@@ -358,6 +358,7 @@ export function createServer(cfg: AppConfig) {
           const searchTemplates = searchProviderList().map(p => {
             const fields: any[] = [];
             if (!p.noAuth) fields.push({ key: "apiKey", label: "API Key", type: "password", secret: true, required: true, help: p.keyUrl ? `去 ${p.keyUrl} 申请` : "" });
+            else if (p.optionalKey) fields.push({ key: "apiKey", label: "API Key（可选，提额）", type: "password", secret: true, required: false, help: p.keyUrl ? `去 ${p.keyUrl} 申请（不填走匿名免费层）` : "" });
             if (p.id === "google-pse") fields.push({ key: "cx", label: "搜索引擎 ID (cx)", type: "text", required: true, help: "Programmable Search Engine 的引擎 ID" });
             if (p.id === "searxng") fields.push({ key: "instances", label: "实例清单（逗号分隔，留空用默认）", type: "list", required: false, help: "覆盖默认公共 SearXNG 实例列表" });
             return { name: p.id, type: "search", upstream: "", models: [], fields, keyUrl: p.keyUrl ?? "", noKeyRequired: !!p.noAuth, actions: [], help: p.help ?? "" };
@@ -879,7 +880,7 @@ export function createServer(cfg: AppConfig) {
           const searchTplUpdate = SEARCH_PROVIDERS[target.template];
           const tplFields = raw.templates?.[target.template]?.fields
             ?? (searchTplUpdate ? [
-              ...(searchTplUpdate.noAuth ? [] : [{ key: "apiKey", type: "password" }]),
+              ...(!searchTplUpdate || !searchTplUpdate.noAuth || searchTplUpdate.optionalKey ? [{ key: "apiKey", type: "password" }] : []),
               ...(searchTplUpdate.id === "google-pse" ? [{ key: "cx", type: "text" }] : []),
               ...(searchTplUpdate.id === "searxng" ? [{ key: "instances", type: "list" }] : []),
             ] : []);

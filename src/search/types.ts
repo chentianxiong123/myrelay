@@ -50,6 +50,8 @@ export interface SearchProvider {
   label: string;
   /** 免密钥（匿名/自抓） */
   noAuth?: boolean;
+  /** 免 key 也能用，但可填 key 提额 */
+  optionalKey?: boolean;
   /** 获取密钥的页面（面板展示） */
   keyUrl?: string;
   /** 面板上的说明 */
