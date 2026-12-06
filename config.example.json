@@ -5,6 +5,7 @@
   "default": "opencodezen",
   "strategy": "sticky",
   "cooldownMs": 30000,
+  "errorStatusMap": {},
   "sticky": {
     "ttlSeconds": 300,
     "maxEntries": 1000
