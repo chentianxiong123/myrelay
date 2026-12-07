@@ -119,7 +119,12 @@ function persist(): void {
 }
 
 /** 记一次请求。provider = 供应商(模板)名；instanceId = 具体实例 id（可选，用于实例级红绿灯）。 */
+/** 静默记账开关：面板「测试模型」调用期间置 true，record 不写入任何统计（避免测试污染监控） */
+let silentRecord = false;
+export function setSilentRecord(v: boolean): void { silentRecord = v; }
+
 export function record(status: number, provider: string, error?: string, instanceId?: string): void {
+  if (silentRecord) return;
   const failed = status !== 200;
   overview.total_requests++;
   if (failed) overview.error_count++; else overview.success_count++;

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs } from "./monitor.ts";
+import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -417,6 +417,7 @@ export function createServer(cfg: AppConfig) {
               sticky: liveCfg.sticky,
               stats: getStatsConfig(),
             },
+            testPrompt: liveCfg.testPrompt ?? "",
             models: router.modelList(),       // /v1/models（含默认模板的裸名别名）
             modelCount: countDistinctModels(router.modelList()),
             perInstance,                      // 面板用：逐实例模型开关
@@ -460,6 +461,9 @@ export function createServer(cfg: AppConfig) {
         }
         if (path === "/api/upgrade/check") {
           return json(200, await checkUpgrade(liveCfg.autoCheckUpgrade));
+        }
+        if (path === "/api/test-prompt") {
+          return json(200, { prompt: liveCfg.testPrompt ?? "" });
         }
         return json(404, { error: "not found" });
       }
@@ -684,6 +688,82 @@ export function createServer(cfg: AppConfig) {
           : inst;
 
         return json(200, await probeUpstream(tpl, probeInst));
+      }
+
+      if (path === "/api/test-prompt" && req.method === "POST") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        if (typeof body.prompt !== "string") return json(400, { error: "prompt must be a string" });
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.testPrompt = body.prompt;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          reloadRuntime();
+          return json(200, { ok: true, prompt: raw.testPrompt, note: "已热重载生效" });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+      }
+
+      // 面板「测试模型」：走真实转发链路，但不记 stats、不触发冷却（silent）
+      // body: { instanceId, model, prompt, maxTokens? }
+      if (req.method === "POST" && path === "/api/models/test") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const instId = String(body.instanceId ?? "");
+        const inst = liveCfg.instances.find(i => i.id === instId);
+        if (!inst) return json(404, { error: `unknown instance: ${instId}` });
+        const tpl = router.templates.get(inst.template);
+        if (!tpl) return json(404, { error: `unknown template: ${inst.template}` });
+        const bare = String(body.model ?? "").replace(/^[^/]+\//, "");
+        if (!bare) return json(400, { error: "model required" });
+        const prompt = typeof body.prompt === "string" ? body.prompt : "Reply with OK";
+        const maxTokens = Math.min(1024, Math.max(1, Number(body.maxTokens) || 64));
+        const full = `${inst.template}/${bare}`;
+        const resolved = { template: tpl, instance: inst, model: bare, publicId: full };
+        const t0 = performance.now();
+        try {
+          setSilentRecord(true);
+          let result;
+          try {
+            result = await router.chat(resolved, {
+              model: bare,
+              messages: [{ role: "user", content: prompt }],
+              max_tokens: maxTokens,
+              stream: false,
+            }, undefined, undefined, { silent: true });
+          } finally { setSilentRecord(false); }
+          const elapsedMs = Math.round(performance.now() - t0);
+          let text = "";
+          if (result.body) {
+            try { text = await new Response(result.body).text(); } catch { text = ""; }
+          }
+          let content = "";
+          let error = "";
+          // 有些上游忽略 stream:false，仍返回 SSE —— 逐 data: 行解析，拼出正文
+          if (text.includes("data:")) {
+            for (const line of text.split("\n")) {
+              const t = line.trim();
+              if (!t.startsWith("data:")) continue;
+              const raw = t.slice(5).trim();
+              if (raw === "[DONE]") break;
+              try {
+                const d = JSON.parse(raw);
+                if (d.error) { error = typeof d.error === "string" ? d.error : (d.error.message ?? JSON.stringify(d.error)); continue; }
+                const piece = d.choices?.[0]?.delta?.content ?? d.choices?.[0]?.message?.content ?? d.choices?.[0]?.text ?? "";
+                if (piece) content += piece;
+              } catch { /* 非 JSON data 行忽略 */ }
+            }
+          } else {
+            try {
+              const data = JSON.parse(text);
+              if (data.error) error = typeof data.error === "string" ? data.error : (data.error.message ?? JSON.stringify(data.error));
+              else content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? text;
+            } catch { content = text; }
+          }
+          return json(200, { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, instanceId: inst.id, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000) });
+        } catch (e) {
+          return json(200, { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, instanceId: inst.id, content: "", error: String(e).slice(0, 300) });
+        }
       }
 
       if (req.method === "POST" && path === "/api/gateway/key") {

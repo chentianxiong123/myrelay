@@ -113,6 +113,8 @@ export interface ConfigResponse {
   models: Array<{ id: string; object: string; owned_by: string }>;
   /** 去重后的模型数（默认模板的裸名别名不重复计数） */
   modelCount?: number;
+  /** 面板「测试模型」默认发送的话 */
+  testPrompt?: string;
   /** 逐实例模型开关（面板用） */
   perInstance: Array<{
     instanceId: string;

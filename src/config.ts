@@ -222,6 +222,8 @@ export interface AppConfig {
    * 空 = 不改写。
    */
   errorStatusMap?: Record<string, number>;
+  /** 面板「测试模型」默认发送的话（手配） */
+  testPrompt?: string;
   /** 黏性会话缓存（学 cpa：TTL + 容量上限，可配置） */
   sticky: StickyConfig;
   /** 概览状态块窗口（默认 20 格 × 10 分钟） */
@@ -329,6 +331,7 @@ export function loadConfig(): AppConfig {
     cooldownMs: raw.cooldownMs ?? 30000,
     quotaCooldownMs: raw.quotaCooldownMs ?? 300000,
     errorStatusMap: normalizeErrorStatusMap(raw.errorStatusMap),
+    testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),
     templates,

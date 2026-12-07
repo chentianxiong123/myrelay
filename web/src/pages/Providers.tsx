@@ -11,7 +11,7 @@ import ModelManager from '@/components/ModelManager'
 import { api } from '@/lib/api'
 import {
   filterInstances, filterTemplateSummaries, isInstanceConfigured,
-  isInstanceCooling, openModelCount, summarizeTemplates,
+  isInstanceCooling, summarizeTemplates,
 } from '@/lib/providers'
 import type { InstanceFilter, TemplateFilter, TemplateSummary } from '@/lib/providers'
 import type { ConfigResponse, InstanceInfo, TemplateInfo } from '@/lib/types'
@@ -267,17 +267,14 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, onDelete }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
   onOpen: () => void
   onToggle: () => void
-  onModels: () => void
   onDelete: () => void
 }) {
-  const models = openModelCount(instance, template)
-  const totalModels = template.models.length
   const stats = instance.stats
   const rate = stats && stats.total > 0 ? (100 - stats.error_rate).toFixed(1) : '—'
   const closeMenu = (e: MouseEvent<HTMLButtonElement>) => e.currentTarget.closest('details')?.removeAttribute('open')
@@ -294,7 +291,6 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, 
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
             <span className="max-w-40 truncate font-mono" title={instance.proxy || '直连'}>{instance.proxy || '直连'}</span>
-            <span>{models}/{totalModels} 模型</span>
             <span>{rate === '—' ? '暂无请求' : `${rate}% · ${stats?.total ?? 0} 次`}</span>
             {stats && stats.total > 0 && <span>{stats.success} 成功 / {stats.failure} 失败</span>}
           </div>
@@ -314,9 +310,6 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, 
           <div className="absolute right-0 top-9 z-20 w-36 rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl">
             <button onClick={e => { closeMenu(e); onOpen() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-300 hover:bg-gray-700">
               <Pencil className="h-3.5 w-3.5" />编辑
-            </button>
-            <button onClick={e => { closeMenu(e); onModels() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-300 hover:bg-gray-700">
-              <Radar className="h-3.5 w-3.5" />模型管理
             </button>
             <button onClick={e => { closeMenu(e); onDelete() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-red-400 hover:bg-red-500/10">
               <Trash2 className="h-3.5 w-3.5" />删除
@@ -499,8 +492,6 @@ export default function Providers() {
   const addTemplateInfo = cfg?.templates.find(t => t.name === addTemplate)
   const selectedTemplate = selected ? cfg?.templates.find(t => t.name === selected.template) : undefined
   const selectedKeyUrl = selectedTemplate?.keyUrl ?? ''
-  const selectedDisabled: string[] = draft.disabledModels ?? []
-  const selectedModels = selectedTemplate?.models ?? []
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -518,6 +509,12 @@ export default function Providers() {
               <>
                 <button onClick={load} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
                   <RefreshCw className="h-4 w-4" />刷新
+                </button>
+                <button
+                  onClick={() => setModelMgr(activeSummary.instances.find(i => i.enabled) ?? activeSummary.instances[0] ?? null)}
+                  disabled={!activeSummary.instances.length}
+                  className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700 disabled:opacity-50">
+                  <Radar className="h-4 w-4" />模型清单
                 </button>
                 <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
                   <Plus className="h-4 w-4" />实例
@@ -579,7 +576,6 @@ export default function Providers() {
                 pending={pendingToggle[instance.id] === true || pendingToggle[instance.id] === false}
                 onOpen={() => open(instance)}
                 onToggle={() => toggleInstance(instance, instance.enabled !== true)}
-                onModels={() => setModelMgr(instance)}
                 onDelete={() => remove(instance)}
               />
             ))}
@@ -640,6 +636,7 @@ export default function Providers() {
       {modelMgr && (
         <ModelManager
           instance={modelMgr}
+          initialPrompt={cfg?.testPrompt ?? ''}
           onClose={() => setModelMgr(null)}
           onSaved={message => { setMsg(message); load() }}
         />
@@ -768,39 +765,6 @@ export default function Providers() {
               disabled={!!draft.proxyPool}
             />
 
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <div className="text-xs text-gray-400">模型清单</div>
-                <button onClick={() => setModelMgr(selected)} className="inline-flex items-center gap-1 rounded bg-gray-700 px-2.5 py-1 text-xs text-gray-200 hover:bg-gray-600">
-                  <Radar className="h-3.5 w-3.5" />管理上游模型
-                </button>
-              </div>
-              <div className="mb-2 flex items-center justify-between text-xs text-gray-500">
-                <span title="只影响此实例对外暴露的模型">开放模型</span>
-                <span>{selectedModels.filter(model => !selectedDisabled.includes(model)).length} / {selectedModels.length}</span>
-              </div>
-              <div className="max-h-56 divide-y divide-gray-800 overflow-y-auto rounded-lg border border-gray-700">
-                {selectedModels.map(model => {
-                  const on = !selectedDisabled.includes(model)
-                  return (
-                    <label key={model} className="flex cursor-pointer items-center justify-between px-3 py-1.5 text-sm hover:bg-gray-800/50">
-                      <span className="truncate pr-2 font-mono text-emerald-300">{model}</span>
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        onChange={e => setDraft(current => ({
-                          ...current,
-                          disabledModels: e.target.checked
-                            ? (current.disabledModels ?? []).filter((value: string) => value !== model)
-                            : [...(current.disabledModels ?? []), model],
-                        }))}
-                      />
-                    </label>
-                  )
-                })}
-                {!selectedModels.length && <div className="px-3 py-4 text-center text-xs text-gray-500">暂无模型</div>}
-              </div>
-            </div>
 
             <div className="flex justify-end gap-2 border-t border-gray-800 pt-4">
               <button onClick={() => setSelected(null)} className="rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">取消</button>
