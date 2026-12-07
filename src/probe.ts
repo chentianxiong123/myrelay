@@ -40,13 +40,16 @@ export function buildModelsUrl(tpl: TemplateConfig, inst: InstanceConfig): { url
   const raw = (tpl.upstream ?? "").replace(/\/+$/, "");
   if (!raw) return { url: "", unsupported: true };
 
-  // 2) cloudflare：accountId 在路径里，且固定 /ai/v1
+  // 2) cloudflare：/ai/v1/* 只有 POST 推理端点，没有 GET /models（405 code 7001）。
+  //    真正的模型目录是 Workers AI 的 /ai/models/search（只列 @cf/* 模型）。
   if (tpl.type === "cloudflare") {
     const acc = inst.accountId ? String(inst.accountId) : "";
     let base = raw.replace(/\{accountId\}/, acc);
     // 把已有的 /accounts/xxx/ 换成真实 id
     base = base.replace(/\/accounts\/[^/]+\//, `/accounts/${acc}/`);
-    return { url: `${base}/models` };
+    // 去掉 /ai/v1 尾巴，换成 /ai/models/search
+    const apiRoot = base.replace(/\/ai\/v1$/, "");
+    return { url: `${apiRoot}/ai/models/search` };
   }
 
   // 3) anthropic：真 Anthropic 没有 /models（只有 /v1/models 需要特殊 beta）
@@ -119,8 +122,9 @@ export function buildProbeHeaders(tpl: TemplateConfig, inst: InstanceConfig): Re
   return h;
 }
 
-/** 从各种信封里抽出模型 id（new-api 只认 {data:[]}，这里多兼容几种） */
-export function extractModelIds(data: any): string[] {
+/** 从各种信封里抽出模型 id（new-api 只认 {data:[]}，这里多兼容几种）
+ *  cloudflare: /ai/models/search 返回的 id 是内部 UUID，可调用 slug 在 name（@cf/...） */
+export function extractModelIds(data: any, providerType?: string): string[] {
   const raw = Array.isArray(data) ? data
     : Array.isArray(data?.data) ? data.data
     : Array.isArray(data?.models) ? data.models
@@ -130,7 +134,8 @@ export function extractModelIds(data: any): string[] {
   const ids: string[] = raw
     .map((m: any): string | null => {
       if (typeof m === "string") return m;
-      const id = m?.id ?? m?.name ?? m?.model ?? m?.model_name;
+      // Cloudflare 的 id 是内部 UUID，只有 name 才是 @cf/... 可调用模型名
+      const id = providerType === "cloudflare" ? m?.name : (m?.id ?? m?.name ?? m?.model ?? m?.model_name);
       return typeof id === "string" ? id : null;
     })
     .filter((x: string | null): x is string => typeof x === "string" && x.length > 0)
@@ -177,7 +182,7 @@ export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig): 
     try { data = JSON.parse(text); } catch {
       return { ok: false, url, error: "上游返回的不是 JSON" };
     }
-    const models = extractModelIds(data);
+    const models = extractModelIds(data, tpl.type);
     if (models.length === 0) {
       return { ok: false, url, error: "上游返回 200 但模型列表为空（可能需要更高权限或该账号无可用模型）" };
     }
