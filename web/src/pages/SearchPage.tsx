@@ -643,6 +643,7 @@ export default function SearchPage() {
       {modelMgr && (
         <ModelManager
           instance={modelMgr}
+          initialPrompt={cfg?.testPrompt ?? ''}
           onClose={() => setModelMgr(null)}
           onSaved={message => { setMsg(message); load() }}
         />

@@ -92,7 +92,7 @@ export class Router {
   }
 
   /** 实际转发；失败时标记实例不健康 */
-  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string): Promise<ChatResult> {
+  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string, opts?: { silent?: boolean }): Promise<ChatResult> {
     // 从账号池/代理池各选一个（兼容旧单值字段；命名池优先于内联）
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
     // 命名池 = 一个出口；「本机」= 直连（本机自身出口）。"__none__" 表示显式不走代理
@@ -109,9 +109,11 @@ export class Router {
     const t0 = performance.now();
     const result = await resolved.template.chat(resolved.model, body, headers, inst);
     const ms = Math.round(performance.now() - t0);
-    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
-    if (result.status === 200) this.gateway.ok(resolved.instance.id);
-    else this.gateway.fail(session, resolved.instance.id, result.status);
+    if (!opts?.silent) {
+      logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
+      if (result.status === 200) this.gateway.ok(resolved.instance.id);
+      else this.gateway.fail(session, resolved.instance.id, result.status);
+    }
     return result;
   }
 

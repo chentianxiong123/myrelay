@@ -52,6 +52,12 @@ export const api = {
       '/api/models/probe', { instanceId, ...(creds ?? {}) }),
   saveTemplateModels: (template: string, models: string[]) =>
     postJSON<{ ok: boolean; template: string; count: number; added?: number; removed?: number; note: string }>('/api/template/models', { template, models }),
+  getTestPrompt: () => fetchJSON<{ prompt: string }>('/api/test-prompt'),
+  saveTestPrompt: (prompt: string) =>
+    postJSON<{ ok: boolean; prompt: string; note: string }>('/api/test-prompt', { prompt }),
+  testModel: (instanceId: string, model: string, prompt: string, maxTokens?: number) =>
+    postJSON<{ ok: boolean; status: number; elapsedMs: number; model: string; instanceId: string; content: string; error: string }>(
+      '/api/models/test', { instanceId, model, prompt, maxTokens }),
   setGatewayKey: (action: 'generate' | 'set' | 'clear', token?: string) =>
     postJSON<{ ok: boolean; token?: string; note: string }>('/api/gateway/key', { action, token }),
   getGatewayKey: () =>
