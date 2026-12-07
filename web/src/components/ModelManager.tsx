@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Radar, Search, Loader2, Check, X, Plus, Trash2, FlaskConical, Save } from 'lucide-react'
+import { Radar, Search, Loader2, Check, X, Plus, FlaskConical, Save } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 import type { InstanceInfo } from '@/lib/types'
@@ -13,7 +13,7 @@ import type { InstanceInfo } from '@/lib/types'
  *   上游新增   —— 上游提供了但模板清单里没有（勾上 = 增加）
  *   手动添加   —— 两边都没有，自己填的模型名（= 增加）
  *
- * 勾选框 = 加入 / 移出模板清单；垃圾箱 = 明确取消选择，保存后移除。
+ * 勾选框 = 加入 / 移出模板清单，保存后生效（无单独删除按钮）。
  */
 type TestResult = { ok: boolean; status: number; elapsedMs: number; content: string; error: string }
 
@@ -33,11 +33,12 @@ export default function ModelManager({
   const [search, setSearch] = useState('')
   const [manual, setManual] = useState('')
   const [saving, setSaving] = useState(false)
-  /** 模型测试：手配 prompt + 逐模型测试 */
+  /** 模型测试：手配 prompt + 下拉选模型 */
   const [prompt, setPrompt] = useState(initialPrompt)
   const [savedPrompt, setSavedPrompt] = useState(initialPrompt)
-  const [testingModel, setTestingModel] = useState<string | null>(null)
-  const [testResult, setTestResult] = useState<{ model: string; data: TestResult } | null>(null)
+  const [testModelId, setTestModelId] = useState('')
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [testMsg, setTestMsg] = useState('')
 
   const savePrompt = async () => {
@@ -47,15 +48,14 @@ export default function ModelManager({
     } catch (e: any) { setTestMsg(`保存失败：${e.message}`) }
   }
 
-  const testModel = async (m: string) => {
-    if (testingModel) return
-    setTestingModel(m); setTestResult(null); setTestMsg('')
+  const runTest = async () => {
+    if (!testModelId || testing) return
+    setTesting(true); setTestResult(null); setTestMsg('')
     try {
-      const r = await api.testModel(instance.id, m, prompt)
-      setTestResult({ model: m, data: r })
+      setTestResult(await api.testModel(instance.id, testModelId, prompt))
     } catch (e: any) {
-      setTestResult({ model: m, data: { ok: false, status: 0, elapsedMs: 0, content: '', error: e.message } })
-    } finally { setTestingModel(null) }
+      setTestResult({ ok: false, status: 0, elapsedMs: 0, content: '', error: e.message })
+    } finally { setTesting(false) }
   }
 
   /** 模板清单里已有的模型（保存前的基线，用来算增删） */
@@ -71,7 +71,6 @@ export default function ModelManager({
       setResult(r)
       if (r.ok && r.models) {
         const probed: string[] = r.models
-        // 探测结果加入待保存清单，不自动写入配置
         setSelected(s => [...new Set([...s, ...probed])])
       }
     } catch (e: any) {
@@ -109,6 +108,9 @@ export default function ModelManager({
     return order.filter(x => x.models.length > 0)
   }, [result, configured, selected])
 
+  /** 测试下拉的可选模型 = 所有出现过的模型（去重，保持顺序） */
+  const allModels = useMemo(() => [...new Set(groups.flatMap(g => g.models))], [groups])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return groups
@@ -124,10 +126,6 @@ export default function ModelManager({
     const allSel = models.every(m => selected.includes(m))
     setSelected(s => allSel ? s.filter(m => !models.includes(m)) : [...new Set([...s, ...models])])
   }
-
-  /** 显式移除：把模型从模板清单里删掉 */
-  const remove = (m: string) =>
-    setSelected(s => s.filter(x => x !== m))
 
   const addManual = () => {
     const v = manual.trim()
@@ -149,9 +147,7 @@ export default function ModelManager({
       onClose()
     } catch (e: any) {
       onSaved(`保存失败：${e.message}`)
-    } finally {
-      setSaving(false)
-    }
+    } finally { setSaving(false) }
   }
 
   const canSave = selected.length > 0 && !saving
@@ -190,21 +186,47 @@ export default function ModelManager({
         </div>
       )}
 
-      {/* 测试话术（手配，保存后作为所有供应商默认） */}
-      <div className="mb-3 rounded border border-gray-700 bg-gray-800/40 p-2">
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-xs text-gray-400">测试话术（点模型旁的烧瓶图标即发送）</span>
+      {/* 测试区：下拉选模型 + 手配话术 + 发送 */}
+      <div className="mb-3 rounded border border-gray-700 bg-gray-800/40 p-3">
+        <div className="mb-2 flex items-center gap-2">
+          <FlaskConical className="w-4 h-4 text-emerald-400" />
+          <span className="text-xs font-semibold text-gray-300">测试模型</span>
+          <span className="text-[11px] text-gray-600">走真实链路 · 不记统计 / 不触发冷却</span>
           <button onClick={savePrompt} disabled={prompt === savedPrompt}
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 disabled:opacity-40">
-            <Save className="w-3 h-3" />{prompt === savedPrompt ? '已保存' : '存为默认'}
+            className="ml-auto inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 disabled:opacity-40">
+            <Save className="w-3 h-3" />{prompt === savedPrompt ? '话术已存' : '存为默认话术'}
           </button>
         </div>
-        <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={2}
-          className="w-full resize-y rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm text-gray-200" />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select value={testModelId} onChange={e => { setTestModelId(e.target.value); setTestResult(null) }}
+            className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-emerald-300 font-mono sm:w-64">
+            <option value="">选择要测试的模型…</option>
+            {allModels.map(m => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <button onClick={runTest} disabled={!testModelId || testing}
+            className="inline-flex items-center justify-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-500 disabled:opacity-50">
+            {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
+            {testing ? '测试中…' : '发送测试'}
+          </button>
+        </div>
+        <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={2} placeholder="手配要发送的话…"
+          className="mt-2 w-full resize-y rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm text-gray-200" />
         {testMsg && <div className="mt-1 text-[11px] text-gray-400">{testMsg}</div>}
+        {testResult && (
+          <div className="mt-2 rounded border border-gray-700 bg-gray-900/60 p-2 text-xs">
+            <div className="mb-1 flex flex-wrap items-center gap-3">
+              <span className={testResult.ok ? 'text-emerald-400' : 'text-red-400'}>{testResult.ok ? '成功' : '失败'}</span>
+              <span className="text-gray-400">HTTP {testResult.status}</span>
+              <span className="text-gray-400">{testResult.elapsedMs} ms</span>
+              <span className="font-mono text-gray-500">{testModelId}</span>
+            </div>
+            {testResult.error && <pre className="whitespace-pre-wrap break-all text-red-300">{testResult.error}</pre>}
+            {testResult.content && <pre className="whitespace-pre-wrap break-all text-gray-200">{testResult.content}</pre>}
+          </div>
+        )}
       </div>
 
-      {/* 手动添加 */}
+      {/* 搜索 + 全选/清空 */}
       <div className="flex items-center gap-2 mb-3">
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
@@ -220,6 +242,7 @@ export default function ModelManager({
           className="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded">清空</button>
       </div>
 
+      {/* 手动添加（无需删除按钮：取消勾选 + 保存即移除） */}
       <div className="flex items-center gap-2 mb-3">
         <input value={manual} onChange={e => setManual(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addManual() } }}
@@ -231,7 +254,7 @@ export default function ModelManager({
         </button>
       </div>
 
-      {/* 结果 */}
+      {/* 模型清单：勾选即增删，保存生效 */}
       <div className="max-h-80 overflow-y-auto space-y-3">
         {filtered.map(g => {
           const allSel = g.models.every(m => selected.includes(m))
@@ -255,33 +278,19 @@ export default function ModelManager({
               <div className="p-2 grid grid-cols-2 sm:grid-cols-3 gap-1">
                 {g.models.map(m => {
                   const on = selected.includes(m)
-                  const removable = g.key === 'configured' || g.key === 'manual' || g.key === 'missing'
                   return (
-                    <div key={m} className="flex items-center gap-1 min-w-0">
-                      <button onClick={() => toggle(m)}
-                        title={on ? '取消选择' : '加入模板清单'}
-                        className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs text-left font-mono min-w-0 flex-1 ${
-                          on ? 'bg-emerald-600/20 text-emerald-300' : 'bg-gray-800/50 text-gray-400 hover:bg-gray-800'
-                        }`}>
-                        <span className={`w-3.5 h-3.5 shrink-0 rounded border flex items-center justify-center ${
-                          on ? 'bg-emerald-500 border-emerald-500' : 'border-gray-600'
-                        }`}>
-                          {on && <Check className="w-2.5 h-2.5 text-gray-900" />}
-                        </span>
-                        <span className="truncate">{m}</span>
-                      </button>
-                      <button onClick={() => testModel(m)} disabled={!!testingModel}
-                        title="用当前实例测试这个模型"
-                        className="shrink-0 px-1 py-1 rounded text-gray-500 hover:text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-40">
-                        {testingModel === m ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
-                      </button>
-                      {removable && (
-                        <button onClick={() => remove(m)} title="从模板清单移除"
-                          className="shrink-0 px-1 py-1 rounded text-gray-600 hover:text-red-400 hover:bg-red-500/10">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    <button key={m} onClick={() => toggle(m)}
+                      title={on ? '取消勾选（保存后移出清单）' : '勾选（保存后加入清单）'}
+                      className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs text-left font-mono min-w-0 ${
+                        on ? 'bg-emerald-600/20 text-emerald-300' : 'bg-gray-800/50 text-gray-400 hover:bg-gray-800'
+                      }`}>
+                      <span className={`w-3.5 h-3.5 shrink-0 rounded border flex items-center justify-center ${
+                        on ? 'bg-emerald-500 border-emerald-500' : 'border-gray-600'
+                      }`}>
+                        {on && <Check className="w-2.5 h-2.5 text-gray-900" />}
+                      </span>
+                      <span className="truncate">{m}</span>
+                    </button>
                   )
                 })}
               </div>
@@ -294,19 +303,6 @@ export default function ModelManager({
           </div>
         )}
       </div>
-
-      {testResult && (
-        <div className="mt-3 rounded border border-gray-700 bg-gray-800/60 p-3 text-xs">
-          <div className="mb-1 flex flex-wrap items-center gap-3">
-            <span className="font-mono text-emerald-300">{testResult.model}</span>
-            <span className={testResult.data.ok ? 'text-emerald-400' : 'text-red-400'}>{testResult.data.ok ? '成功' : '失败'}</span>
-            <span className="text-gray-400">HTTP {testResult.data.status}</span>
-            <span className="text-gray-400">{testResult.data.elapsedMs} ms</span>
-          </div>
-          {testResult.data.error && <pre className="whitespace-pre-wrap break-all text-red-300">{testResult.data.error}</pre>}
-          {testResult.data.content && <pre className="whitespace-pre-wrap break-all text-gray-200">{testResult.data.content}</pre>}
-        </div>
-      )}
 
       <div className="flex gap-2 justify-end mt-4 pt-4 border-t border-gray-800">
         <button onClick={onClose} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm">取消</button>
