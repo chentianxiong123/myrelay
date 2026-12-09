@@ -28,7 +28,7 @@ export default function ModelManager({
 }) {
   const [draft, setDraft] = useState<Record<string, any>>({ ...instance })
   const [loading, setLoading] = useState(false)
-  const [probeProxy, setProbeProxy] = useState('')
+  const [probeEgress, setProbeEgress] = useState('local:auto')
   const [result, setResult] = useState<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean } | null>(null)
   /** 最终要写入模板清单的模型集合 */
   const [selected, setSelected] = useState<string[]>(() => instance.templateModels ?? [])
@@ -63,13 +63,19 @@ export default function ModelManager({
   /** 模板清单里已有的模型（保存前的基线，用来算增删） */
   const configured: string[] = useMemo(() => instance.templateModels ?? [], [instance])
 
+  const resolveEgress = (egress: string, pools: Record<string, any>): string | undefined => {
+    if (egress.startsWith('local:')) return undefined; // 直连
+    if (egress === 'ech') return 'ECH';
+    return pools[egress]?.proxyUrl;
+  }
+
   const fetchModels = async () => {
     setLoading(true); setResult(null)
     try {
       const r = await api.probeModels(instance.id, {
         apiKey: draft.apiKey ?? '',
         accountId: draft.accountId ?? '',
-        proxyUrl: probeProxy || undefined,
+        proxyUrl: resolveEgress(probeEgress, pools),
       })
       setResult(r)
       if (r.ok && r.models) {
@@ -170,14 +176,17 @@ export default function ModelManager({
       {/* 探测栏 */}
       <div className="flex items-center gap-2 mb-3">
         <select
-          value={probeProxy}
-          onChange={e => setProbeProxy(e.target.value)}
+          value={probeEgress}
+          onChange={e => setProbeEgress(e.target.value)}
           className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300"
-          title="探测时使用的代理（默认直连）"
+          title="探测时使用的出口（默认本机直连）"
         >
-          <option value="">直连</option>
+          <option value="local:ipv4">本机直连（IPv4）</option>
+          <option value="local:ipv6">本机直连（IPv6）</option>
+          <option value="local:auto">本机直连（自动）</option>
+          <option value="ech">ECH 直连（DoH）</option>
           {Object.entries(pools).map(([name, pool]: [string, any]) => (
-            <option key={name} value={pool.proxyUrl} disabled={pool.isActive === false}>
+            <option key={name} value={name} disabled={pool.isActive === false}>
               {name}
             </option>
           ))}
