@@ -11,7 +11,7 @@ const LogsPage = lazy(() => import('./pages/Logs'))
 const LoginScreen = lazy(() => import('./pages/Login'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 
-type Page = 'dashboard' | 'providers' | 'search' | 'proxies' | 'logs' | 'settings'
+type Page = 'dashboard' | 'providers' | 'search' | 'proxies' | 'logs' | 'service' | 'settings'
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },

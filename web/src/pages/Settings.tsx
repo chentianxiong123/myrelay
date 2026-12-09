@@ -412,6 +412,153 @@ export default function SettingsPage() {
           <div className="text-xs text-gray-500">仅检测提示，不会自动升级。</div>
         </div>
 
+        {/* 供应商管理：按钮 → 弹出面板 */}
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+              <Server className="w-4 h-4" />供应商管理
+              <InfoHint text="开关立即生效；停用模板不进路由、模型列表与概览。" />
+            </div>
+            <div className="text-xs text-gray-500">供应商 {providers.length} · 已启用 {onCount}</div>
+          </div>
+          <button onClick={() => setPanel(true)}
+            className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+            <Settings className="w-4 h-4" />打开
+          </button>
+        </div>
+
+        {/* 状态窗口统计设置 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+                <Clock className="w-4 h-4" />状态窗口统计
+                <InfoHint text="只影响概览时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。" />
+              </div>
+              <div className="text-xs text-gray-500">
+                当前 {currentStats ? `${currentStats.blockCount} × ${currentStats.blockMinutes} 分钟` : '20 × 10 分钟'}
+              </div>
+            </div>
+            <button onClick={() => setStatsOpen(true)}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              <Settings className="w-4 h-4" />打开
+            </button>
+          </div>
+        </div>
+
+        {/* 本站鉴权密钥 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+              <Key className="w-4 h-4" />本站 API 密钥
+              <InfoHint text="只保留一个密钥；保存或替换后旧密钥立即失效。客户端带 Authorization: Bearer <key> 或 x-api-key。" />
+            </div>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${auth?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
+              {auth?.enabled ? '已启用' : '未启用 · 任何人可调用'}
+            </span>
+          </div>
+          <div className="mb-3">
+            <label className="block text-xs text-gray-400 mb-1">当前密钥</label>
+            <div className="flex gap-2">
+              <input readOnly value={currentKey ? (showKey ? currentKey : '•'.repeat(currentKey.length)) : '未配置'}
+                onFocus={e => e.currentTarget.select()}
+                className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono text-emerald-200" />
+              <button onClick={() => setShowKey(s => !s)} disabled={!currentKey || keyBusy}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
+                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}{showKey ? '隐藏' : '查看'}
+              </button>
+              <button onClick={copyKey} disabled={!currentKey || keyBusy}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
+                <Copy className="w-4 h-4" />复制
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <input value={keyDraft} onChange={e => setKeyDraft(e.target.value)}
+              placeholder="粘贴或输入新密钥"
+              className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
+            <button onClick={saveConfiguredKey} disabled={keyBusy} title="留空保存 = 关闭鉴权"
+              className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-60">保存配置</button>
+            <button onClick={replaceKey} disabled={keyBusy} title="生成新密钥并替换当前唯一密钥"
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">生成替换</button>
+            {auth?.enabled && (
+              <button onClick={disableAuth} disabled={keyBusy}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded disabled:opacity-60">关闭鉴权</button>
+            )}
+          </div>
+        </div>
+
+        {/* 面板登录 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+              <Lock className="w-4 h-4" />面板登录
+              <InfoHint text="管理面板的访问密码，与本站 API 密钥相互独立。开启后访问面板管理接口需先登录；关闭则任何人都能打开面板。改密码会强制重新登录。" />
+            </div>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${panelEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
+              {panelEnabled ? '已开启' : '未开启'}
+            </span>
+          </div>
+          <div className="mb-3 flex items-center gap-3">
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={panelEnabled} onChange={e => setPanelEnabled(e.target.checked)} className="accent-emerald-500" />
+              开启登录
+            </label>
+            <span className="text-xs text-gray-500">开启后需设置密码；改密码请填新密码后保存</span>
+          </div>
+          <div className="mb-3">
+            <label className="block text-xs text-gray-400 mb-1">面板密码</label>
+            <div className="flex gap-2">
+              <input
+                type={showPanelPwd ? 'text' : 'password'}
+                value={panelPassword}
+                onChange={e => setPanelPassword(e.target.value)}
+                placeholder="留空则不修改"
+                className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+              />
+              <button onClick={() => setShowPanelPwd(s => !s)} className="px-2 py-1.5 text-sm text-gray-400 hover:text-gray-200" title="显示/隐藏">
+                {showPanelPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+              <button onClick={savePanelAuth} disabled={panelBusy}
+                className="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-600 rounded disabled:opacity-60">{panelBusy ? '保存中…' : '保存'}</button>
+            </div>
+          </div>
+          {panelMsg && <div className="text-xs text-emerald-400">{panelMsg}</div>}
+        </div>
+
+        {/* 关于 / 版本 / 升级 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="text-sm font-semibold text-gray-300 flex items-center gap-2 mb-3">
+            <Info className="w-4 h-4" />关于
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm mb-3">
+            <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
+              <div className="text-xs text-gray-500">版本</div>
+              <div className="font-mono text-gray-200">{about?.version ?? '…'}</div>
+            </div>
+            <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
+              <div className="text-xs text-gray-500">当前提交</div>
+              <div className="font-mono text-gray-200">{about?.commit ?? '…'}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 mb-3">
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={upgCheckEnabled} onChange={e => saveUpgToggle(e.target.checked)} className="accent-emerald-500" />
+              自动检测升级
+            </label>
+            <span className="text-xs text-gray-500">开启后面板定时向 GitHub 比对并提交新版本提示</span>
+          </div>
+          <div className="flex items-center gap-2 mb-2">
+            <button onClick={checkUp} disabled={upgBusy}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">
+              {upgBusy ? '检测中…' : '检测升级'}
+            </button>
+          </div>
+          {upgMsg && <div className="text-xs text-emerald-400">{upgMsg}</div>}
+          <div className="text-xs text-gray-500">仅检测提示，不会自动升级。</div>
+        </div>
+
         {/* 热重载 / 完整重启 */}
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between gap-3">
@@ -438,24 +585,8 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <div className="border-t border-gray-800 pt-4">
-          <div className="text-sm font-semibold text-gray-300 mb-2 flex items-center gap-2">
-            <Activity className="w-4 h-4" />服务状态
-            <InfoHint text="成功/失败次数为内存统计，重启清零；不记录 token 用量。" />
-          </div>
-        </div>
-        <div className="border-t border-gray-800 pt-4">
-          <div className="text-sm font-semibold text-gray-300 mb-2">接口地址</div>
-          <div className="space-y-2">
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/chat/completions</code>
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/embeddings<span className="text-gray-500">　文本嵌入（OpenAI 兼容，走供应商实例出口）</span></code>
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/search<span className="text-gray-500">　Web 搜索（聚合端口，provider 选供应商：ddg/bing/searxng 免密钥，brave/tavily/exa/serper/google-pse 需 key）</span></code>
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/messages<span className="text-gray-500">　Claude 协议</span></code>
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/v1/responses<span className="text-gray-500">　Responses 协议</span></code>
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">POST {window.location.origin}/api/mcp<span className="text-gray-500">　MCP 工具（search）</span></code>
-            <code className="block bg-gray-800 rounded p-2 text-emerald-300 text-sm">GET&nbsp; {window.location.origin}/v1/models</code>
-          </div>
-        </div>
+        
+        
 
       </div>
 
