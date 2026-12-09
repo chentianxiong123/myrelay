@@ -22,6 +22,7 @@ export default function ProxiesPage() {
 
   // 设置弹窗
   const [showSettings, setShowSettings] = useState(false)
+  const [showEchHelp, setShowEchHelp] = useState(false)
 
   // mihomo 同步
   const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '', secret: '', host: '127.0.0.1', prefix: '', overwrite: true })
@@ -54,7 +55,7 @@ export default function ProxiesPage() {
     setBusy('save')
     setMsg('')
     try {
-      await api.saveProxyPool(editing ?? formName.trim(), { proxyUrl: formUrl.trim(), type: formType, isActive: formActive })
+      await api.saveProxyPool(editing ?? formName.trim(), { proxyUrl: formUrl.trim(), type: formType, isActive: true })
       setMsg(editing ? '已保存' : '已创建')
       setShowForm(false)
       setEditing(null)
@@ -342,12 +343,25 @@ export default function ProxiesPage() {
                   className="rounded border border-emerald-700 bg-emerald-900/30 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-900/50">
                   ECH 直连
                 </button>
-                <span className="text-xs text-gray-500">选 ECH 直连需先安装 curl-ech（DoH + ECH）</span>
+                <button type="button" onClick={() => setShowEchHelp(!showEchHelp)}
+                  className="text-xs text-gray-500 hover:text-gray-300">
+                  {showEchHelp ? '收起说明' : '什么是 ECH？'}
+                </button>
               </div>
-              <label className="flex items-center gap-2 text-sm text-gray-300">
-                <input type="checkbox" checked={formActive} onChange={e => setFormActive(e.target.checked)} />
-                启用此池
-              </label>
+              {showEchHelp && (
+                <div className="rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-2">
+                  <p><strong className="text-gray-300">ECH 直连</strong>：用 curl-ech 工具直连目标（DoH 加密 DNS + ECH 加密 SNI），绕过代理和 SNI 审查。</p>
+                  <p className="text-gray-500">安装方法：</p>
+                  <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{`# Debian/Ubuntu
+sudo apt install curl-ech
+
+# 或从源码编译
+git clone https://github.com/net4people/bbs
+# 见项目文档`}</pre>
+                  <p className="text-gray-500">安装后填 <code className="rounded bg-gray-900 px-1">ECH</code> 作为连接串即可。</p>
+                </div>
+              )}
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={cancelEdit} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">
