@@ -526,6 +526,33 @@ export function createServer(cfg: AppConfig) {
           return json(500, { error: String(e).slice(0, 120) });
         }
       }
+      if (req.method === "GET" && path === "/api/config/bind") {
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          return json(200, { ok: true, bind: raw.bind || "0.0.0.0", port: raw.port || 8787 });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+      if (req.method === "POST" && path === "/api/config/bind") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const bind = String(body.bind || "0.0.0.0").trim();
+        const port = Number(body.port || 8787);
+        if (!bind) return json(400, { error: "bind cannot be empty" });
+        if (port < 1 || port > 65535) return json(400, { error: "port must be 1-65535" });
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.bind = bind;
+          raw.port = port;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          return json(200, { ok: true, bind, port, note: "重启服务后生效" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
       if (req.method === "GET" && path === "/api/config/log-path") {
         try {
           const cfgPath = join(projectRoot(), "config.json");
