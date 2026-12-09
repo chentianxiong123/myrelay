@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { clearLogsBefore, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord } from "./monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -450,7 +450,14 @@ export function createServer(cfg: AppConfig) {
         }
         if (path === "/api/logs") {
           const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
-          const lines = Math.min(500, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
+          const lines = Math.min(2000, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
+          const date = url.searchParams.get("date");
+          if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            const startMs = Date.parse(date + "T00:00:00.000Z");
+            const endMs = Date.parse(date + "T23:59:59.999Z");
+            const filtered = readLogByDate(file, startMs, endMs);
+            return json(200, { file: `logs/${file}.log`, lines: filtered, truncated: false, level: getLogLevel() });
+          }
           return json(200, { ...readLogTail(file, lines), level: getLogLevel() });
         }
         if (path === "/api/session") {
