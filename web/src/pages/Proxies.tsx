@@ -337,6 +337,13 @@ export default function ProxiesPage() {
                   className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm"
                 />
               </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setFormUrl('ECH')}
+                  className="rounded border border-emerald-700 bg-emerald-900/30 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-900/50">
+                  ECH 直连
+                </button>
+                <span className="text-xs text-gray-500">选 ECH 直连需先安装 curl-ech（DoH + ECH）</span>
+              </div>
               <label className="flex items-center gap-2 text-sm text-gray-300">
                 <input type="checkbox" checked={formActive} onChange={e => setFormActive(e.target.checked)} />
                 启用此池
