@@ -223,7 +223,7 @@ export default function SettingsPage() {
   const onCount = providers.filter(isProviderOn).length
 
   return (
-    <div>
+    <div className="h-full overflow-y-auto">
       <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 

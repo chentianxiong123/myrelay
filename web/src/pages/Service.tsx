@@ -98,7 +98,7 @@ export default function ServicePage() {
   const heapPct = sys ? Math.round((sys.heapUsed / sys.heapTotal) * 100) : 0
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto h-full max-w-4xl overflow-y-auto">
       <PageHeader icon={Server} title="服务" subtitle="运行状态与运维"
         hint="进程监控、接口地址、配置操作。" />
 
