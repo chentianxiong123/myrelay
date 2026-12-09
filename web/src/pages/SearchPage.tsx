@@ -599,7 +599,6 @@ export default function SearchPage() {
       ) : (
         <>
           <div className="mb-4 rounded-lg border border-emerald-900/40 bg-emerald-900/10 px-3 py-2 text-xs text-emerald-300">
-            搜索供应商与主模型供应商分开管理；调用 <code className="font-mono">POST /v1/search</code> 时用 <code className="font-mono">provider=模板名</code> 选供应商。模板字段仅搜索接口使用。
           </div>
           <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
             <SearchBox value={templateQuery} onChange={setTemplateQuery} placeholder="搜索模板、上游或实例…" />
