@@ -1,3 +1,4 @@
+import { toast } from '@/components/Toast'
 import { useMemo, useState } from 'react'
 import { Radar, Search, Loader2, Check, X, Plus, FlaskConical, Save } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
@@ -81,9 +82,12 @@ export default function ModelManager({
       if (r.ok && r.models) {
         const probed: string[] = r.models
         setSelected(s => [...new Set([...s, ...probed])])
+        toast('success', `探测成功：找到 ${r.models.length} 个模型`)
+      } else {
+        toast('error', `探测失败：${r.error || '未知错误'}`)
       }
     } catch (e: any) {
-      setResult({ ok: false, url: '', error: e.message })
+      toast('error', `探测失败：${e.message}`)
     }
     setLoading(false)
   }

@@ -19,6 +19,8 @@ function pageFromHash(): Page {
   return VALID_PAGES.includes(raw as Page) ? raw as Page : 'dashboard'
 }
 
+import { ToastContainer } from '@/components/Toast'
+
 export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === '1')
@@ -125,6 +127,7 @@ export default function App() {
           </Suspense>
         </main>
       </div>
+      <ToastContainer />
     </div>
   )
 }
