@@ -751,61 +751,7 @@ export function createServer(cfg: AppConfig) {
           
           let listeners: { name: string; port: number; proxy: string }[] = [];
           
-          if (syncCfg.mode === "api" && syncCfg.autoGenerateListeners) {
-            const base = syncCfg.controller.replace(/^https?:\/\//, '').replace(/\/$/, '');
-            const scheme = syncCfg.controller.startsWith('https://') ? 'https' : 'http';
-            const headers: Record<string, string> = {};
-            if (syncCfg.secret) headers['authorization'] = `Bearer ${syncCfg.secret}`;
-            
-            const r = await fetch(`${scheme}://${base}/providers/proxies`, { headers });
-            if (!r.ok) return json(502, { error: `mihomo API failed: HTTP ${r.status}` });
-            const data: any = await r.json();
-            
-            const allNodes: string[] = [];
-            for (const [providerName, providerData] of Object.entries<any>(data.providers ?? {})) {
-              if (providerName === "default") continue;
-              const proxies = providerData?.proxies ?? [];
-              for (const p of proxies) {
-                const name = p?.name;
-                if (name) allNodes.push(name);
-              }
-            }
-            
-            if (!allNodes.length) return json(400, { error: "no provider nodes found" });
-            
-            const basePort = 10000;
-            const listenersYaml: string[] = ["", "listeners:"];
-            listeners = allNodes.map((node, i) => {
-              const port = basePort + i;
-              const safeName = node.replace(/[^\w\u4e00-\u9fff]/g, '_');
-              const nodeQuoted = /[\[\]{}:#,]/.test(node) ? `"${node}"` : node;
-              listenersYaml.push(`  - name: ${safeName}`);
-              listenersYaml.push(`    type: http`);
-              listenersYaml.push(`    port: ${port}`);
-              listenersYaml.push(`    proxy: ${nodeQuoted}`);
-              return { name: safeName, port, proxy: node };
-            });
-            
-            try {
-              const mihomoCfgPath = syncCfg.path;
-              const existing = readFileSync(mihomoCfgPath, "utf8");
-              const cleaned = existing.replace(/\nlisteners:.*$/s, '');
-              const newConfig = cleaned + listenersYaml.join("\n") + "\n";
-              writeFileSync(mihomoCfgPath, newConfig);
-              
-              try {
-                await fetch(`${scheme}://${base}/configs?force=true`, {
-                  method: 'PUT',
-                  headers: { ...headers, 'content-type': 'application/json' },
-                  body: JSON.stringify({ path: mihomoCfgPath })
-                });
-              } catch (e) {
-                console.warn("mihomo reload failed:", e);
-              }
-            } catch (e) {
-              console.warn("mihomo config write failed:", e);
-            }
-          } else if (syncCfg.mode === "file") {
+          if (syncCfg.mode === "file") {
             listeners = parseMihomoListeners(readFileSync(syncCfg.path, "utf8"));
           } else if (syncCfg.mode === "url") {
             if (!syncCfg.url) return json(400, { error: "url required when mode=url" });
