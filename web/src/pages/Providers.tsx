@@ -328,7 +328,7 @@ export default function Providers() {
   const [tplCfgOpen, setTplCfgOpen] = useState(false)
   const [tplCfgDraft, setTplCfgDraft] = useState<{ cooldownMs: string; quotaCooldownMs: string; cooldownStrategy: string }>({ cooldownMs: "", quotaCooldownMs: "", cooldownStrategy: "fixed" })
   const [templateQuery, setTemplateQuery] = useState('')
-  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('enabled')
+  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('active')
   const [instanceQuery, setInstanceQuery] = useState('')
   const [instanceFilter, setInstanceFilter] = useState<InstanceFilter>('enabled')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
