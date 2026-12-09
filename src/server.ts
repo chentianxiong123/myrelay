@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord } from "./monitor.ts";
+import { clearLogsBefore, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -491,6 +491,15 @@ export function createServer(cfg: AppConfig) {
 
       if (req.method === "POST" && path === "/api/logs/clear") {
         return json(200, clearLogs());
+      }
+      if (req.method === "POST" && path === "/api/logs/clear-before") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const hours = Number(body.hours);
+        if (!hours || hours <= 0) return json(400, { error: "hours must be positive number" });
+        const beforeMs = Date.now() - hours * 3600000;
+        const result = clearLogsBefore(beforeMs);
+        return json(200, { ok: true, ...result });
       }
       if (req.method === "POST" && path === "/api/config/log-level") {
         let body: any;

@@ -183,6 +183,29 @@ export function clearLogs(): { cleared: string[] } {
 }
 
 /** 读日志尾部，供面板展示。file = requests | errors；返回最近 lines 行。 */
+/** 按时间清空：删除指定时间之前的日志行，保留之后的。 */
+export function clearLogsBefore(beforeMs: number): { cleared: string[]; kept: number } {
+  const cleared: string[] = [];
+  let kept = 0;
+  for (const p of [ERROR_LOG(), ERROR_LOG() + ".1", REQUEST_LOG(), REQUEST_LOG() + ".1"]) {
+    if (!existsSync(p)) continue;
+    const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
+    const kept_lines = lines.filter(line => {
+      const ts = Date.parse(line.slice(0, 30));
+      if (isNaN(ts)) return true; // 无法解析时间戳的行保留
+      return ts >= beforeMs;
+    });
+    const removed = lines.length - kept_lines.length;
+    if (removed > 0) {
+      cleared.push(`${p.replace(projectRoot() + "/", "")}: 删 ${removed} 行`);
+      writeFileSync(p, kept_lines.length ? kept_lines.join("\n") + "\n" : "");
+    }
+    kept += kept_lines.length;
+  }
+  return { cleared, kept };
+}
+
+
 export function readLogTail(file: "requests" | "errors", lines = 200): { file: string; lines: string[]; truncated: boolean } {
   const p = file === "errors" ? ERROR_LOG() : REQUEST_LOG();
   try {
