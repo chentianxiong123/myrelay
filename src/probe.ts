@@ -14,6 +14,7 @@
  * 另外 new-api 会 sanitize 错误信息，避免把 key 带进日志/响应里。
  */
 import type { TemplateConfig, InstanceConfig } from "./config.ts";
+import { fetchVia } from "./net.ts";
 
 /** 探测结果 */
 export interface ProbeResult {
