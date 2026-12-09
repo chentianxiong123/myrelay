@@ -48,6 +48,19 @@ export default function LogsPage() {
     } catch (e: any) { setErr(`清空失败：${e.message}`) } finally { setBusy(false) }
   }
 
+  const clearBefore = async (hours: number) => {
+    const label = hours >= 24 ? `${hours / 24} 天` : `${hours} 小时`
+    if (!confirm(`确定清空 ${label} 前的日志？此操作不可撤销。`)) return
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await fetch('/api/logs/clear-before', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours }) })
+      const d = await r.json()
+      if (!d.ok) { setErr(d.error ?? '失败'); return }
+      await load()
+    } catch (e: unknown) { setErr(`清空失败：${(e as Error).message}`) } finally { setBusy(false) }
+  }
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl">
@@ -89,6 +102,17 @@ export default function LogsPage() {
           className="inline-flex items-center gap-1 rounded bg-rose-950/60 px-2.5 py-1 text-xs text-rose-200 hover:bg-rose-900/60 disabled:opacity-50">
           <Trash2 className="w-3.5 h-3.5" />清空{kind === 'errors' ? '错误' : '请求'}日志
         </button>
+        <select onChange={e => { if (e.target.value) { clearBefore(Number(e.target.value)); e.target.value = '' } }}
+          disabled={busy}
+          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300" title="按时间清空旧日志">
+          <option value="">按时间清空…</option>
+          <option value="1">1 小时前</option>
+          <option value="6">6 小时前</option>
+          <option value="24">1 天前</option>
+          <option value="72">3 天前</option>
+          <option value="168">7 天前</option>
+          <option value="720">30 天前</option>
+        </select>
         {data?.truncated && <span className="text-xs text-amber-400/80">已截断，仅显示最近 {lines} 行</span>}
       </div>
 
