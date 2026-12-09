@@ -730,7 +730,6 @@ export function createServer(cfg: AppConfig) {
         const SYNC_KEY = "mihomoSync";
         try {
           const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
-          // 合并并保存配置（只在用户提交字段时更新，前端每次都带上完整配置）
           const saved = raw[SYNC_KEY] ?? {};
           const pick = (k: string, d: string) => {
             const v = body[k];
@@ -738,20 +737,75 @@ export function createServer(cfg: AppConfig) {
             return String(v).trim() || d;
           };
           const syncCfg = {
-            mode: pick("mode", "file"),           // file | url | api
+            mode: pick("mode", "api"),
             path: pick("path", "/etc/mihomo/config.yaml"),
             url: pick("url", ""),
-            controller: pick("controller", ""),   // external-controller，如 127.0.0.1:9090
-            secret: pick("secret", ""),           // Bearer token
-            host: pick("host", "127.0.0.1"),      // listener 所在主机（mihomo 不在本机时改这里）
-            prefix: pick("prefix", ""),           // 池名前缀（可选，避免和现有池冲突）
+            controller: pick("controller", "127.0.0.1:9090"),
+            secret: pick("secret", ""),
+            host: pick("host", "127.0.0.1"),
+            prefix: pick("prefix", ""),
             overwrite: body.overwrite !== undefined ? !!body.overwrite : true,
+            autoGenerateListeners: body.autoGenerateListeners !== undefined ? !!body.autoGenerateListeners : true,
           };
           if (!['file', 'url', 'api'].includes(syncCfg.mode)) return json(400, { error: "mode must be file | url | api" });
-
-          // 1) 取 listener 列表：[{name, port, proxy}]
+          
           let listeners: { name: string; port: number; proxy: string }[] = [];
-          if (syncCfg.mode === "file") {
+          
+          if (syncCfg.mode === "api" && syncCfg.autoGenerateListeners) {
+            const base = syncCfg.controller.replace(/^https?:\/\//, '').replace(/\/$/, '');
+            const scheme = syncCfg.controller.startsWith('https://') ? 'https' : 'http';
+            const headers: Record<string, string> = {};
+            if (syncCfg.secret) headers['authorization'] = `Bearer ${syncCfg.secret}`;
+            
+            const r = await fetch(`${scheme}://${base}/providers/proxies`, { headers });
+            if (!r.ok) return json(502, { error: `mihomo API failed: HTTP ${r.status}` });
+            const data: any = await r.json();
+            
+            const allNodes: string[] = [];
+            for (const [providerName, providerData] of Object.entries<any>(data.providers ?? {})) {
+              if (providerName === "default") continue;
+              const proxies = providerData?.proxies ?? [];
+              for (const p of proxies) {
+                const name = p?.name;
+                if (name) allNodes.push(name);
+              }
+            }
+            
+            if (!allNodes.length) return json(400, { error: "no provider nodes found" });
+            
+            const basePort = 10000;
+            const listenersYaml: string[] = ["", "listeners:"];
+            listeners = allNodes.map((node, i) => {
+              const port = basePort + i;
+              const safeName = node.replace(/[^\w\u4e00-\u9fff]/g, '_');
+              const nodeQuoted = /[\[\]{}:#,]/.test(node) ? `"${node}"` : node;
+              listenersYaml.push(`  - name: ${safeName}`);
+              listenersYaml.push(`    type: http`);
+              listenersYaml.push(`    port: ${port}`);
+              listenersYaml.push(`    proxy: ${nodeQuoted}`);
+              return { name: safeName, port, proxy: node };
+            });
+            
+            try {
+              const mihomoCfgPath = syncCfg.path;
+              const existing = readFileSync(mihomoCfgPath, "utf8");
+              const cleaned = existing.replace(/\nlisteners:.*$/s, '');
+              const newConfig = cleaned + listenersYaml.join("\n") + "\n";
+              writeFileSync(mihomoCfgPath, newConfig);
+              
+              try {
+                await fetch(`${scheme}://${base}/configs?force=true`, {
+                  method: 'PUT',
+                  headers: { ...headers, 'content-type': 'application/json' },
+                  body: JSON.stringify({ path: mihomoCfgPath })
+                });
+              } catch (e) {
+                console.warn("mihomo reload failed:", e);
+              }
+            } catch (e) {
+              console.warn("mihomo config write failed:", e);
+            }
+          } else if (syncCfg.mode === "file") {
             listeners = parseMihomoListeners(readFileSync(syncCfg.path, "utf8"));
           } else if (syncCfg.mode === "url") {
             if (!syncCfg.url) return json(400, { error: "url required when mode=url" });
@@ -759,10 +813,6 @@ export function createServer(cfg: AppConfig) {
             if (!r.ok) return json(502, { error: `fetch config failed: HTTP ${r.status}` });
             listeners = parseMihomoListeners(await r.text());
           } else {
-            // api 模式：从 external-controller 的 /proxies 取所有节点，生成「指向本机混合端口」的池
-            // 理由：external-controller API 不暴露 listeners 端口；能用的出口还是 mihomo 自己的 socks/mixed 端口。
-            // 若用户已在本机/远端开了 listeners，用 file/url 模式即可；api 模式适合动态发现节点名。
-            if (!syncCfg.controller) return json(400, { error: "controller required when mode=api (e.g. 127.0.0.1:9090)" });
             const base = syncCfg.controller.replace(/^https?:\/\//, '').replace(/\/$/, '');
             const scheme = syncCfg.controller.startsWith('https://') ? 'https' : 'http';
             const headers: Record<string, string> = {};
@@ -777,9 +827,9 @@ export function createServer(cfg: AppConfig) {
               .filter(([, v]) => v && v.type && !['Direct', 'Reject', 'Compatible', 'Pass'].includes(v.type))
               .map(([name]) => ({ name, port: mixPort, proxy: name }));
           }
+          
           if (!listeners.length) return json(400, { error: "no listeners/proxies found", mode: syncCfg.mode });
-
-          // 2) 写入代理池
+          
           raw.proxyPools = raw.proxyPools ?? {};
           let created = 0, updated = 0, unchanged = 0;
           for (const l of listeners) {
@@ -793,11 +843,11 @@ export function createServer(cfg: AppConfig) {
             if (old) { updated++; Object.assign(old, pool); }
             else { created++; raw.proxyPools[pname] = pool; }
           }
-          // secret 保存到配置（面板回显时脱敏）
+          
           raw[SYNC_KEY] = syncCfg;
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
-          return json(200, { ok: true, created, updated, unchanged, total: listeners.length, pools: Object.keys(raw.proxyPools).length, mode: syncCfg.mode, config: { ...syncCfg, secret: syncCfg.secret ? '******' : '' } });
+          return json(200, { ok: true, created, updated, unchanged, total: listeners.length, pools: Object.keys(raw.proxyPools).length, mode: syncCfg.mode });
         } catch (e) { return json(500, { error: String(e).slice(0, 160) }); }
       }
       if (req.method === "POST" && path === "/api/models/probe") {
