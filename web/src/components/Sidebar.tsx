@@ -45,9 +45,14 @@ export default function Sidebar({
             <Activity className="h-5 w-5 text-emerald-400" />
             {!collapsed && <span>myrelay</span>}
           </div>
-          <button onClick={onMobileClose} className="text-gray-400 hover:text-gray-200 md:hidden">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button onClick={onToggleCollapse} className="hidden rounded p-1 text-gray-500 hover:bg-gray-800 hover:text-gray-300 md:block" title={collapsed ? "展开" : "折叠"}>
+              {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            </button>
+            <button onClick={onMobileClose} className="text-gray-400 hover:text-gray-200 md:hidden">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* 导航 */}
@@ -85,13 +90,7 @@ export default function Sidebar({
               <LogOut className="h-3.5 w-3.5" />退出
             </button>
           )}
-          {/* 桌面端折叠按钮 */}
-          <button
-            onClick={onToggleCollapse}
-            className="mt-2 hidden w-full items-center justify-center rounded py-1 text-gray-500 hover:bg-gray-800 hover:text-gray-300 md:flex"
-          >
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </button>
+
         </div>
       </aside>
 

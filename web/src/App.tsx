@@ -96,7 +96,7 @@ export default function App() {
         />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <AppHeader active={page} health={health} />
+          <AppHeader active={page} />
           <main className="min-h-0 flex-1 overflow-hidden">
             <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">加载中…</div>}>
               {page === 'dashboard' && <Dashboard onNavigate={setPage} />}

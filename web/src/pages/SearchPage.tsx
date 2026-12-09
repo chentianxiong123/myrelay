@@ -503,7 +503,7 @@ export default function SearchPage() {
   const selectedModels = selectedTemplate?.models ?? []
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto h-full max-w-6xl overflow-y-auto">
       {activeTemplateInfo && activeSummary ? (
         <>
           <button onClick={() => setActiveTemplate(null)} className="mb-3 inline-flex items-center gap-1 text-xs text-gray-500 transition hover:text-emerald-300">
