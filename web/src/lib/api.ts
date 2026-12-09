@@ -48,7 +48,7 @@ export const api = {
   /** 完整重启：退出进程，由 Supervisor / 启动脚本拉起 */
   restartServer: () =>
     postJSON<{ ok: boolean; note: string }>('/api/server/restart', {}),
-  probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string }) =>
+  probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string; proxyUrl?: string }) =>
     postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean }>(
       '/api/models/probe', { instanceId, ...(creds ?? {}) }),
   saveTemplateModels: (template: string, models: string[]) =>

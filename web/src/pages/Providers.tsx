@@ -363,12 +363,14 @@ export default function Providers() {
   const [saving, setSaving] = useState(false)
   // 命名代理池（供实例选择引用）
   const [poolNames, setPoolNames] = useState<string[]>([])
+  const [pools, setPools] = useState<Record<string, { proxyUrl: string; isActive: boolean; }>>({})
   const [echInstalled, setEchInstalled] = useState(true)
 
   const loadPools = async () => {
     try {
       const r = await api.getProxyPools()
       setPoolNames(Object.keys(r.pools ?? {}))
+      setPools(r.pools ?? {})
     } catch { /* 池读取失败不阻塞页面 */ }
   }
 
@@ -654,6 +656,7 @@ export default function Providers() {
           initialPrompt={cfg?.testPrompt ?? ''}
           onClose={() => setModelMgr(null)}
           onSaved={message => { setMsg(message); load() }}
+          pools={pools}
         />
       )}
 

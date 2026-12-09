@@ -14,7 +14,6 @@
  * 另外 new-api 会 sanitize 错误信息，避免把 key 带进日志/响应里。
  */
 import type { TemplateConfig, InstanceConfig } from "./config.ts";
-import { fetchVia } from "./net.ts";
 
 /** 探测结果 */
 export interface ProbeResult {
@@ -158,7 +157,7 @@ export function sanitizeError(text: string, key: string): string {
 }
 
 /** 执行探测 */
-export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig): Promise<ProbeResult> {
+export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig, proxyUrl?: string): Promise<ProbeResult> {
   const { url, unsupported } = buildModelsUrl(tpl, inst);
   if (!url) return { ok: false, url: "", error: "该上游没有配置 endpoint", unsupported: true };
   if (unsupported) {
@@ -171,7 +170,9 @@ export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig): 
   try {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 15000);
-    const resp = await fetchVia(url, { headers, signal: ac.signal }, inst.proxy ? inst.proxy : undefined);
+    const resp = proxyUrl
+      ? await fetchVia(url, { headers, signal: ac.signal }, proxyUrl)
+      : await fetch(url, { headers, signal: ac.signal });
     clearTimeout(timer);
 
     const text = await resp.text();

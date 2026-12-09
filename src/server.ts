@@ -815,7 +815,8 @@ export function createServer(cfg: AppConfig) {
                        ...(body.accountId !== undefined ? { accountId: String(body.accountId) } : {}) }
           : inst;
 
-        return json(200, await probeUpstream(tpl, probeInst));
+        const proxyUrl = body.proxyUrl ? String(body.proxyUrl) : undefined;
+        return json(200, await probeUpstream(tpl, probeInst, proxyUrl));
       }
 
       if (path === "/api/test-prompt" && req.method === "POST") {

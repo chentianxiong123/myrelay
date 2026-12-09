@@ -18,15 +18,17 @@ import type { InstanceInfo } from '@/lib/types'
 type TestResult = { ok: boolean; status: number; elapsedMs: number; content: string; error: string }
 
 export default function ModelManager({
-  instance, onClose, onSaved, initialPrompt,
+  instance, onClose, onSaved, initialPrompt, pools,
 }: {
   instance: InstanceInfo
   onClose: () => void
   onSaved: (msg: string) => void
   initialPrompt: string
+  pools: Record<string, { proxyUrl: string; isActive: boolean; }>
 }) {
   const [draft, setDraft] = useState<Record<string, any>>({ ...instance })
   const [loading, setLoading] = useState(false)
+  const [probeProxy, setProbeProxy] = useState('')
   const [result, setResult] = useState<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean } | null>(null)
   /** 最终要写入模板清单的模型集合 */
   const [selected, setSelected] = useState<string[]>(() => instance.templateModels ?? [])
@@ -67,6 +69,7 @@ export default function ModelManager({
       const r = await api.probeModels(instance.id, {
         apiKey: draft.apiKey ?? '',
         accountId: draft.accountId ?? '',
+        proxyUrl: probeProxy || undefined,
       })
       setResult(r)
       if (r.ok && r.models) {
@@ -166,6 +169,19 @@ export default function ModelManager({
 
       {/* 探测栏 */}
       <div className="flex items-center gap-2 mb-3">
+        <select
+          value={probeProxy}
+          onChange={e => setProbeProxy(e.target.value)}
+          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300"
+          title="探测时使用的代理（默认直连）"
+        >
+          <option value="">直连</option>
+          {Object.entries(pools).map(([name, pool]: [string, any]) => (
+            <option key={name} value={pool.proxyUrl} disabled={pool.isActive === false}>
+              {name}
+            </option>
+          ))}
+        </select>
         <button onClick={fetchModels} disabled={loading}
           className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded flex items-center gap-1.5">
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
