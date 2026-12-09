@@ -449,7 +449,8 @@ export function createServer(cfg: AppConfig) {
           } catch { return json(200, { mode: "file", path: "/etc/mihomo/config.yaml", url: "", controller: "", secret: "", host: "127.0.0.1", prefix: "", overwrite: true }); }
         }
         if (path === "/api/logs") {
-          const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
+          const fileParam = url.searchParams.get("file") || "requests";
+          const file = fileParam === "errors" ? "errors" : fileParam === "system" ? "system" : "requests";
           const lines = Math.min(2000, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
           const startDate = url.searchParams.get("start");
           const endDate = url.searchParams.get("end");

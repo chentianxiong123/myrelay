@@ -134,33 +134,20 @@ export default function ServicePage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <div className="mb-1 flex justify-between text-xs text-gray-400">
-                <span>RSS（物理内存）</span>
-                <span className="font-mono">{sys ? fmtBytes(sys.rss) : '…'}</span>
-              </div>
-              <div className="h-2 rounded-full bg-gray-800">
-                <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${memPct}%` }} />
-              </div>
-              <div className="mt-1 text-xs text-gray-600">{memPct}%</div>
+              <div className="text-xs text-gray-500">RSS（物理内存）</div>
+              <div className="font-mono text-lg text-gray-100">{sys ? fmtBytes(sys.rss) : '…'}</div>
             </div>
             <div>
-              <div className="mb-1 flex justify-between text-xs text-gray-400">
-                <span>Heap（JS 堆）</span>
-                <span className="font-mono">{sys ? `${fmtBytes(sys.heapUsed)} / ${fmtBytes(sys.heapTotal)}` : '…'}</span>
-              </div>
-              <div className="h-2 rounded-full bg-gray-800">
-                <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${heapPct}%` }} />
-              </div>
-              <div className="mt-1 text-xs text-gray-600">{heapPct}%</div>
+              <div className="text-xs text-gray-500">Heap（JS 堆）</div>
+              <div className="font-mono text-lg text-gray-100">{sys ? `${fmtBytes(sys.heapUsed)} / ${fmtBytes(sys.heapTotal)}` : '…'}</div>
             </div>
           </div>
           {sys && (
-            <div className="mt-3 flex flex-wrap gap-4 text-xs text-gray-500">
+            <div className="mt-3 text-xs text-gray-500">
               <span>External: {fmtBytes(sys.external)}</span>
-              <span>系统可用: {fmtBytes(sys.freeMem)}</span>
-              <span>负载: {sys.loadAvg.map(l => l.toFixed(2)).join(' / ')}</span>
             </div>
           )}
+            </div>
           <button onClick={load} className="mt-3 px-2 py-1 text-xs text-gray-400 hover:text-gray-200 rounded border border-gray-700">
             <RefreshCw className="mr-1 inline h-3 w-3" />刷新
           </button>
@@ -207,7 +194,6 @@ export default function ServicePage() {
           </div>
         </div>
       </div>
-    </div>
       </div>
   )
 }
