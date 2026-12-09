@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Plus, RotateCcw, Lock, Info } from 'lucide-react'
+import { Network, Settings, Activity, Server, CheckCircle, XCircle, Search, Key, Clock, RefreshCw, Power, Eye, EyeOff, Copy, Plus, RotateCcw, Lock, Info } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
@@ -28,6 +28,8 @@ export default function SettingsPage() {
   const [upgMsg, setUpgMsg] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [keyBusy, setKeyBusy] = useState(false)
+  const [bindAddr, setBindAddr] = useState('0.0.0.0')
+  const [port, setPort] = useState(8787)
   const auth = cfg?.gatewayAuth
   const [q, setQ] = useState('')                // 搜索
   const [countDraft, setCountDraft] = useState('20')
@@ -95,12 +97,33 @@ export default function SettingsPage() {
     } catch (e: any) { setUpgMsg(`保存失败：${e.message}`) }
   }
 
+  const loadBindConfig = async () => {
+    try {
+      const r = await fetch('/api/config/bind')
+      const d = await r.json()
+      if (d.bind) setBindAddr(d.bind)
+      if (d.port) setPort(d.port)
+    } catch {}
+  }
+
+  const saveBindConfig = async () => {
+    setBusy('bind')
+    setMsg('')
+    try {
+      const r = await fetch('/api/config/bind', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bind: bindAddr, port }) })
+      const d = await r.json()
+      if (!d.ok) { setMsg(d.error ?? '保存失败'); return }
+      setMsg('监听配置已保存，重启服务后生效')
+    } catch (e: unknown) { setMsg(`保存失败：${(e as Error).message}`) } finally { setBusy(null) }
+  }
+
   useEffect(() => {
     load()
     refreshKey()
     loadPanelAuth()
     loadAbout()
   }, [])
+  useEffect(() => { loadBindConfig() }, [])
   // 后端配置可能重启/被改，确保弹窗草稿跟当前窗口一致
   useEffect(() => {
     if (!currentStats) return
@@ -262,6 +285,41 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* 监听地址 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+              <Network className="w-4 h-4" />监听地址
+              <InfoHint text="0.0.0.0 = 监听所有网络接口（局域网可访问）；127.0.0.1 = 仅本地回环（外部无法访问）。修改后需重启服务。" />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-gray-500">绑定地址</label>
+              <select value={bindAddr} onChange={e => setBindAddr(e.target.value)}
+                className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100">
+                <option value="0.0.0.0">0.0.0.0（所有接口）</option>
+                <option value="127.0.0.1">127.0.0.1（仅本地）</option>
+                <option value="::">::（IPv6 所有接口）</option>
+                <option value="::1">::1（IPv6 本地）</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500">端口</label>
+              <input type="number" value={port} onChange={e => setPort(Number(e.target.value))}
+                min="1" max="65535"
+                className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <button onClick={saveBindConfig} disabled={busy === 'bind'}
+              className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded disabled:opacity-50">
+              {busy === 'bind' ? '保存中…' : '保存'}
+            </button>
+            <span className="text-xs text-gray-600">当前：{bindAddr}:{port}</span>
+          </div>
+        </div>
+
         {/* 本站鉴权密钥 */}
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
@@ -408,122 +466,6 @@ export default function SettingsPage() {
             </button>
           </div>
         </div>
-
-        {/* 本站鉴权密钥 */}
-        <div className="border-t border-gray-800 pt-4">
-          <div className="flex items-center justify-between mb-2">
-            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-              <Key className="w-4 h-4" />本站 API 密钥
-              <InfoHint text="只保留一个密钥；保存或替换后旧密钥立即失效。客户端带 Authorization: Bearer <key> 或 x-api-key。" />
-            </div>
-            <span className={`text-xs px-2 py-0.5 rounded-full ${auth?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
-              {auth?.enabled ? '已启用' : '未启用 · 任何人可调用'}
-            </span>
-          </div>
-          <div className="mb-3">
-            <label className="block text-xs text-gray-400 mb-1">当前密钥</label>
-            <div className="flex gap-2">
-              <input readOnly value={currentKey ? (showKey ? currentKey : '•'.repeat(currentKey.length)) : '未配置'}
-                onFocus={e => e.currentTarget.select()}
-                className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono text-emerald-200" />
-              <button onClick={() => setShowKey(s => !s)} disabled={!currentKey || keyBusy}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}{showKey ? '隐藏' : '查看'}
-              </button>
-              <button onClick={copyKey} disabled={!currentKey || keyBusy}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
-                <Copy className="w-4 h-4" />复制
-              </button>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <input value={keyDraft} onChange={e => setKeyDraft(e.target.value)}
-              placeholder="粘贴或输入新密钥"
-              className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
-            <button onClick={saveConfiguredKey} disabled={keyBusy} title="留空保存 = 关闭鉴权"
-              className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-60">保存配置</button>
-            <button onClick={replaceKey} disabled={keyBusy} title="生成新密钥并替换当前唯一密钥"
-              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">生成替换</button>
-            {auth?.enabled && (
-              <button onClick={disableAuth} disabled={keyBusy}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded disabled:opacity-60">关闭鉴权</button>
-            )}
-          </div>
-        </div>
-
-        {/* 面板登录 */}
-        <div className="border-t border-gray-800 pt-4">
-          <div className="flex items-center justify-between mb-2">
-            <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-              <Lock className="w-4 h-4" />面板登录
-              <InfoHint text="管理面板的访问密码，与本站 API 密钥相互独立。开启后访问面板管理接口需先登录；关闭则任何人都能打开面板。改密码会强制重新登录。" />
-            </div>
-            <span className={`text-xs px-2 py-0.5 rounded-full ${panelEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
-              {panelEnabled ? '已开启' : '未开启'}
-            </span>
-          </div>
-          <div className="mb-3 flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-gray-300">
-              <input type="checkbox" checked={panelEnabled} onChange={e => setPanelEnabled(e.target.checked)} className="accent-emerald-500" />
-              开启登录
-            </label>
-            <span className="text-xs text-gray-500">开启后需设置密码；改密码请填新密码后保存</span>
-          </div>
-          <div className="mb-3">
-            <label className="block text-xs text-gray-400 mb-1">面板密码</label>
-            <div className="flex gap-2">
-              <input
-                type={showPanelPwd ? 'text' : 'password'}
-                value={panelPassword}
-                onChange={e => setPanelPassword(e.target.value)}
-                placeholder="留空则不修改"
-                className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
-              />
-              <button onClick={() => setShowPanelPwd(s => !s)} className="px-2 py-1.5 text-sm text-gray-400 hover:text-gray-200" title="显示/隐藏">
-                {showPanelPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-              <button onClick={savePanelAuth} disabled={panelBusy}
-                className="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-600 rounded disabled:opacity-60">{panelBusy ? '保存中…' : '保存'}</button>
-            </div>
-          </div>
-          {panelMsg && <div className="text-xs text-emerald-400">{panelMsg}</div>}
-        </div>
-
-        {/* 关于 / 版本 / 升级 */}
-        <div className="border-t border-gray-800 pt-4">
-          <div className="text-sm font-semibold text-gray-300 flex items-center gap-2 mb-3">
-            <Info className="w-4 h-4" />关于
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm mb-3">
-            <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
-              <div className="text-xs text-gray-500">版本</div>
-              <div className="font-mono text-gray-200">{about?.version ?? '…'}</div>
-            </div>
-            <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
-              <div className="text-xs text-gray-500">当前提交</div>
-              <div className="font-mono text-gray-200">{about?.commit ?? '…'}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 mb-3">
-            <label className="flex items-center gap-2 text-sm text-gray-300">
-              <input type="checkbox" checked={upgCheckEnabled} onChange={e => saveUpgToggle(e.target.checked)} className="accent-emerald-500" />
-              自动检测升级
-            </label>
-            <span className="text-xs text-gray-500">开启后面板定时向 GitHub 比对并提交新版本提示</span>
-          </div>
-          <div className="flex items-center gap-2 mb-2">
-            <button onClick={checkUp} disabled={upgBusy}
-              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">
-              {upgBusy ? '检测中…' : '检测升级'}
-            </button>
-          </div>
-          {upgMsg && <div className="text-xs text-emerald-400">{upgMsg}</div>}
-          <div className="text-xs text-gray-500">仅检测提示，不会自动升级。</div>
-        </div>
-
-        
-        
 
       </div>
 
