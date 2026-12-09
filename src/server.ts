@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord } from "./monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -522,6 +522,31 @@ export function createServer(cfg: AppConfig) {
           configureLogLevel(level);
           liveCfg = { ...liveCfg, logLevel: level };
           return json(200, { ok: true, level });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+      if (req.method === "GET" && path === "/api/config/log-path") {
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          return json(200, { ok: true, path: raw.logPath || "logs" });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+      if (req.method === "POST" && path === "/api/config/log-path") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const newPath = String(body.path || "logs").trim();
+        if (!newPath) return json(400, { error: "path cannot be empty" });
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.logPath = newPath;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          setLogPath(newPath);
+          return json(200, { ok: true, path: newPath });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }

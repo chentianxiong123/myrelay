@@ -52,7 +52,8 @@ interface Persisted {
   blockMs?: number;
 }
 
-const LOG_DIR = () => join(projectRoot(), "logs");
+let customLogPath: string | null = null;
+const LOG_DIR = () => customLogPath ? join(projectRoot(), customLogPath) : join(projectRoot(), "logs");
 const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
 const SYSTEM_LOG = () => join(LOG_DIR(), "system.log");
 
@@ -153,6 +154,12 @@ const LEVEL_ORDER: Record<LogLevel, number> = { error: 0, warn: 1, info: 2, debu
 let logLevel: LogLevel = "warn";
 
 export function configureLogLevel(level?: unknown): void { logLevel = normalizeLogLevel(level); }
+
+/** 设置日志目录路径（相对或绝对），立即生效。 */
+export function setLogPath(path: string): void {
+  customLogPath = path || null;
+  try { mkdirSync(LOG_DIR(), { recursive: true }); } catch {}
+}
 export function getLogLevel(): LogLevel { return logLevel; }
 
 function levelForStatus(status: number): LogLevel {

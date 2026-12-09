@@ -115,6 +115,7 @@ export default function ServicePage() {
             <div><span className="text-xs text-gray-500">PID</span><div className="font-mono text-gray-200">{sys?.pid ?? '…'}</div></div>
             <div><span className="text-xs text-gray-500">平台</span><div className="font-mono text-gray-200">{sys ? `${sys.platform} ${sys.arch}` : '…'}</div></div>
             <div><span className="text-xs text-gray-500">主机名</span><div className="font-mono text-gray-200">{sys?.hostname ?? '…'}</div></div>
+            <div><span className="text-xs text-gray-500">总内存</span><div className="font-mono text-gray-200">{sys ? fmtBytes(sys.totalMem) : '…'}</div></div>
             <div><span className="text-xs text-gray-500">运行时</span><div className="font-mono text-gray-200">{sys ? (sys.bunVersion ? `Bun ${sys.bunVersion}` : sys.nodeVersion) : '…'}</div></div>
             <div>
               <span className="text-xs text-gray-500">运行时间</span>
