@@ -26,6 +26,7 @@ export const api = {
     fetchJSON<{ file: string; lines: string[]; truncated: boolean; level: string }>(`/api/logs?file=${file}&lines=${lines}`),
   clearLogs: () => postJSON<{ cleared: string[] }>('/api/logs/clear', {}),
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
+  saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
   getSession: () => fetchJSON<{ loginEnabled: boolean; authed: boolean }>('/api/session'),
   login: (password: string) => postJSON<{ ok: boolean; error?: string }>('/api/login', { password }),
   logout: () => postJSON<{ ok: boolean }>('/api/logout', {}),

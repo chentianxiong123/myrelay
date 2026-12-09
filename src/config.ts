@@ -67,6 +67,12 @@ export interface TemplateConfig {
    * 这类动作不写回实例字段，只把结果展示出来（与 fields[].action 的「换票」不同）。
    */
   actions?: TemplateAction[];
+  /** 冷却时长覆盖（毫秒）；不设用全局 */
+  cooldownMs?: number;
+  /** 配额冷却时长覆盖（毫秒）；不设用全局 */
+  quotaCooldownMs?: number;
+  /** 退避策略覆盖：linear = base*(1+fails), exponential = base*2^fails（封顶 cooldownMaxMs） */
+  cooldownStrategy?: "fixed" | "linear" | "exponential";
 }
 
 /** 一个模板级动作的声明 */
@@ -187,6 +193,12 @@ export function isLocalProxy(u: string): boolean {
   return v === "" || v === "本机" || v === "direct" || v === "local";
 }
 
+/** ECH 直连出口：不走代理，用 curl-ech（DoH + ECH）直连目标。 */
+export function isEchProxy(u: string): boolean {
+  const v = (u ?? "").trim().toLowerCase();
+  return v === "ech" || v === "ech直连" || v === "ech 直连";
+}
+
 /** 日志等级阈值（从小到大）：error < warn < info < debug。记录 ≥ 阈值的级别。 */
 export type LogLevel = "error" | "warn" | "info" | "debug";
 export const LOG_LEVELS: LogLevel[] = ["error", "warn", "info", "debug"];
@@ -213,8 +225,12 @@ export interface AppConfig {
   strategy: "sticky" | "round-robin";
   /** 实例失败冷却时长（毫秒） */
   cooldownMs: number;
-  /** 配额/限流错误（429/402/403）的冷却时长（毫秒）；默认 1 小时（额度窗口），把额度耗尽的出口移出轮换 */
+  /** 配额/限流错误（429/402/403）的冷却时长（毫秒）；默认 5 分钟 */
   quotaCooldownMs?: number;
+  /** 退避策略：linear = base*(1+N), exponential = base*2^N（封顶 cooldownMaxMs）。默认 linear */
+  cooldownStrategy?: "fixed" | "linear" | "exponential";
+  /** 指数退避上限（毫秒），防止冷却无限膨胀。默认 30 分钟 */
+  cooldownMaxMs?: number;
   /**
    * 对外状态码改写（key=原始状态码字符串，value=对外状态码）。
    * 网关记账/冷却/日志始终用原始状态码；只改写给客户端的响应码。
@@ -330,6 +346,8 @@ export function loadConfig(): AppConfig {
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,
     quotaCooldownMs: raw.quotaCooldownMs ?? 300000,
+    cooldownStrategy: ["fixed","linear","exponential"].includes(raw.cooldownStrategy) ? raw.cooldownStrategy : "linear",
+    cooldownMaxMs: raw.cooldownMaxMs ?? 1800000,
     errorStatusMap: normalizeErrorStatusMap(raw.errorStatusMap),
     testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),

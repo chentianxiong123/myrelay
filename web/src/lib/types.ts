@@ -18,6 +18,9 @@ export interface SettingsInfo {
   port?: number;
   strategy?: 'sticky' | 'round-robin';
   cooldownMs?: number;
+  quotaCooldownMs?: number;
+  cooldownStrategy?: 'linear' | 'exponential';
+  cooldownMaxMs?: number;
   stats?: SettingsStats;
 }
 
@@ -76,6 +79,9 @@ export interface TemplateInfo {
   keyUrl?: string;
   /** 该上游免密钥即可用（后端声明，别在前端硬编码供应商名） */
   noKeyRequired?: boolean;
+  cooldownMs?: number;
+  quotaCooldownMs?: number;
+  cooldownStrategy?: 'fixed' | 'linear' | 'exponential';
   /** 成长中心动作声明（签到 / 积分 / 额度 / 任务领奖） */
   actions?: Array<{
     name: string

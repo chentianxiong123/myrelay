@@ -42,6 +42,8 @@ export class Gateway {
     sticky?: Partial<StickyConfig>,
     seedSticky?: Map<string, StickyEntry>,
     public quotaCooldownMs: number = 3600000,
+    public cooldownStrategy: "fixed" | "linear" | "exponential" = "linear",
+    public cooldownMaxMs: number = 1800000,
   ) {
     this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
@@ -134,14 +136,38 @@ export class Gateway {
     return status === 429 || status === 402 || status === 403;
   }
 
-  /** 实例失败 → 冷却；若它是当前会话黏性绑定的实例，把 pin 标记 failed（下次 select 确定性迁移，不回去试死出口） */
-  fail(session: string | undefined, instanceId: string, status?: number, _instances?: InstanceConfig[]): void {
+  /**
+   * 实例失败 → 冷却；若它是当前会话黏性绑定的实例，把 pin 标记 failed。
+   * 支持两种退避策略：
+   *   linear      — base * (1 + N)
+   *   exponential — base * 2^N（封顶 cooldownMaxMs）
+   * per-template 覆盖：从 instances 里找该实例的模板配置，有 cooldownMs/quotaCooldownMs/cooldownStrategy 则覆盖全局。
+   */
+  fail(session: string | undefined, instanceId: string, status?: number, instances?: InstanceConfig[], templates?: Record<string, any>): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    // 配额/限流 → 冷却（默认 5 分钟）；普通失败 → 短冷却（默认 30s）。
-    // 冷却随失败次数放大（×1+N）：连挂的实例冷却更久，避免反复打到坏出口
-    const base = Gateway.isQuotaError(status) ? this.quotaCooldownMs : this.cooldownMs;
-    h.cooldownUntil = Date.now() + base * (1 + h.fails);
+    const isQuota = Gateway.isQuotaError(status);
+    // per-template 覆盖
+    let base = isQuota ? this.quotaCooldownMs : this.cooldownMs;
+    let strategy = this.cooldownStrategy;
+    const inst = instances?.find(i => i.id === instanceId);
+    if (inst && templates) {
+      const tpl = templates[inst.template];
+      if (tpl) {
+        if (isQuota && tpl.quotaCooldownMs) base = tpl.quotaCooldownMs;
+        else if (!isQuota && tpl.cooldownMs) base = tpl.cooldownMs;
+        if (tpl.cooldownStrategy) strategy = tpl.cooldownStrategy;
+      }
+    }
+    let cooldown: number;
+    if (strategy === "fixed") {
+      cooldown = base;
+    } else if (strategy === "exponential") {
+      cooldown = Math.min(base * Math.pow(2, h.fails), this.cooldownMaxMs);
+    } else {
+      cooldown = base * (1 + h.fails);
+    }
+    h.cooldownUntil = Date.now() + cooldown;
     this.health.set(instanceId, h);
     if (session && this.sticky.get(session)?.instanceId === instanceId) {
       const p = this.sticky.get(session)!;
