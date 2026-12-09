@@ -363,6 +363,7 @@ export default function Providers() {
   const [saving, setSaving] = useState(false)
   // 命名代理池（供实例选择引用）
   const [poolNames, setPoolNames] = useState<string[]>([])
+  const [echInstalled, setEchInstalled] = useState(true)
 
   const loadPools = async () => {
     try {
@@ -772,6 +773,9 @@ export default function Providers() {
                 <option value="ech" disabled={draft.proxyPool !== ''}>ECH 直连</option>
                 {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
+              {draft.proxyPool === 'ech' && !echInstalled && (
+                <p className="mt-1 text-xs text-amber-400">⚠️ curl-ech 未安装，请先安装：<code className="rounded bg-gray-900 px-1">sudo apt install curl-ech</code></p>
+              )}
             </div>
             <ProxyField
               value={draft.proxy ?? ''}

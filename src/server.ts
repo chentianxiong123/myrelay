@@ -468,6 +468,8 @@ export function createServer(cfg: AppConfig) {
         if (path === "/api/system") {
           const mem = process.memoryUsage();
           const os = await import("node:os");
+          const { existsSync } = await import("node:fs");
+          const echInstalled = existsSync(process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech");
           return json(200, {
             pid: process.pid,
             platform: process.platform,
@@ -478,6 +480,7 @@ export function createServer(cfg: AppConfig) {
             heapUsed: mem.heapUsed,
             heapTotal: mem.heapTotal,
             rss: mem.rss,
+            echInstalled,
             external: mem.external,
             totalMem: os.totalmem(),
             freeMem: os.freemem(),
