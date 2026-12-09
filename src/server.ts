@@ -456,6 +456,27 @@ export function createServer(cfg: AppConfig) {
         if (path === "/api/session") {
           return json(200, { loginEnabled: panelAuthEnabled(), authed: panelAuthed(req) });
         }
+        if (path === "/api/system") {
+          const mem = process.memoryUsage();
+          const os = await import("node:os");
+          return json(200, {
+            pid: process.pid,
+            platform: process.platform,
+            arch: process.arch,
+            nodeVersion: process.version,
+            bunVersion: typeof Bun !== "undefined" ? Bun.version : "",
+            uptime: Math.round(process.uptime()),
+            heapUsed: mem.heapUsed,
+            heapTotal: mem.heapTotal,
+            rss: mem.rss,
+            external: mem.external,
+            totalMem: os.totalmem(),
+            freeMem: os.freemem(),
+            loadAvg: os.loadavg(),
+            cpuCount: os.cpus().length,
+            hostname: os.hostname(),
+          });
+        }
         if (path === "/api/version") {
           return json(200, { version: getVersion(), commit: getCommit(), autoCheck: liveCfg.autoCheckUpgrade });
         }
