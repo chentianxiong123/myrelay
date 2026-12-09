@@ -769,6 +769,7 @@ export default function Providers() {
                 className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
               >
                 {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>本机出口（{f}）</option>)}
+                <option value="ech" disabled={draft.proxyPool !== ''}>ECH 直连</option>
                 {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>

@@ -87,7 +87,7 @@ export async function netFetch(
 const ECH_CURL = process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech";
 const ECH_DOH = process.env.ECH_DOH_URL ?? "https://edge.1molchuan.top/linuxdo";
 
-async function echFetch(url: string, init: RequestInit): Promise<Response> {
+export async function echFetch(url: string, init: RequestInit): Promise<Response> {
   const method = (init.method || "GET").toUpperCase();
   const headers: string[] = [];
   let hasUA = false;
