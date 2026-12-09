@@ -116,7 +116,6 @@ export default function ServicePage() {
             <div><span className="text-xs text-gray-500">平台</span><div className="font-mono text-gray-200">{sys ? `${sys.platform} ${sys.arch}` : '…'}</div></div>
             <div><span className="text-xs text-gray-500">主机名</span><div className="font-mono text-gray-200">{sys?.hostname ?? '…'}</div></div>
             <div><span className="text-xs text-gray-500">运行时</span><div className="font-mono text-gray-200">{sys ? (sys.bunVersion ? `Bun ${sys.bunVersion}` : sys.nodeVersion) : '…'}</div></div>
-            <div><span className="text-xs text-gray-500">CPU 核心数</span><div className="font-mono text-gray-200">{sys?.cpuCount ?? '…'}</div></div>
             <div>
               <span className="text-xs text-gray-500">运行时间</span>
               <div className="flex items-center gap-1 font-mono text-gray-200">
