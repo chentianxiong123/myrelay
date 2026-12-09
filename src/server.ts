@@ -222,7 +222,7 @@ export function createServer(cfg: AppConfig) {
         return { status: 200, provider: providerId, query, results: out.results, totalResults: out.totalResults, answer: out.answer ?? null, via: inst.id };
       } catch (e) {
         lastErr = String(e).slice(0, 200);
-        router.gateway.fail(session, inst.id);
+        router.gateway.fail(session, inst.id, undefined, liveCfg.instances, liveCfg.templates);
       }
     }
     return { status: 502, error: `search failed: ${lastErr}` };
@@ -483,6 +483,44 @@ export function createServer(cfg: AppConfig) {
           configureLogLevel(level);
           liveCfg = { ...liveCfg, logLevel: level };
           return json(200, { ok: true, level });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+      if (req.method === "POST" && path === "/api/template/cooldown") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const tplName = String(body.template ?? "").trim();
+        if (!tplName) return json(400, { error: "template name required" });
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          raw.templates = raw.templates ?? {};
+          if (!raw.templates[tplName]) return json(404, { error: "template not found: " + tplName });
+          if (body.cooldownMs !== undefined) raw.templates[tplName].cooldownMs = +body.cooldownMs;
+          if (body.quotaCooldownMs !== undefined) raw.templates[tplName].quotaCooldownMs = +body.quotaCooldownMs;
+          if (body.cooldownStrategy !== undefined) raw.templates[tplName].cooldownStrategy = body.cooldownStrategy;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          reloadRuntime();
+          return json(200, { ok: true });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+      if (req.method === "POST" && path === "/api/config/cooldown") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          if (body.cooldownMs !== undefined) { raw.cooldownMs = +body.cooldownMs; liveCfg = { ...liveCfg, cooldownMs: +body.cooldownMs }; }
+          if (body.quotaCooldownMs !== undefined) { raw.quotaCooldownMs = +body.quotaCooldownMs; liveCfg = { ...liveCfg, quotaCooldownMs: +body.quotaCooldownMs }; }
+          if (body.cooldownStrategy !== undefined) { raw.cooldownStrategy = body.cooldownStrategy; liveCfg = { ...liveCfg, cooldownStrategy: body.cooldownStrategy }; }
+          if (body.cooldownMaxMs !== undefined) { raw.cooldownMaxMs = +body.cooldownMaxMs; liveCfg = { ...liveCfg, cooldownMaxMs: +body.cooldownMaxMs }; }
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          // 热更新网关
+          reloadRuntime();
+          return json(200, { ok: true });
         } catch (e) {
           return json(500, { error: String(e).slice(0, 120) });
         }

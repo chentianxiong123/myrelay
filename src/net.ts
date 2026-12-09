@@ -7,6 +7,8 @@
  * 其他 provider 若不需要指纹，可直接用 Bun 原生 fetch + undici。
  */
 import { resolve4, resolve6 } from "node:dns/promises";
+import { execFile } from "node:child_process";
+import { isEchProxy } from "./config.ts";
 
 const OPENCODE_CIPHER_LIST = [
   "TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256",
@@ -58,6 +60,9 @@ export async function netFetch(
   if (egress.mode === "direct") {
     return { response: await pinFetch(url, init, opts?.ipFamily ?? "auto"), via: null };
   }
+  if (egress.mode === "ech") {
+    return { response: await echFetch(url, init), via: "ech" };
+  }
   const session = await getSession(egress.proxyUrl);
   const headers: Record<string, string> = {};
   if (init.headers) {
@@ -75,6 +80,72 @@ export async function netFetch(
     response: new Response(res.body, { status: res.status, statusText: res.statusText, headers: outHeaders }),
     via: session.__proxyKey,
   };
+}
+
+
+/** ECH 直连请求：通过 curl-ech（DoH + ECH）发送 HTTP 请求。 */
+const ECH_CURL = process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech";
+const ECH_DOH = process.env.ECH_DOH_URL ?? "https://edge.1molchuan.top/linuxdo";
+
+async function echFetch(url: string, init: RequestInit): Promise<Response> {
+  const method = (init.method || "GET").toUpperCase();
+  const headers: string[] = [];
+  let hasUA = false;
+  if (init.headers) {
+    if (init.headers instanceof Headers) {
+      init.headers.forEach((v, k) => {
+        if (k.toLowerCase() === "host") return;
+        if (k.toLowerCase() === "user-agent") hasUA = true;
+        headers.push("-H", `${k}: ${v}`);
+      });
+    } else {
+      for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
+        if (k.toLowerCase() === "host") continue;
+        if (k.toLowerCase() === "user-agent") hasUA = true;
+        headers.push("-H", `${k}: ${v}`);
+      }
+    }
+  }
+  // curl 默认 UA 是 curl/x.x，必须覆盖。调用方没设就给一个通用的。
+  if (!hasUA) headers.push("-A", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36");
+
+  const args = [
+    "--ech", "hard",
+    "--doh-url", ECH_DOH,
+    "--max-time", "30",
+    "-s", "-D", "-",   // silent + dump headers to stdout
+    ...headers,
+    "-X", method,
+  ];
+  if (init.body) args.push("--data-binary", String(init.body));
+  args.push(url);
+
+  return new Promise((resolve, reject) => {
+    execFile(ECH_CURL, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
+      if (err && !stdout) {
+        reject(new Error(`ECH curl failed: ${err.message}`));
+        return;
+      }
+      // curl -D - 把响应头写到 stdout，响应体跟在后面
+      const headerEnd = stdout.indexOf("\r\n\r\n");
+      if (headerEnd === -1) {
+        reject(new Error("ECH curl: no header/body separator"));
+        return;
+      }
+      const headerBlock = stdout.slice(0, headerEnd);
+      const body = stdout.slice(headerEnd + 4);
+      const statusLine = headerBlock.split("\r\n")[0];
+      const statusMatch = statusLine.match(/HTTP\/[\d.]+ (\d+)/);
+      const status = statusMatch ? parseInt(statusMatch[1]) : 200;
+
+      const resHeaders = new Headers();
+      for (const line of headerBlock.split("\r\n").slice(1)) {
+        const idx = line.indexOf(":");
+        if (idx > 0) resHeaders.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
+      }
+      resolve(new Response(body, { status, statusText: "", headers: resHeaders }));
+    });
+  });
 }
 
 /** 取代理 URL 的协议（小写，含冒号）；解析失败返回空串。 */
@@ -177,11 +248,12 @@ function resolveEgress(
   url: string,
   proxyUrl: string | undefined,
   opts?: ProxyOpts,
-): { mode: "direct" } | { mode: "proxy"; proxyUrl: string } {
+): { mode: "direct" } | { mode: "proxy"; proxyUrl: string } | { mode: "ech" } {
   const host = hostOf(url);
   // 显式直连白名单：用户选择，不算泄 IP
   if (host && opts?.noProxy && noProxyMatch(host, opts.noProxy)) return { mode: "direct" };
   if (!proxyUrl) return { mode: "direct" };
+  if (isEchProxy(proxyUrl)) return { mode: "ech" };
   return { mode: "proxy", proxyUrl };
 }
 
@@ -206,6 +278,7 @@ export async function fetchVia(
 ): Promise<Response> {
   const egress = resolveEgress(url, proxyUrl, opts);
   if (egress.mode === "direct") return pinFetch(url, init, opts?.ipFamily ?? "auto");
+  if (egress.mode === "ech") return echFetch(url, init);
   const scheme = schemeOf(egress.proxyUrl);
   if (scheme === "http:" || scheme === "https:") {
     // 对象形式 + respectNoProxy:false：机器 NO_PROXY 不能绕过显式代理（否则泄 IP）

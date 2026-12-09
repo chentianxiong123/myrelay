@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import {
   AlertCircle, ArrowLeft, CheckCircle, ChevronRight, Layers, MoreHorizontal,
-  PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle,
+  Clock, PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle,
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import GrowthCenter from '@/components/GrowthCenter'
@@ -325,6 +325,8 @@ export default function Providers() {
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
   const [msg, setMsg] = useState('')
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null)
+  const [tplCfgOpen, setTplCfgOpen] = useState(false)
+  const [tplCfgDraft, setTplCfgDraft] = useState<{ cooldownMs: string; quotaCooldownMs: string; cooldownStrategy: string }>({ cooldownMs: "", quotaCooldownMs: "", cooldownStrategy: "fixed" })
   const [templateQuery, setTemplateQuery] = useState('')
   const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('all')
   const [instanceQuery, setInstanceQuery] = useState('')
@@ -518,6 +520,17 @@ export default function Providers() {
                 </button>
                 <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
                   <Plus className="h-4 w-4" />实例
+                </button>
+                <button onClick={() => {
+                  const t = cfg?.templates.find(t => t.name === activeTemplateInfo.name)
+                  setTplCfgDraft({
+                    cooldownMs: String(t?.cooldownMs ?? ""),
+                    quotaCooldownMs: String(t?.quotaCooldownMs ?? ""),
+                    cooldownStrategy: t?.cooldownStrategy ?? "fixed",
+                  })
+                  setTplCfgOpen(true)
+                }} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
+                  <Clock className="h-4 w-4" />冷却
                 </button>
               </>
             }
@@ -878,6 +891,50 @@ export default function Providers() {
           </div>
         </div>
       </Dialog>
+      {tplCfgOpen && activeTemplateInfo && (
+        <Dialog open onClose={() => setTplCfgOpen(false)} title={`冷却配置：${activeTemplateInfo.name}`} width="max-w-md">
+          <div className="space-y-4">
+            <label className="block">
+              <span className="block text-xs text-gray-400 mb-1">退避策略</span>
+              <select value={tplCfgDraft.cooldownStrategy}
+                onChange={e => setTplCfgDraft({ ...tplCfgDraft, cooldownStrategy: e.target.value })}
+                className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm">
+                <option value="fixed">固定（每次相同时长）</option>
+                <option value="linear">线性（base×(1+N)）</option>
+                <option value="exponential">指数（base×2^N，封顶）</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-xs text-gray-400 mb-1">普通失败冷却 (ms)</span>
+              <input type="number" value={tplCfgDraft.cooldownMs}
+                onChange={e => setTplCfgDraft({ ...tplCfgDraft, cooldownMs: e.target.value })}
+                placeholder="留空 = 用全局默认"
+                className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
+            </label>
+            <label className="block">
+              <span className="block text-xs text-gray-400 mb-1">配额冷却 429/402/403 (ms)</span>
+              <input type="number" value={tplCfgDraft.quotaCooldownMs}
+                onChange={e => setTplCfgDraft({ ...tplCfgDraft, quotaCooldownMs: e.target.value })}
+                placeholder="留空 = 用全局默认"
+                className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setTplCfgOpen(false)} className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">取消</button>
+              <button onClick={async () => {
+                const body: Record<string, unknown> = { template: activeTemplateInfo.name, cooldownStrategy: tplCfgDraft.cooldownStrategy }
+                if (tplCfgDraft.cooldownMs) body.cooldownMs = +tplCfgDraft.cooldownMs
+                if (tplCfgDraft.quotaCooldownMs) body.quotaCooldownMs = +tplCfgDraft.quotaCooldownMs
+                try {
+                  const r = await fetch("/api/template/cooldown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+                  const d = await r.json()
+                  if (d.ok) { setMsg("冷却配置已保存"); setTplCfgOpen(false); load() }
+                  else setMsg(d.error ?? "保存失败")
+                } catch (e: unknown) { setMsg("保存失败：" + (e as Error).message) }
+              }} className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded text-white">保存</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   )
 }
