@@ -451,10 +451,11 @@ export function createServer(cfg: AppConfig) {
         if (path === "/api/logs") {
           const file = url.searchParams.get("file") === "errors" ? "errors" : "requests";
           const lines = Math.min(2000, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
-          const date = url.searchParams.get("date");
-          if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-            const startMs = Date.parse(date + "T00:00:00.000Z");
-            const endMs = Date.parse(date + "T23:59:59.999Z");
+          const startDate = url.searchParams.get("start");
+          const endDate = url.searchParams.get("end");
+          if (startDate || endDate) { // /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            const startMs = startDate ? Date.parse(startDate + "T00:00:00.000Z") : 0;
+            const endMs = endDate ? Date.parse(endDate + "T23:59:59.999Z") : Date.now();
             const filtered = readLogByDate(file, startMs, endMs);
             return json(200, { file: `logs/${file}.log`, lines: filtered, truncated: false, level: getLogLevel() });
           }

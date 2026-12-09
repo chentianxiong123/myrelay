@@ -22,8 +22,8 @@ export const api = {
   getStats: () => fetchJSON<StatsSummary>('/api/stats/summary'),
   getBlocks: () => fetchJSON<StatusBlocksResponse>('/api/stats/blocks'),
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
-  getLogs: (file: 'requests' | 'errors', lines = 200, date?: string) =>
-    fetchJSON<{ file: string; lines: string[]; truncated: boolean; level: string }>(`/api/logs?file=${file}&lines=${lines}${date ? '&date=' + date : ''}`),
+  getLogs: (file: 'requests' | 'errors', lines = 200, startDate?: string, endDate?: string) =>
+    fetchJSON<{ file: string; lines: string[]; truncated: boolean; level: string }>(`/api/logs?file=${file}&lines=${lines}${startDate ? '&start=' + startDate : ''}${endDate ? '&end=' + endDate : ''}`),
   clearLogs: () => postJSON<{ cleared: string[] }>('/api/logs/clear', {}),
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
