@@ -145,7 +145,8 @@ export default function ProxiesPage() {
   const visibleTemplates = templates.filter(t => !tplQuery.trim() || t.toLowerCase().includes(tplQuery.trim().toLowerCase()))
 
   return (
-    <div className="mx-auto h-full w-full max-w-5xl overflow-y-auto">
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl">
       <PageHeader icon={Layers} title="命名代理池" subtitle="跨实例复用的代理集合"
         hint="一个池 = 一个出口（代理连接串）。实例的「本机出口」是直连、不占池，在实例里直接选 IP 族；删除前检查是否仍被引用。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
@@ -349,5 +350,6 @@ export default function ProxiesPage() {
         </div>
       </div>
     </div>
+      </div>
   )
 }

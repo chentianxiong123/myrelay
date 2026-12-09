@@ -2,7 +2,6 @@ import { useState, useEffect, lazy, Suspense, useCallback } from 'react'
 import { api } from './lib/api'
 import type { Page } from './components/Sidebar'
 import Sidebar from './components/Sidebar'
-import AppHeader from './components/AppHeader'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Providers = lazy(() => import('./pages/Providers'))
@@ -13,13 +12,27 @@ const LoginScreen = lazy(() => import('./pages/Login'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
 const ServicePage = lazy(() => import('./pages/Service'))
 
+const VALID_PAGES: Page[] = ['dashboard', 'providers', 'search', 'proxies', 'logs', 'service', 'settings']
+
+function pageFromHash(): Page {
+  const raw = window.location.hash.replace(/^#\/?/, '')
+  return VALID_PAGES.includes(raw as Page) ? raw as Page : 'dashboard'
+}
+
 export default function App() {
-  const [page, setPage] = useState<Page>('dashboard')
+  const [page, setPage] = useState<Page>(pageFromHash)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === '1')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [health, setHealth] = useState<{ ok: boolean; text: string }>({ ok: false, text: '连接中...' })
   const [session, setSession] = useState<{ loginEnabled: boolean; authed: boolean } | null>(null)
   const [upgHint, setUpgHint] = useState<{ commit: string; latest: string } | null>(null)
+
+  // URL → state（前进/后退/手动改 hash）
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   useEffect(() => {
     api.getStats().then(() => setHealth({ ok: true, text: '在线' }))
@@ -43,11 +56,16 @@ export default function App() {
     return () => { if (timer) window.clearInterval(timer) }
   }, [])
 
-  // 移动端汉堡按钮
   useEffect(() => {
     const handler = () => setMobileOpen(true)
     document.addEventListener('toggle-mobile-sidebar', handler)
     return () => document.removeEventListener('toggle-mobile-sidebar', handler)
+  }, [])
+
+  const navigate = useCallback((id: Page) => {
+    setPage(id)
+    const next = `#/${id}`
+    if (window.location.hash !== next) window.location.hash = next
   }, [])
 
   const toggleCollapse = useCallback(() => {
@@ -84,7 +102,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar
           active={page}
-          onSelect={setPage}
+          onSelect={navigate}
           collapsed={collapsed}
           onToggleCollapse={toggleCollapse}
           mobileOpen={mobileOpen}
@@ -95,20 +113,17 @@ export default function App() {
           upgHint={upgHint}
         />
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <AppHeader active={page} />
-          <main className="min-h-0 flex-1 overflow-hidden">
-            <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">加载中…</div>}>
-              {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
-              {page === 'providers' && <Providers />}
-              {page === 'search' && <SearchPage />}
-              {page === 'proxies' && <ProxiesPage />}
-              {page === 'logs' && <LogsPage />}
-              {page === 'service' && <ServicePage />}
-              {page === 'settings' && <SettingsPage />}
-            </Suspense>
-          </main>
-        </div>
+        <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">加载中…</div>}>
+            {page === 'dashboard' && <Dashboard onNavigate={navigate} />}
+            {page === 'providers' && <Providers />}
+            {page === 'search' && <SearchPage />}
+            {page === 'proxies' && <ProxiesPage />}
+            {page === 'logs' && <LogsPage />}
+            {page === 'service' && <ServicePage />}
+            {page === 'settings' && <SettingsPage />}
+          </Suspense>
+        </main>
       </div>
     </div>
   )
