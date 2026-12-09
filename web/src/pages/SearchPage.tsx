@@ -88,7 +88,7 @@ function ProxyField({ value, onChange, ipFamily, onIpFamilyChange, disabled }: {
   }
 
   return (
-    <div>
+    <div className="h-full overflow-y-auto">
       <div className="mb-1 flex items-center justify-between">
         <label className="block text-xs text-gray-400" title="空=直连，支持 http/socks5">出口代理</label>
         {onIpFamilyChange && (

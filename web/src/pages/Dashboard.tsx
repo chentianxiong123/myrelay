@@ -136,7 +136,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
   const go = (page: 'providers' | 'settings') => onNavigate?.(page)
 
   return (
-    <div className="relative mx-auto flex w-full max-w-6xl flex-col gap-6">
+    <div className="relative mx-auto flex h-full w-full max-w-6xl flex-col gap-6 overflow-y-auto">
       {/* 顶部氛围层：极淡，不参与内容 */}
       <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 overflow-hidden">
         <div className="absolute left-1/2 top-0 h-72 w-[min(960px,96vw)] -translate-x-1/2 rounded-full bg-emerald-400/5 blur-3xl" />
