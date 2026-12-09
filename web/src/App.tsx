@@ -113,7 +113,7 @@ export default function App() {
           upgHint={upgHint}
         />
 
-        <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        <main className="min-h-0 min-w-0 flex-1 overflow-hidden p-4 md:p-6">
           <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">加载中…</div>}>
             {page === 'dashboard' && <Dashboard onNavigate={navigate} />}
             {page === 'providers' && <Providers />}
