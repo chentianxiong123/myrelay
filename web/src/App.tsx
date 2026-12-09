@@ -20,6 +20,7 @@ const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'proxies', label: '代理池', icon: Layers },
   { id: 'logs', label: '日志', icon: FileText },
   { id: 'settings', label: '设置', icon: Settings },
+  { id: 'service', label: '服务', icon: Server },
 ]
 
 export default function App() {
