@@ -10,6 +10,7 @@ const ProxiesPage = lazy(() => import('./pages/Proxies'))
 const LogsPage = lazy(() => import('./pages/Logs'))
 const LoginScreen = lazy(() => import('./pages/Login'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
+const ServicePage = lazy(() => import('./pages/Service'))
 
 type Page = 'dashboard' | 'providers' | 'search' | 'proxies' | 'logs' | 'service' | 'settings'
 
@@ -19,8 +20,8 @@ const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'search', label: '搜索供应商', icon: Globe },
   { id: 'proxies', label: '代理池', icon: Layers },
   { id: 'logs', label: '日志', icon: FileText },
-  { id: 'settings', label: '设置', icon: Settings },
   { id: 'service', label: '服务', icon: Server },
+  { id: 'settings', label: '设置', icon: Settings },
 ]
 
 export default function App() {
@@ -121,6 +122,7 @@ export default function App() {
           {page === 'search' && <SearchPage />}
           {page === 'proxies' && <ProxiesPage />}
           {page === 'logs' && <LogsPage />}
+          {page === 'service' && <ServicePage />}
           {page === 'settings' && <SettingsPage />}
         </Suspense>
       </main>
