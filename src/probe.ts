@@ -14,6 +14,7 @@
  * 另外 new-api 会 sanitize 错误信息，避免把 key 带进日志/响应里。
  */
 import type { TemplateConfig, InstanceConfig } from "./config.ts";
+import { fetchVia } from "./net.ts";
 
 /** 探测结果 */
 export interface ProbeResult {
@@ -170,7 +171,7 @@ export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig): 
   try {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 15000);
-    const resp = await fetch(url, { headers, signal: ac.signal });
+    const resp = await fetchVia(url, { headers, signal: ac.signal }, inst.proxy ? inst.proxy : undefined);
     clearTimeout(timer);
 
     const text = await resp.text();
