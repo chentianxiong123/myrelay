@@ -34,9 +34,6 @@ export default function SettingsPage() {
   const [minutesDraft, setMinutesDraft] = useState('10')
   const currentStats = cfg?.settings?.stats
   const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
-  const [restarting, setRestarting] = useState(false)
-  const [reloading, setReloading] = useState(false)
-  const [resetting, setResetting] = useState(false)
 
   const load = async () => {
     try { const c = await api.getConfig(); setCfg(c); return c }
@@ -184,43 +181,9 @@ export default function SettingsPage() {
     } catch (e: any) { setMsg(`操作失败：${e.message}`) }
   }
 
-  const reloadConfig = async () => {
-    setReloading(true)
-    try {
-      const r = await api.reloadServer()
-      setMsg(`${r.note}：${r.templates ?? 0} 模板 / ${r.instances ?? 0} 实例 / ${r.models ?? 0} 模型`)
-      await load()
-    } catch (e: any) {
-      setMsg(`热重载失败：${e.message}`)
-    } finally { setReloading(false) }
-  }
 
-  const restartService = async () => {
-    if (!confirm('完整重启会短暂中断服务，确定现在重启？')) return
-    setRestarting(true)
-    try {
-      const r = await api.restartServer()
-      setMsg(`${r.note}，正在等待面板自动恢复…`)
-      setTimeout(() => load(), 2500)
-    } catch (e: any) {
-      setMsg('重启指令已发送，正在等待面板自动恢复…')
-      setTimeout(() => load(), 2500)
-    } finally { setRestarting(false) }
-  }
 
   /** 模板初始化 / 恢复默认设置：先自动备份，再按 example 重置模板，保留带密钥/已启用的实例 */
-  const resetConfig = async () => {
-    if (!confirm('恢复默认设置：模板重置为 config.example.json 的默认集；带真实密钥或已启用的实例会保留，且会先把当前 config.json 备份成 .bak-<时间戳>。确定继续？')) return
-    setResetting(true)
-    try {
-      const r = await api.resetConfig()
-      if (!r.ok) { setMsg(`恢复失败：${r.error}`); return }
-      setMsg(`已恢复默认：${r.templates} 个模板，保留 ${r.preserved.length} 个实例，重置 ${r.dropped.length} 个空壳；备份：${r.backup}`)
-      await load()
-    } catch (e: any) {
-      setMsg(`恢复失败：${e.message}`)
-    } finally { setResetting(false) }
-  }
 
   /** 乐观开关：点下去 UI 立刻变，失败再回滚 */
   const toggle = async (template: string, next: boolean) => {
@@ -557,32 +520,6 @@ export default function SettingsPage() {
           </div>
           {upgMsg && <div className="text-xs text-emerald-400">{upgMsg}</div>}
           <div className="text-xs text-gray-500">仅检测提示，不会自动升级。</div>
-        </div>
-
-        {/* 热重载 / 完整重启 */}
-        <div className="border-t border-gray-800 pt-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
-                <RefreshCw className="w-4 h-4" />应用配置
-                <InfoHint text="热重载 = 不重启进程，重新读 config.json 并重建路由；完整重启 = 退出进程由 Supervisor 拉起。" />
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={reloadConfig} disabled={reloading}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60 flex items-center gap-1">
-                <RefreshCw className={`w-4 h-4 ${reloading ? 'animate-spin' : ''}`} />热重载
-              </button>
-              <button onClick={restartService} disabled={restarting}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 hover:text-red-300 rounded disabled:opacity-60 flex items-center gap-1">
-                <Power className="w-4 h-4" />完整重启
-              </button>
-              <button onClick={resetConfig} disabled={resetting}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-amber-900/40 hover:text-amber-300 rounded disabled:opacity-60 flex items-center gap-1">
-                <RotateCcw className={`w-4 h-4 ${resetting ? 'animate-spin' : ''}`} />恢复默认设置
-              </button>
-            </div>
-          </div>
         </div>
 
         
