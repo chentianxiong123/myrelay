@@ -1,6 +1,6 @@
 /**
  * 监控（学 cpa）：成功/失败计数 + 按供应商的红黄绿状态。
- * 计数持久化到 logs/counters.json —— 进程重启后继续累计，不清零。
+ * 计数为纯内存态，重启清零（不持久化）。
  * 只记成功/失败次数（不记 token）；非 200 额外落盘到 logs/errors.log。
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync } from "node:fs";
@@ -53,7 +53,6 @@ interface Persisted {
 }
 
 const LOG_DIR = () => join(projectRoot(), "logs");
-const COUNTERS = () => join(LOG_DIR(), "counters.json");
 const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
 
 const emptyOverview = (): Overview => ({ total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 });
@@ -88,35 +87,9 @@ function ensureDir(): void {
   dirReady = true;
 }
 
-/** 启动时载入历史计数（累计，不清零） */
-export function loadCounters(): void {
-  try {
-    if (!existsSync(COUNTERS())) return;
-    const d = JSON.parse(readFileSync(COUNTERS(), "utf8")) as Persisted;
-    if (d.overview) overview = { ...emptyOverview(), ...d.overview };
-    if (d.providers) byProvider = new Map(Object.entries(d.providers));
-    if (d.instances) byInstance = new Map(Object.entries(d.instances));
-    // 旧文件没有 blockMs 时按历史默认的 10 分钟桶处理；粒度不同则不读旧桶，避免错位。
-    const savedBlockMs = d.blockMs ?? DEFAULT_STATS_CONFIG.blockMinutes * 60 * 1000;
-    blocks = savedBlockMs === statsConfig.blockMs && d.blocks
-      ? new Map(Object.entries(d.blocks).map(([k, v]) => [Number(k), v]))
-      : new Map();
-  } catch { /* 损坏则从头计 */ }
-}
 
-/** 每次记数后写盘（文件很小，保证不丢） */
-function persist(): void {
-  try {
-    ensureDir();
-    const d: Persisted = {
-      overview, providers: Object.fromEntries(byProvider),
-      instances: Object.fromEntries(byInstance),
-      blocks: Object.fromEntries([...blocks].map(([k, v]) => [String(k), v])),
-      blockMs: statsConfig.blockMs,
-    };
-    writeFileSync(COUNTERS(), JSON.stringify(d, null, 2));
-  } catch { /* 落盘失败不影响转发 */ }
-}
+
+
 
 /** 记一次请求。provider = 供应商(模板)名；instanceId = 具体实例 id（可选，用于实例级红绿灯）。 */
 /** 静默记账开关：面板「测试模型」调用期间置 true，record 不写入任何统计（避免测试污染监控） */
@@ -153,7 +126,6 @@ export function record(status: number, provider: string, error?: string, instanc
   const cutoff = bk - statsConfig.blockCount * statsConfig.blockMs;
   for (const k of blocks.keys()) if (k < cutoff) blocks.delete(k);
 
-  persist();
   if (failed) {
     try {
       ensureDir();
@@ -263,7 +235,7 @@ export function getInstanceStats(): InstanceStat[] {
   }).sort((a, b) => b.total - a.total);
 }
 
-/** 清空内存计数（模拟进程重启；不碰磁盘，loadCounters 会从磁盘读回） */
+/** 清空内存计数（模拟进程重启） */
 export function resetMonitor(): void {
   overview = emptyOverview();
   byProvider.clear();
@@ -277,5 +249,4 @@ export function wipeCounters(): void {
   byProvider.clear();
   byInstance.clear();
   blocks.clear();
-  try { if (existsSync(COUNTERS())) writeFileSync(COUNTERS(), JSON.stringify({ overview, providers: {}, instances: {}, blocks: {} })); } catch { /* ignore */ }
 }
