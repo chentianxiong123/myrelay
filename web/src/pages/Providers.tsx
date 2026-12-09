@@ -330,7 +330,7 @@ export default function Providers() {
   const [templateQuery, setTemplateQuery] = useState('')
   const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('all')
   const [instanceQuery, setInstanceQuery] = useState('')
-  const [instanceFilter, setInstanceFilter] = useState<InstanceFilter>('all')
+  const [instanceFilter, setInstanceFilter] = useState<InstanceFilter>('enabled')
   const [selected, setSelected] = useState<InstanceInfo | null>(null)
   const [draft, setDraft] = useState<Record<string, any>>({ proxy: '', apiKey: '', enabled: false, disabledModels: [] as string[] })
   const [showKey, setShowKey] = useState(false)
