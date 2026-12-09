@@ -23,6 +23,7 @@ export default function ProxiesPage() {
   // 设置弹窗
   const [showSettings, setShowSettings] = useState(false)
   const [showEchHelp, setShowEchHelp] = useState(false)
+  const [showMihomoHelp, setShowMihomoHelp] = useState(false)
 
   // mihomo 同步
   const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '', secret: '', host: '127.0.0.1', prefix: '', overwrite: true })
@@ -433,7 +434,69 @@ git clone https://github.com/net4people/bbs
               <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
                 <ChevronDown className="h-4 w-4" />
                 mihomo 同步
+                <button
+                  onClick={() => setShowMihomoHelp(!showMihomoHelp)}
+                  className="ml-auto text-xs text-gray-500 hover:text-gray-300"
+                >
+                  {showMihomoHelp ? '收起教程' : '怎么配置？'}
+                </button>
               </div>
+              {showMihomoHelp && (
+                <div className="mb-4 rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-3">
+                  <p><strong className="text-gray-300">工作原理</strong>：myrelay 扫描 mihomo 配置里的 <code className="rounded bg-gray-900 px-1">listeners</code> 块，把每个 listener 导入为一个代理池。</p>
+                  <div>
+                    <p className="text-gray-500 mb-1">1. 在 mihomo 配置文件（如 <code className="rounded bg-gray-900 px-1">/etc/mihomo/config.yaml</code>）里添加 listeners：</p>
+                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{`listeners:
+  - name: 香港节点
+    type: http
+    port: 7891
+    proxy: 香港节点名
+  - name: 日本节点
+    type: http
+    port: 7892
+    proxy: 日本节点名`}
+                    </pre>
+                  </div>
+                  <div>
+                    <p className="text-gray-500 mb-1">2. <code className="rounded bg-gray-900 px-1">proxy</code> 填 mihomo 里的节点名或 proxy-group 名：</p>
+                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{`# 引用单个节点
+proxy: 🇭🇰 香港01
+
+# 引用 proxy-group（推荐，订阅更新自动跟随）
+proxy: 机场A-全部`}
+                    </pre>
+                  </div>
+                  <div>
+                    <p className="text-gray-500 mb-1">3. 重启 mihomo：</p>
+                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{`sudo systemctl restart mihomo
+# 或
+pkill mihomo && mihomo -d /etc/mihomo &`}
+                    </pre>
+                  </div>
+                  <div>
+                    <p className="text-gray-500 mb-1">4. 回到 myrelay，点击下方「同步」按钮：</p>
+                    <p className="text-gray-500">每个 listener 会变成一个代理池，端口和名称保持一致。</p>
+                  </div>
+                  <div className="border-t border-gray-700 pt-2">
+                    <p className="text-gray-500"><strong className="text-gray-300">订阅更新怎么办？</strong></p>
+                    <p className="text-gray-500 mt-1">listener 的 <code className="rounded bg-gray-900 px-1">proxy</code> 指向 proxy-group 名称（不指向具体节点），订阅更新节点列表时，proxy-group 自动获得新节点，listener 端口不变，myrelay 无需重新同步。</p>
+                  </div>
+                  <div className="border-t border-gray-700 pt-2">
+                    <p className="text-gray-500"><strong className="text-gray-300">批量生成 listeners</strong></p>
+                    <p className="text-gray-500 mt-1">如果订阅有几十个节点，手动写 listeners 太麻烦。可以用 mihomo API 批量生成：</p>
+                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{`# 从 mihomo API 拿所有节点
+curl http://127.0.0.1:9090/providers/proxies
+
+# 用脚本生成 listeners 配置
+# 见 docs/mihomo-sync.md`}
+                    </pre>
+                  </div>
+                </div>
+              )}
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <label className="w-24 shrink-0 text-xs text-gray-400">来源模式</label>
