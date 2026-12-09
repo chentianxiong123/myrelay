@@ -164,8 +164,15 @@ export default function ProxiesPage() {
             <option value="socks5">socks5</option>
           </select>
         </div>
-        <input value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="出口：代理连接串（如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890）"
+        <input value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="出口：代理连接串（如 http://127.0.0.1:7890 或 socks5://…；填「本机」= 直连）"
           className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-sm" />
+        <div className="flex items-center gap-2 flex-wrap">
+          <button type="button" onClick={() => setFormUrl('ECH')}
+            className="rounded border border-emerald-700 bg-emerald-900/30 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-900/50">
+            ECH 直连
+          </button>
+          <span className="text-xs text-gray-500">选 ECH 直连需先安装 curl-ech（见文档）</span>
+        </div>
         <div className="flex flex-wrap items-center gap-5 text-sm text-gray-300">
           <label className="flex items-center gap-1.5">
             <input type="checkbox" checked={formActive} onChange={e => setFormActive(e.target.checked)} className="accent-emerald-500" />启用
