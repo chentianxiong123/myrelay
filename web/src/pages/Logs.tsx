@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileText, RefreshCw, AlertTriangle, ListOrdered, Trash2 } from 'lucide-react'
+import { FileText, RefreshCw, AlertTriangle, ListOrdered, Trash2, Info } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 
-type LogKind = 'requests' | 'errors'
+type LogKind = 'requests' | 'errors' | 'system'
 
 export default function LogsPage() {
   const [kind, setKind] = useState<LogKind>('requests')
@@ -41,7 +41,7 @@ export default function LogsPage() {
   }
 
   const clearAll = async () => {
-    if (!confirm(`确定清空 logs/${kind === 'errors' ? 'errors' : 'requests'}.log（含 .1 轮转备份）？\n此操作不可撤销。`)) return
+    if (!confirm(`确定清空 logs/${kind === 'errors' ? 'errors' : kind === 'system' ? 'system' : 'requests'}.log（含 .1 轮转备份）？\n此操作不可撤销。`)) return
     setBusy(true)
     setErr('')
     try {
@@ -52,11 +52,12 @@ export default function LogsPage() {
 
   const clearBefore = async (hours: number) => {
     const label = hours >= 24 ? `${hours / 24} 天` : `${hours} 小时`
-    if (!confirm(`确定清空 ${label} 前的日志？此操作不可撤销。`)) return
+    const kindLabel = kind === 'errors' ? '错误' : kind === 'system' ? '系统' : '请求'
+    if (!confirm(`确定清空 ${kindLabel}日志中 ${label} 前的记录？此操作不可撤销。`)) return
     setBusy(true)
     setErr('')
     try {
-      const r = await fetch('/api/logs/clear-before', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours }) })
+      const r = await fetch('/api/logs/clear-before', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hours, kind }) })
       const d = await r.json()
       if (!d.ok) { setErr(d.error ?? '失败'); return }
       await load()
@@ -82,13 +83,26 @@ export default function LogsPage() {
             className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs whitespace-nowrap transition ${kind === 'errors' ? 'bg-rose-600/20 text-rose-300' : 'text-gray-500 hover:bg-gray-800 hover:text-gray-300'}`}>
             <AlertTriangle className="w-3.5 h-3.5" />错误日志
           </button>
+          <button onClick={() => switchKind('system')}
+            className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs whitespace-nowrap transition ${kind === 'system' ? 'bg-rose-600/20 text-rose-300' : 'text-gray-500 hover:bg-gray-800 hover:text-gray-300'}`}
+            title="系统事件日志">
+            <Info className="w-3.5 h-3.5" />系统日志
+          </button>
         </div>
-        <select value={lines} onChange={e => setLines(Number(e.target.value))}
-          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="显示行数">
-          <option value={100}>100 行</option>
-          <option value={200}>200 行</option>
-          <option value={500}>500 行</option>
-        </select>
+        <div className="flex items-center gap-1">
+          <input type="number" value={lines} onChange={e => setLines(Number(e.target.value) || 200)}
+            min="1" max="5000"
+            className="w-20 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="显示行数（可自定义）" />
+          <select onChange={e => { if (e.target.value) { setLines(Number(e.target.value)); e.target.value = '' } }}
+            className="rounded border border-gray-700 bg-gray-800 px-1 py-1 text-xs" title="预设行数">
+            <option value="">预设</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+            <option value="500">500</option>
+            <option value="1000">1000</option>
+            <option value="2000">2000</option>
+          </select>
+        </div>
         <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
           className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300" title="开始日期"
           style={{colorScheme: 'dark'}} />
@@ -109,32 +123,41 @@ export default function LogsPage() {
         </select>
         <button onClick={clearAll} disabled={busy}
           className="inline-flex items-center gap-1 rounded bg-rose-950/60 px-2.5 py-1 text-xs text-rose-200 hover:bg-rose-900/60 disabled:opacity-50">
-          <Trash2 className="w-3.5 h-3.5" />清空{kind === 'errors' ? '错误' : '请求'}日志
+          <Trash2 className="w-3.5 h-3.5" />清空{kind === 'errors' ? '错误' : kind === 'system' ? '系统' : '请求'}日志
         </button>
-        <select onChange={e => { if (e.target.value) { clearBefore(Number(e.target.value)); e.target.value = '' } }}
-          disabled={busy}
-          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300" title="按时间清空旧日志">
-          <option value="">按时间清空…</option>
-          <option value="1">1 小时前</option>
-          <option value="6">6 小时前</option>
-          <option value="24">1 天前</option>
-          <option value="72">3 天前</option>
-          <option value="168">7 天前</option>
-          <option value="720">30 天前</option>
-        </select>
+        <div className="flex items-center gap-1">
+          <input type="number" id="clearHours" placeholder="小时"
+            min="1" max="8760"
+            className="w-20 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="清空多少小时前的日志" />
+          <select onChange={e => { if (e.target.value) { const input = document.getElementById('clearHours') as HTMLInputElement; input.value = e.target.value; e.target.value = '' } }}
+            className="rounded border border-gray-700 bg-gray-800 px-1 py-1 text-xs" title="预设时间">
+            <option value="">预设</option>
+            <option value="1">1小时</option>
+            <option value="6">6小时</option>
+            <option value="24">1天</option>
+            <option value="72">3天</option>
+            <option value="168">7天</option>
+            <option value="720">30天</option>
+          </select>
+          <button onClick={() => { const input = document.getElementById('clearHours') as HTMLInputElement; if (input.value) clearBefore(Number(input.value)) }}
+            disabled={busy}
+            className="inline-flex items-center gap-1 rounded bg-rose-950/60 px-2 py-1 text-xs text-rose-200 hover:bg-rose-900/60 disabled:opacity-50">
+            清空
+          </button>
+        </div>
         {data?.truncated && <span className="text-xs text-amber-400/80">已截断，仅显示最近 {lines} 行</span>}
       </div>
 
       {/* 日志内容 */}
       <div className="rounded-lg border border-gray-800 bg-gray-950">
         <div className="flex items-center justify-between border-b border-gray-800 px-3 py-2">
-          <span className="font-mono text-xs text-gray-500">logs/{kind === 'errors' ? 'errors' : 'requests'}.log</span>
+          <span className="font-mono text-xs text-gray-500">logs/{kind === 'errors' ? 'errors' : kind === 'system' ? 'system' : 'requests'}.log</span>
           <span className="text-xs text-gray-600">{data?.lines.length ?? 0} 行</span>
         </div>
         <pre className="max-h-[65vh] overflow-auto p-3 font-mono text-xs leading-5 text-gray-300">
           {data && data.lines.length > 0
             ? data.lines.join('\n')
-            : <span className="text-gray-600">（暂无{kind === 'errors' ? '错误' : '请求'}日志）</span>}
+            : <span className="text-gray-600">（暂无{kind === 'errors' ? '错误' : kind === 'system' ? '系统' : '请求'}日志）</span>}
         </pre>
       </div>
     </div>

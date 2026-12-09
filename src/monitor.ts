@@ -54,6 +54,17 @@ interface Persisted {
 
 const LOG_DIR = () => join(projectRoot(), "logs");
 const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
+const SYSTEM_LOG = () => join(LOG_DIR(), "system.log");
+
+/** 记录系统事件日志（启动、配置变更、Provider 更新等）。 */
+export function logSystem(event: string, details?: string): void {
+  try {
+    mkdirSync(LOG_DIR(), { recursive: true });
+    const ts = new Date().toISOString();
+    const line = `${ts} [SYSTEM] ${event}${details ? " " + details : ""}\n`;
+    appendFileSync(SYSTEM_LOG(), line);
+  } catch {}
+}
 
 const emptyOverview = (): Overview => ({ total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 });
 let overview: Overview = emptyOverview();
@@ -184,15 +195,25 @@ export function clearLogs(): { cleared: string[] } {
 
 /** 读日志尾部，供面板展示。file = requests | errors；返回最近 lines 行。 */
 /** 按时间清空：删除指定时间之前的日志行，保留之后的。 */
-export function clearLogsBefore(beforeMs: number): { cleared: string[]; kept: number } {
+export function clearLogsBefore(beforeMs: number, kind?: "errors" | "requests" | "system"): { cleared: string[]; kept: number } {
   const cleared: string[] = [];
   let kept = 0;
-  for (const p of [ERROR_LOG(), ERROR_LOG() + ".1", REQUEST_LOG(), REQUEST_LOG() + ".1"]) {
+  let paths: string[] = [];
+  if (kind === "errors") {
+    paths = [ERROR_LOG(), ERROR_LOG() + ".1"];
+  } else if (kind === "requests") {
+    paths = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
+  } else if (kind === "system") {
+    paths = [SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
+  } else {
+    paths = [ERROR_LOG(), ERROR_LOG() + ".1", REQUEST_LOG(), REQUEST_LOG() + ".1", SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
+  }
+  for (const p of paths) {
     if (!existsSync(p)) continue;
     const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
     const kept_lines = lines.filter(line => {
       const ts = Date.parse(line.slice(0, 30));
-      if (isNaN(ts)) return true; // 无法解析时间戳的行保留
+      if (isNaN(ts)) return true;
       return ts >= beforeMs;
     });
     const removed = lines.length - kept_lines.length;
@@ -207,7 +228,7 @@ export function clearLogsBefore(beforeMs: number): { cleared: string[]; kept: nu
 
 
 /** 按日期读取日志行（ISO 时间戳前 30 字符解析），返回该日期范围内的行。 */
-export function readLogByDate(kind: "errors" | "requests", startMs: number, endMs: number): string[] {
+export function readLogByDate(kind: "errors" | "requests" | "system", startMs: number, endMs: number): string[] {
   const paths = [join(LOG_DIR(), `${kind}.log`), join(LOG_DIR(), `${kind}.log.1`)];
   const all: string[] = [];
   for (const p of paths) {
@@ -223,7 +244,7 @@ export function readLogByDate(kind: "errors" | "requests", startMs: number, endM
 }
 
 
-export function readLogTail(file: "requests" | "errors", lines = 200): { file: string; lines: string[]; truncated: boolean } {
+export function readLogTail(file: "requests" | "errors" | "system", lines = 200): { file: string; lines: string[]; truncated: boolean } {
   const p = file === "errors" ? ERROR_LOG() : REQUEST_LOG();
   try {
     if (!existsSync(p)) return { file, lines: [], truncated: false };
