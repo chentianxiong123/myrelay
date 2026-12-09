@@ -227,7 +227,7 @@ export default function SettingsPage() {
       <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
-      <div className="space-y-4">
+      <div className="space-y-4 max-w-3xl mx-auto">
         {/* 供应商管理：按钮 → 弹出面板 */}
         <div className="flex items-center justify-between">
           <div>

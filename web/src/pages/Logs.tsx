@@ -49,7 +49,8 @@ export default function LogsPage() {
   }
 
   return (
-    <div className="mx-auto h-full w-full max-w-4xl overflow-y-auto">
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl">
       <PageHeader icon={FileText} title="日志" subtitle="转发与错误"
         hint="requests.log 逐请求记录（含耗时）；errors.log 只记失败。超过 5MB 自动轮转保留一份 .1。" />
 
@@ -104,5 +105,6 @@ export default function LogsPage() {
         </pre>
       </div>
     </div>
+      </div>
   )
 }
