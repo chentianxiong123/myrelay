@@ -8,6 +8,7 @@ type LogKind = 'requests' | 'errors'
 export default function LogsPage() {
   const [kind, setKind] = useState<LogKind>('requests')
   const [lines, setLines] = useState(200)
+  const [selectedDate, setSelectedDate] = useState<string>('')
   const [data, setData] = useState<{ file: string; lines: string[]; truncated: boolean; level: string } | null>(null)
   const [level, setLevel] = useState('warn')
   const [busy, setBusy] = useState(false)
@@ -17,13 +18,13 @@ export default function LogsPage() {
     setBusy(true)
     setErr('')
     try {
-      const d = await api.getLogs(kind, lines)
+      const d = await api.getLogs(kind, lines, selectedDate || undefined)
       setData(d)
       setLevel(d.level ?? 'warn')
     } catch (e: any) {
       setErr(`读取失败：${e.message}`)
     } finally { setBusy(false) }
-  }, [kind, lines])
+  }, [kind, lines, selectedDate])
 
   useEffect(() => { load() }, [load])
 
@@ -87,6 +88,9 @@ export default function LogsPage() {
           <option value={200}>200 行</option>
           <option value={500}>500 行</option>
         </select>
+        <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)}
+          className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300" title="按日期筛选"
+          style={{colorScheme: 'dark'}} />
         <button onClick={load} disabled={busy}
           className="inline-flex items-center gap-1 rounded bg-gray-800 px-2.5 py-1 text-xs hover:bg-gray-700 disabled:opacity-50">
           <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />刷新

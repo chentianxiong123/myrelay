@@ -206,6 +206,23 @@ export function clearLogsBefore(beforeMs: number): { cleared: string[]; kept: nu
 }
 
 
+/** 按日期读取日志行（ISO 时间戳前 30 字符解析），返回该日期范围内的行。 */
+export function readLogByDate(kind: "errors" | "requests", startMs: number, endMs: number): string[] {
+  const paths = [join(LOG_DIR(), `${kind}.log`), join(LOG_DIR(), `${kind}.log.1`)];
+  const all: string[] = [];
+  for (const p of paths) {
+    if (!existsSync(p)) continue;
+    const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
+    for (const line of lines) {
+      const ts = Date.parse(line.slice(0, 30));
+      if (!isNaN(ts) && ts >= startMs && ts <= endMs) all.push(line);
+    }
+  }
+  // 新的在后（.log 追加），合并后按时间正序
+  return all.sort((a, b) => Date.parse(a.slice(0, 30)) - Date.parse(b.slice(0, 30)));
+}
+
+
 export function readLogTail(file: "requests" | "errors", lines = 200): { file: string; lines: string[]; truncated: boolean } {
   const p = file === "errors" ? ERROR_LOG() : REQUEST_LOG();
   try {
