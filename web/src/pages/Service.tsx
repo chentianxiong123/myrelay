@@ -136,7 +136,7 @@ export default function ServicePage() {
             <div>
               <div className="mb-1 flex justify-between text-xs text-gray-400">
                 <span>RSS（物理内存）</span>
-                <span className="font-mono">{sys ? `${fmtBytes(sys.rss)} / ${fmtBytes(sys.totalMem)}` : '…'}</span>
+                <span className="font-mono">{sys ? fmtBytes(sys.rss) : '…'}</span>
               </div>
               <div className="h-2 rounded-full bg-gray-800">
                 <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${memPct}%` }} />
