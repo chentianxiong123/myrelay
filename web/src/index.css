@@ -43,3 +43,17 @@ body {
     opacity: 1;
   }
 }
+
+/* Fix native select dropdown on mobile - prevent parent containers from interfering */
+select {
+  touch-action: manipulation;
+  -webkit-appearance: auto;
+  appearance: auto;
+}
+
+/* Ensure selects in dialogs/modals work properly */
+[role="dialog"] select,
+.fixed select {
+  touch-action: manipulation;
+  pointer-events: auto;
+}

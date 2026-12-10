@@ -290,7 +290,7 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete }
             <StatusPill instance={instance} template={template} />
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
-            <span className="max-w-40 truncate font-mono" title={instance.proxy || '直连'}>{instance.proxy || '直连'}</span>
+            <span className="max-w-40 truncate font-mono" title={getEgressLabel(instance)}>{getEgressLabel(instance)}</span>
             <span>{rate === '—' ? '暂无请求' : `${rate}% · ${stats?.total ?? 0} 次`}</span>
             {stats && stats.total > 0 && <span>{stats.success} 成功 / {stats.failure} 失败</span>}
           </div>
@@ -319,6 +319,14 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete }
       </div>
     </div>
   )
+}
+
+function getEgressLabel(instance: any): string {
+  const pool = instance.proxyPool
+  if (pool === 'ech' || pool === 'ECH') return 'ECH 直连'
+  if (pool) return pool
+  if (instance.proxy) return instance.proxy
+  return `本机(${instance.ipFamily || 'auto'})`
 }
 
 export default function Providers() {
