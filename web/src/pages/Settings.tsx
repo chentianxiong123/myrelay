@@ -3,10 +3,13 @@ import { Network, Settings, Activity, Server, CheckCircle, XCircle, Search, Key,
 import { Dialog } from '@/components/ui/dialog'
 import InfoHint from '@/components/ui/InfoHint'
 import { PageHeader } from '@/components/PageHeader'
+import { useApp } from '@/ThemeProvider'
+import { Moon, Sun, Languages } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { ConfigResponse } from '@/lib/types'
 
 export default function SettingsPage() {
+  const { theme, setTheme, lang, setLang } = useApp()
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -248,6 +251,30 @@ export default function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
+      <div className="mb-6 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900/50">
+        <h3 className="mb-3 text-sm font-semibold text-gray-700 dark:text-gray-300">个性化</h3>
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-gray-600 dark:text-gray-400">主题</span>
+            <button
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              {theme === 'dark' ? <><Sun className="h-4 w-4" />浅色</> : <><Moon className="h-4 w-4" />深色</>}
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-gray-600 dark:text-gray-400">语言</span>
+            <button
+              onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              <Languages className="h-4 w-4" />
+              {lang === 'zh' ? 'English' : '中文'}
+            </button>
+          </div>
+        </div>
+      </div>
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
       <div className="space-y-4 max-w-3xl mx-auto">

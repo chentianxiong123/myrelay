@@ -162,9 +162,6 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
             <button onClick={() => go('providers')} className="rounded-full bg-gray-100 px-5 py-2 text-sm font-semibold text-gray-900 transition hover:bg-white">
               管理供应商
             </button>
-            <button onClick={() => go('settings')} className="rounded-full px-2 py-2 text-sm font-semibold text-gray-300 transition hover:bg-gray-800">
-              状态窗口设置
-            </button>
             <button onClick={load} className="inline-flex items-center gap-2 rounded-full border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800">
               <RefreshCw className="h-4 w-4" />刷新
             </button>
