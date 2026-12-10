@@ -117,11 +117,11 @@ export async function echFetch(url: string, init: RequestInit): Promise<Response
     ...headers,
     "-X", method,
   ];
-  if (init.body) args.push("--data-binary", String(init.body));
+  if (init.body) args.push("--data-binary", "@-"); // Read body from stdin
   args.push(url);
 
   return new Promise((resolve, reject) => {
-    execFile(ECH_CURL, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
+    const child = execFile(ECH_CURL, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
       if (err && !stdout) {
         reject(new Error(`ECH curl failed: ${err.message}`));
         return;
@@ -145,6 +145,11 @@ export async function echFetch(url: string, init: RequestInit): Promise<Response
       }
       resolve(new Response(body, { status, statusText: "", headers: resHeaders }));
     });
+    // Write request body to stdin (avoids OS argument size limits)
+    if (init.body) {
+      child.stdin?.write(String(init.body));
+    }
+    child.stdin?.end();
   });
 }
 

@@ -1,7 +1,7 @@
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { fetchVia } from "../net.ts";
-import { record } from "../monitor.ts";
+import { record, logSystem } from "../monitor.ts";
 
 /** 通用 OpenAI 兼容模板 —— 普通转发，不需要特殊 TLS 指纹。 */
 export class OpenAITemplate implements Template {
@@ -34,7 +34,9 @@ export class OpenAITemplate implements Template {
       record(resp.status, this.type, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {
-      record(502, this.type, String(e).slice(0, 120), instance.id);
+      const errMsg = String(e).slice(0, 300);
+      logSystem("request_error", `instance=${instance.id} model=${model} proxy=${instance.proxy ?? "none"} error=${errMsg}`, "debug");
+      record(502, this.type, errMsg, instance.id);
       return { status: 502, body: null };
     }
   }
