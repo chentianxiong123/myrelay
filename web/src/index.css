@@ -3,9 +3,58 @@
 @tailwind utilities;
 
 body {
-  @apply bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100;
+  background-color: rgb(var(--c-gray-950));
+  color: rgb(var(--c-gray-100));
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+
+
+/* Theme: gray 色阶变量。dark 为默认，html.light 下反转。
+   这样所有 bg-gray-*/text-gray-*/border-gray-* 自动响应主题切换。 */
+html.dark {
+  --c-gray-50:  249 250 251;
+  --c-gray-100: 243 244 246;
+  --c-gray-200: 229 231 235;
+  --c-gray-300: 209 213 219;
+  --c-gray-400: 156 163 175;
+  --c-gray-500: 107 114 128;
+  --c-gray-600:  75 85 99;
+  --c-gray-700:  55 65 81;
+  --c-gray-800:  31 41 55;
+  --c-gray-900:  17 24 39;
+  --c-gray-950:  3 7 18;
+}
+html.light {
+  --c-gray-50:  3 7 18;
+  --c-gray-100: 17 24 39;
+  --c-gray-200: 31 41 55;
+  --c-gray-300: 55 65 81;
+  --c-gray-400: 75 85 99;
+  --c-gray-500: 107 114 128;
+  --c-gray-600:  156 163 175;
+  --c-gray-700:  209 213 219;
+  --c-gray-800:  229 231 235;
+  --c-gray-900:  243 244 246;
+  --c-gray-950:  249 250 251;
+}
+
+/* html.light 下 text-white 反转（bg-black 保持不变——遮罩永远黑） */
+html.light .text-white { color: rgb(var(--c-gray-950)); }
+
+/* 浅色模式滚动条 */
+html.light * {
+  scrollbar-color: #cbd5e1 transparent;
+}
+html.light *::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+}
+html.light *::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+
+
+
 
 /* 深色细滚动条：不用系统那根又宽又亮的 */
 * {
