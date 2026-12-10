@@ -54,7 +54,6 @@ interface Persisted {
 
 let customLogPath: string | null = null;
 const LOG_DIR = () => customLogPath ? join(projectRoot(), customLogPath) : join(projectRoot(), "logs");
-const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
 const SYSTEM_LOG = () => join(LOG_DIR(), "system.log");
 
 /** 记录系统事件日志。level: info=关键事件, debug=详细事件。受日志等级阈值控制。 */
@@ -155,7 +154,7 @@ const REQUEST_LOG = () => join(LOG_DIR(), "requests.log");
 const REQUEST_LOG_MAX = 5 * 1024 * 1024; // 5MB 触发轮转，保留一份 .1
 
 // —— 日志等级阈值：error < warn < info < debug；只写 ≥ 阈值的行 ——
-const LEVEL_ORDER: Record<LogLevel, number> = { error: 0, warn: 1, info: 2, debug: 3 };
+const LEVEL_ORDER: Record<LogLevel, number> = { off: -1, error: 0, warn: 1, info: 2, debug: 3 };
 let logLevel: LogLevel = "warn";
 
 export function configureLogLevel(level?: unknown): void { logLevel = normalizeLogLevel(level); }
@@ -175,12 +174,12 @@ function levelForStatus(status: number): LogLevel {
 
 /** 逐请求结构化日志：按日志等级阈值记录（默认 warn → 只记 4xx/5xx + 错误，成功不记）。
  *  失败细节另见 errors.log。 */
-export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string): void {
+export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string, error?: string, body?: any): void {
+  if (logLevel === "off") return;
   const level = levelForStatus(status);
-  if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return; // 低于阈值：不落盘
+  if (logLevel === "error" && level !== "error") return;
   try {
     ensureDir();
-    // 轮转：超过 5MB 把旧文件改名成 .1（覆盖上一份），再继续追加
     try {
       if (existsSync(REQUEST_LOG()) && statSync(REQUEST_LOG()).size > REQUEST_LOG_MAX) {
         if (existsSync(REQUEST_LOG() + ".1")) unlinkSync(REQUEST_LOG() + ".1");
@@ -188,15 +187,19 @@ export function logRequest(status: number, model: string, instanceId: string, la
       }
     } catch { /* 不存在/重命名失败则忽略 */ }
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
-    const debugDetail = logLevel === "debug" ? ` error=${error ?? "-"}` : "";
+    let bodyDetail = "";
+    if (logLevel === "debug" && body) {
+      try { bodyDetail = ` body=${JSON.stringify(body).slice(0, 500)}`; } catch {}
+    }
+    const errorDetail = error ? ` error=${error.slice(0, 200)}` : "";
     appendFileSync(REQUEST_LOG(),
-      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}${debugDetail}\n`);
+      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}${errorDetail}${bodyDetail}\n`);
   } catch { /* 日志失败不影响转发 */ }
 }
 
 /** 清空日志文件（requests / errors 及其 .1 轮转备份）。返回被清空的文件（相对路径）。 */
 export function clearLogs(): { cleared: string[] } {
-  const files = [REQUEST_LOG(), REQUEST_LOG() + ".1", ERROR_LOG(), ERROR_LOG() + ".1"];
+  const files = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
   const cleared: string[] = [];
   for (const f of files) {
     try {
@@ -208,18 +211,18 @@ export function clearLogs(): { cleared: string[] } {
 
 /** 读日志尾部，供面板展示。file = requests | errors；返回最近 lines 行。 */
 /** 按时间清空：删除指定时间之前的日志行，保留之后的。 */
-export function clearLogsBefore(beforeMs: number, kind?: "errors" | "requests" | "system"): { cleared: string[]; kept: number } {
+export function clearLogsBefore(beforeMs: number, kind?: "requests" | "system"): { cleared: string[]; kept: number } {
   const cleared: string[] = [];
   let kept = 0;
   let paths: string[] = [];
-  if (kind === "errors") {
-    paths = [ERROR_LOG(), ERROR_LOG() + ".1"];
+  if (kind === "requests") {
+    paths = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
   } else if (kind === "requests") {
     paths = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
   } else if (kind === "system") {
     paths = [SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
   } else {
-    paths = [ERROR_LOG(), ERROR_LOG() + ".1", REQUEST_LOG(), REQUEST_LOG() + ".1", SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
+    paths = [REQUEST_LOG(), REQUEST_LOG() + ".1", SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
   }
   for (const p of paths) {
     if (!existsSync(p)) continue;
@@ -241,7 +244,7 @@ export function clearLogsBefore(beforeMs: number, kind?: "errors" | "requests" |
 
 
 /** 按日期读取日志行（ISO 时间戳前 30 字符解析），返回该日期范围内的行。 */
-export function readLogByDate(kind: "errors" | "requests" | "system", startMs: number, endMs: number): string[] {
+export function readLogByDate(kind: "requests" | "system", startMs: number, endMs: number): string[] {
   const paths = [join(LOG_DIR(), `${kind}.log`), join(LOG_DIR(), `${kind}.log.1`)];
   const all: string[] = [];
   for (const p of paths) {
@@ -257,8 +260,8 @@ export function readLogByDate(kind: "errors" | "requests" | "system", startMs: n
 }
 
 
-export function readLogTail(file: "requests" | "errors" | "system", lines = 200): { file: string; lines: string[]; truncated: boolean } {
-  const p = file === "errors" ? ERROR_LOG() : REQUEST_LOG();
+export function readLogTail(file: "requests" | "system", lines = 200): { file: string; lines: string[]; truncated: boolean } {
+  const p = REQUEST_LOG();
   try {
     if (!existsSync(p)) return { file, lines: [], truncated: false };
     const text = readFileSync(p, "utf8");
