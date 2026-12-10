@@ -28,7 +28,7 @@ export default function ProxiesPage() {
   const [showMihomoHelp, setShowMihomoHelp] = useState(false)
 
   // mihomo 同步
-  const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '', secret: '', host: '127.0.0.1', prefix: '', overwrite: true })
+  const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '', secret: '', host: '127.0.0.1', prefix: '', overwrite: false })
   const setSync = (k: string, v: any) => setSyncCfg(c => ({ ...c, [k]: v }))
 
   // 批量导入
@@ -472,7 +472,6 @@ export default function ProxiesPage() {
                   >
                     <option value="file">{t('本地文件')}</option>
                     <option value="url">HTTP URL</option>
-                    <option value="api">REST API</option>
                   </select>
                 </div>
                 {syncCfg.mode === 'file' && (
@@ -496,29 +495,6 @@ export default function ProxiesPage() {
                       className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
                     />
                   </div>
-                )}
-                {syncCfg.mode === 'api' && (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <label className="w-24 shrink-0 text-xs text-gray-400">{t('控制器')}</label>
-                      <input
-                        value={syncCfg.controller}
-                        onChange={e => setSync('controller', e.target.value)}
-                        placeholder="127.0.0.1:9090"
-                        className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <label className="w-24 shrink-0 text-xs text-gray-400">Secret</label>
-                      <input
-                        type="password"
-                        value={syncCfg.secret}
-                        onChange={e => setSync('secret', e.target.value)}
-                        placeholder="Bearer token"
-                        className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
-                      />
-                    </div>
-                  </>
                 )}
                 <div className="flex items-center gap-2">
                   <label className="w-24 shrink-0 text-xs text-gray-400">{t('出口主机')}</label>

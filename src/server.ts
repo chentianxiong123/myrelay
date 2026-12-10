@@ -87,6 +87,25 @@ function parseMihomoListeners(text: string): { name: string; port: number; proxy
 }
 
 /**
+ * 池名清洗：机场节点名常含 emoji、空格、竖线、【】等，直接做配置键既脆弱又难看。
+ * 保留字母数字、下划线、连字符与 CJK（≥0x2E80），其余折叠为 _；限长 48 字符。
+ * 这样池名只依赖你手写的 listener 名（稳定），不再被节点名/机场改名牵动。
+ */
+function sanitizePoolName(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const code = ch.codePointAt(0)!;
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch === "_" || ch === "-") out += ch;
+    else if (code >= 0x2e80) out += ch;
+    else out += "_";
+  }
+  out = out.replace(/^_+|_+$/g, "");
+  if (!out) out = "pool";
+  if (out.length > 48) out = out.slice(0, 48);
+  return out;
+}
+
+/**
  * Bun.serve 入口。上游响应体原样管道给下游，不做任何缓冲——SSE 才能实时流。
  */
 export function createServer(cfg: AppConfig) {
@@ -443,12 +462,11 @@ export function createServer(cfg: AppConfig) {
           });
         }
         if (path === "/api/proxy-pool/sync-mihomo") {
-      logSystem("mihomo_sync", `mode=${body.mode ?? "unknown"}`);
           try {
             const raw = JSON.parse(readFileSync(join(projectRoot(), "config.json"), "utf8"));
             const s = raw["mihomoSync"] ?? {};
-            return json(200, { mode: s.mode ?? "file", path: s.path ?? "/etc/mihomo/config.yaml", url: s.url ?? "", controller: s.controller ?? "", secret: s.secret ? "******" : "", host: s.host ?? "127.0.0.1", prefix: s.prefix ?? "", overwrite: s.overwrite !== false });
-          } catch { return json(200, { mode: "file", path: "/etc/mihomo/config.yaml", url: "", controller: "", secret: "", host: "127.0.0.1", prefix: "", overwrite: true }); }
+            return json(200, { mode: s.mode ?? "file", path: s.path ?? "/etc/mihomo/config.yaml", url: s.url ?? "", controller: s.controller ?? "", secret: s.secret ? "******" : "", host: s.host ?? "127.0.0.1", prefix: s.prefix ?? "", overwrite: s.overwrite === true });
+          } catch { return json(200, { mode: "file", path: "/etc/mihomo/config.yaml", url: "", controller: "", secret: "", host: "127.0.0.1", prefix: "", overwrite: false }); }
         }
         if (path === "/api/logs") {
           const fileParam = url.searchParams.get("file") || "requests";
@@ -722,18 +740,19 @@ export function createServer(cfg: AppConfig) {
       }
 
 
-      // 同步 mihomo → 代理池。三种来源（可配置、不写死）：
+      // 同步 mihomo → 代理池。来源（可配置、不写死）：
       //   mode=file   本地/任意路径的 config.yaml（path 可填，默认 /etc/mihomo/config.yaml）
       //   mode=url    HTTP(S) 拉取 config.yaml（url 可填）
-      //   mode=api    mihomo external-controller REST API（/configs?format=... 不含 listeners，
-      //               所以从 /proxies 的节点名生成「selector 组」池；若本机能连外控，也可直接给
-      //               controller 上的 mixed-port 生成池，见 body.host/port）
+      //   （mode=api 已废弃：它把 /proxies 的节点全部指向 mixed-port，无法表达「固定端口=固定出口」，
+      //     会覆盖已有固定端口池导致出口 IP 乱窜，故直接拒绝，提示用 file 模式。）
       // 配置保存在 config.json 的 mihomoSync 段（secret 随配置存，不回显给前端）。
-      // 池名 = listener.proxy（节点名），URL = http://<host>:<listener.port>。host 默认 127.0.0.1，可配（mihomo 不在本机时用它的 LAN IP）。
+      // 池名 = sanitizePoolName(listener.proxy || listener.name)，URL = http://<host>:<listener.port>。
+      // host 默认 127.0.0.1，可配（mihomo 不在本机时用它的 LAN IP）。
+      // overwrite 默认 false：已存在的池保留不动，避免一次同步毁掉固定端口池。
       if (req.method === "POST" && path === "/api/proxy-pool/sync-mihomo") {
-      logSystem("mihomo_sync", `mode=${body.mode ?? "unknown"}`);
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        logSystem("mihomo_sync", `mode=${body.mode ?? "unknown"}`);
         const cfgPath = join(projectRoot(), "config.json");
         const SYNC_KEY = "mihomoSync";
         try {
@@ -745,52 +764,48 @@ export function createServer(cfg: AppConfig) {
             return String(v).trim() || d;
           };
           const syncCfg = {
-            mode: pick("mode", "api"),
+            mode: pick("mode", "file"),
             path: pick("path", "/etc/mihomo/config.yaml"),
             url: pick("url", ""),
             controller: pick("controller", "127.0.0.1:9090"),
             secret: pick("secret", ""),
             host: pick("host", "127.0.0.1"),
             prefix: pick("prefix", ""),
-            overwrite: body.overwrite !== undefined ? !!body.overwrite : true,
-            autoGenerateListeners: body.autoGenerateListeners !== undefined ? !!body.autoGenerateListeners : true,
+            overwrite: body.overwrite !== undefined ? !!body.overwrite : false,
           };
-          if (!['file', 'url', 'api'].includes(syncCfg.mode)) return json(400, { error: "mode must be file | url | api" });
+          if (syncCfg.mode === "api") return json(400, { error: "api 模式已废弃：它把所有出口指向 mixed-port，无法固定端口；请用 file 模式（读 config.yaml 的 listeners）" });
+          if (!['file', 'url'].includes(syncCfg.mode)) return json(400, { error: "mode must be file | url" });
           
           let listeners: { name: string; port: number; proxy: string }[] = [];
           
           if (syncCfg.mode === "file") {
+            if (!existsSync(syncCfg.path)) return json(400, { error: `文件不存在: ${syncCfg.path}` });
+            const ext = extname(syncCfg.path).toLowerCase();
+            if (ext !== ".yaml" && ext !== ".yml") return json(400, { error: "只支持 .yaml/.yml 配置" });
+            const st = statSync(syncCfg.path);
+            if (st.size > 4 * 1024 * 1024) return json(400, { error: "配置文件过大（>4MB）" });
             listeners = parseMihomoListeners(readFileSync(syncCfg.path, "utf8"));
           } else if (syncCfg.mode === "url") {
             if (!syncCfg.url) return json(400, { error: "url required when mode=url" });
             const r = await fetch(syncCfg.url, { headers: { "user-agent": "myrelay/1.0" } });
             if (!r.ok) return json(502, { error: `fetch config failed: HTTP ${r.status}` });
-            listeners = parseMihomoListeners(await r.text());
-          } else {
-            const base = syncCfg.controller.replace(/^https?:\/\//, '').replace(/\/$/, '');
-            const scheme = syncCfg.controller.startsWith('https://') ? 'https' : 'http';
-            const headers: Record<string, string> = {};
-            if (syncCfg.secret) headers['authorization'] = `Bearer ${syncCfg.secret}`;
-            const r = await fetch(`${scheme}://${base}/proxies`, { headers });
-            if (!r.ok) return json(502, { error: `mihomo API failed: HTTP ${r.status}` });
-            const data: any = await r.json();
-            const ps = data?.proxies ?? {};
-            const cfgData: any = await (await fetch(`${scheme}://${base}/configs`, { headers })).json().catch(() => ({}));
-            const mixPort = Number(cfgData?.['mixed-port']) || 7890;
-            listeners = Object.entries<any>(ps)
-              .filter(([, v]) => v && v.type && !['Direct', 'Reject', 'Compatible', 'Pass'].includes(v.type))
-              .map(([name]) => ({ name, port: mixPort, proxy: name }));
+            const text = await r.text();
+            if (text.length > 4 * 1024 * 1024) return json(400, { error: "远程配置过大（>4MB）" });
+            listeners = parseMihomoListeners(text);
           }
           
           if (!listeners.length) return json(400, { error: "no listeners/proxies found", mode: syncCfg.mode });
-          
+
+          const host = String(syncCfg.host ?? "127.0.0.1").trim();
+          if (!host || host.includes("/") || host.includes(" ") || host.includes(":")) return json(400, { error: "host 只能是 IP 或主机名（不含端口/路径）" });
+
           raw.proxyPools = raw.proxyPools ?? {};
           let created = 0, updated = 0, unchanged = 0;
           for (const l of listeners) {
             const nodeName = String(l.proxy ?? "").trim() || String(l.name ?? "").trim();
             if (!nodeName || !l.port) continue;
-            const pname = syncCfg.prefix ? `${syncCfg.prefix}${nodeName}` : nodeName;
-            const proxyUrl = `http://${syncCfg.host}:${l.port}`;
+            const pname = sanitizePoolName(syncCfg.prefix ? `${syncCfg.prefix}${nodeName}` : nodeName);
+            const proxyUrl = `http://${host}:${l.port}`;
             const pool = { proxyUrl, type: "http", isActive: true, noProxy: "" };
             const old = raw.proxyPools[pname];
             if (old && !syncCfg.overwrite) { unchanged++; continue; }
