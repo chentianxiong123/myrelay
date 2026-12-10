@@ -251,26 +251,26 @@ export default function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
-      <div className="mb-6 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900/50">
-        <h3 className="mb-3 text-sm font-semibold text-gray-700 dark:text-gray-300">个性化</h3>
-        <div className="flex items-center gap-6">
+      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-950/70">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-600 dark:text-gray-400">主题</span>
+            <Settings className="w-4 h-4" />
+            <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">个性化</div>
+          </div>
+          <div className="flex items-center gap-3">
             <button
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
             >
-              {theme === 'dark' ? <><Sun className="h-4 w-4" />浅色</> : <><Moon className="h-4 w-4" />深色</>}
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'dark' ? '浅色' : '深色'}
             </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-600 dark:text-gray-400">语言</span>
             <button
               onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
             >
               <Languages className="h-4 w-4" />
-              {lang === 'zh' ? 'English' : '中文'}
+              {lang === 'zh' ? 'EN' : '中文'}
             </button>
           </div>
         </div>
@@ -460,41 +460,6 @@ export default function SettingsPage() {
           <div className="text-xs text-gray-500">仅检测提示，不会自动升级。</div>
         </div>
 
-        {/* 供应商管理：按钮 → 弹出面板 */}
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
-              <Server className="w-4 h-4" />供应商管理
-              <InfoHint text="开关立即生效；停用模板不进路由、模型列表与概览。" />
-            </div>
-            <div className="text-xs text-gray-500">供应商 {providers.length} · 已启用 {onCount}</div>
-          </div>
-          <button onClick={() => setPanel(true)}
-            className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
-            <Settings className="w-4 h-4" />打开
-          </button>
-        </div>
-
-        {/* 状态窗口统计设置 */}
-        <div className="border-t border-gray-800 pt-4">
-          <div className="flex items-center justify-between mb-2">
-            <div>
-              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
-                <Clock className="w-4 h-4" />状态窗口统计
-                <InfoHint text="只影响概览时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。" />
-              </div>
-              <div className="text-xs text-gray-500">
-                当前 {currentStats ? `${currentStats.blockCount} × ${currentStats.blockMinutes} 分钟` : '20 × 10 分钟'}
-              </div>
-            </div>
-            <button onClick={() => setStatsOpen(true)}
-              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
-              <Settings className="w-4 h-4" />打开
-            </button>
-          </div>
-        </div>
-
-      </div>
 
       {/* 弹出的供应商面板 */}
       <Dialog open={panel} onClose={() => setPanel(false)} title="供应商开关" width="max-w-2xl">
@@ -566,6 +531,7 @@ export default function SettingsPage() {
           </div>
         </div>
       </Dialog>
+      </div>
     </div>
   )
 }
