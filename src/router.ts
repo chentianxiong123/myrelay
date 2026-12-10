@@ -2,7 +2,7 @@ import type { ChatResult, Template } from "./provider.ts";
 import type { AppConfig, InstanceConfig } from "./config.ts";
 import { isLocalProxy } from "./config.ts";
 import { Gateway, type StickyEntry } from "./gateway.ts";
-import { logRequest } from "./monitor.ts";
+import { logRequest, logSystem } from "./monitor.ts";
 import { OpencodeZenTemplate } from "./providers/opencodezen.ts";
 import { OpenAITemplate } from "./providers/openai.ts";
 import { CloudflareTemplate } from "./providers/cloudflare.ts";
@@ -101,10 +101,16 @@ export class Router {
     if (name === "ech") {
       const inst: InstanceConfig = { ...resolved.instance, proxy: "ECH" };
       const t0 = performance.now();
-      const result = await resolved.template.chat(resolved.model, body, headers, inst);
+      let result;
+      try {
+        result = await resolved.template.chat(resolved.model, body, headers, inst);
+      } catch (e) {
+        logSystem("ech_error", `instance=${resolved.instance.id} error=${String(e).slice(0, 200)}`, "debug");
+        throw e;
+      }
       const ms = Math.round(performance.now() - t0);
       if (!opts?.silent) {
-        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
+        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, undefined, body);
         if (result.status === 200) this.gateway.ok(resolved.instance.id);
         else this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates);
       }
