@@ -3,7 +3,7 @@ import { FileText, RefreshCw, AlertTriangle, ListOrdered, Trash2, Info, Settings
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 
-type LogKind = 'requests' | 'errors' | 'system'
+type LogKind = 'requests' | 'system'
 
 export default function LogsPage() {
   const [kind, setKind] = useState<LogKind>('requests')
@@ -44,7 +44,7 @@ export default function LogsPage() {
   }
 
   const clearAll = async () => {
-    if (!confirm(`确定清空 logs/${kind === 'errors' ? 'errors' : kind === 'system' ? 'system' : 'requests'}.log（含 .1 轮转备份）？\n此操作不可撤销。`)) return
+    if (!confirm(`确定清空 logs/${'requests'}.log（含 .1 轮转备份）？\n此操作不可撤销。`)) return
     setBusy(true)
     setErr('')
     try {
@@ -55,7 +55,7 @@ export default function LogsPage() {
 
   const clearBefore = async (hours: number) => {
     const label = hours >= 24 ? `${hours / 24} 天` : `${hours} 小时`
-    const kindLabel = kind === 'errors' ? '错误' : kind === 'system' ? '系统' : '请求'
+    const kindLabel = '请求'
     if (!confirm(`确定清空 ${kindLabel}日志中 ${label} 前的记录？此操作不可撤销。`)) return
     setBusy(true)
     setErr('')
@@ -91,7 +91,7 @@ export default function LogsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl">
       <PageHeader icon={FileText} title="日志" subtitle="转发与错误"
-        hint="requests.log 逐请求记录（含耗时）；errors.log 只记失败。超过 5MB 自动轮转保留一份 .1。" />
+        hint="requests.log 记录 API 调用。等级：off=关闭, error=仅错误, info=全部请求, debug=含请求体。超过 5MB 自动轮转。" />
 
       {err && <div className="mb-4 p-3 bg-rose-950/40 border border-rose-900/60 text-rose-200 rounded text-sm">{err}</div>}
 
@@ -104,11 +104,6 @@ export default function LogsPage() {
               className={`flex items-center gap-1 rounded px-3 py-1.5 text-xs whitespace-nowrap transition ${kind === 'requests' ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}
               title="逐请求记录（含耗时）">
               <ListOrdered className="w-3.5 h-3.5" />请求日志
-            </button>
-            <button onClick={() => switchKind('errors')}
-              className={`flex items-center gap-1 rounded px-3 py-1.5 text-xs whitespace-nowrap transition ${kind === 'errors' ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}
-              title="只记失败（4xx/5xx）">
-              <AlertTriangle className="w-3.5 h-3.5" />错误日志
             </button>
             <button onClick={() => switchKind('system')}
               className={`flex items-center gap-1 rounded px-3 py-1.5 text-xs whitespace-nowrap transition ${kind === 'system' ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}
@@ -154,10 +149,10 @@ export default function LogsPage() {
           <span className="ml-2">日志等级：</span>
           <select value={level} onChange={e => changeLevel(e.target.value)}
             className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="日志等级：只记录 ≥ 该级别（error < warn < info < debug）">
-            <option value="error">仅错误 (5xx)</option>
-            <option value="warn">错误+警告 (4xx/5xx)</option>
-            <option value="info">+成功 (2xx) +系统事件</option>
-            <option value="debug">全部 +调试详情</option>
+            <option value="off">关闭</option>
+            <option value="error">仅错误</option>
+            <option value="info">正常 (全部请求)</option>
+            <option value="debug">调试 (含请求体)</option>
             <option value="debug">最全</option>
           </select>
         </div>
@@ -195,13 +190,13 @@ export default function LogsPage() {
       {/* 日志内容 */}
       <div className="rounded-lg border border-gray-800 bg-gray-950">
         <div className="flex items-center justify-between border-b border-gray-800 px-3 py-2">
-          <span className="font-mono text-xs text-gray-500">logs/{kind === 'errors' ? 'errors' : kind === 'system' ? 'system' : 'requests'}.log</span>
+          <span className="font-mono text-xs text-gray-500">logs/{'requests'}.log</span>
           <span className="text-xs text-gray-600">{data?.lines.length ?? 0} 行</span>
         </div>
         <pre className="max-h-[65vh] overflow-auto p-3 font-mono text-xs leading-5 text-gray-300">
           {data && data.lines.length > 0
             ? data.lines.join('\n')
-            : <span className="text-gray-600">（暂无{kind === 'errors' ? '错误' : kind === 'system' ? '系统' : '请求'}日志）</span>}
+            : <span className="text-gray-600">（暂无{'请求'}日志）</span>}
         </pre>
       </div>
 

@@ -200,10 +200,10 @@ export function isEchProxy(u: string): boolean {
 }
 
 /** 日志等级阈值（从小到大）：error < warn < info < debug。记录 ≥ 阈值的级别。 */
-export type LogLevel = "error" | "warn" | "info" | "debug";
-export const LOG_LEVELS: LogLevel[] = ["error", "warn", "info", "debug"];
+export type LogLevel = "off" | "error" | "warn" | "info" | "debug";
+export const LOG_LEVELS: LogLevel[] = ["off", "error", "warn", "info", "debug"];
 export function normalizeLogLevel(v: unknown): LogLevel {
-  return LOG_LEVELS.includes(v as LogLevel) ? (v as LogLevel) : "warn";
+  return LOG_LEVELS.includes(v as LogLevel) ? (v as LogLevel) : "info";
 }
 
 export interface AppConfig {
