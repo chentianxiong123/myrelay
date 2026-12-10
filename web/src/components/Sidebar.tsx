@@ -1,5 +1,6 @@
-import { Activity, LayoutDashboard, Server, Settings, Layers, FileText, LogOut, Globe, ChevronLeft, ChevronRight, Menu, X } from 'lucide-react'
+import { Activity, LayoutDashboard, Server, Settings, Layers, FileText, LogOut, Globe, ChevronLeft, ChevronRight, Menu, Moon, Sun, Languages, X } from 'lucide-react'
 
+import { useApp } from '@/ThemeProvider'
 export type Page = 'dashboard' | 'providers' | 'search' | 'proxies' | 'logs' | 'service' | 'settings'
 
 export const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
@@ -29,6 +30,7 @@ export default function Sidebar({
   active, onSelect, collapsed, onToggleCollapse,
   mobileOpen, onMobileClose, health, loginEnabled, onLogout, upgHint,
 }: SidebarProps) {
+  const { theme, setTheme, lang, setLang } = useApp()
   return (
     <>
       {/* 移动端遮罩 */}
@@ -83,6 +85,24 @@ export default function Sidebar({
           {!collapsed && upgHint && (
             <div className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-xs text-amber-400">
               ↑ 有新版本
+            </div>
+          )}
+          {!collapsed && (
+            <div className="mt-2 flex items-center gap-1">
+              <button
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-800 hover:text-gray-300"
+              >
+                {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                {theme === 'dark' ? '浅色' : '深色'}
+              </button>
+              <button
+                onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+                className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-800 hover:text-gray-300"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                {lang === 'zh' ? 'EN' : '中文'}
+              </button>
             </div>
           )}
           {!collapsed && loginEnabled && (

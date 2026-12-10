@@ -251,28 +251,26 @@ export default function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-950/70">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4" />
-            <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">个性化</div>
+      {/* 个性化 */}
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+            <Settings className="w-4 h-4" />个性化
+            <InfoHint text="主题和语言设置会保存到浏览器本地。" />
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              {theme === 'dark' ? '浅色' : '深色'}
-            </button>
-            <button
-              onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
-              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
-            >
-              <Languages className="h-4 w-4" />
-              {lang === 'zh' ? 'EN' : '中文'}
-            </button>
-          </div>
+          <div className="text-xs text-gray-500">外观与语言偏好</div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {theme === 'dark' ? '浅色' : '深色'}
+          </button>
+          <button onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+            className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+            <Languages className="w-4 h-4" />
+            {lang === 'zh' ? 'EN' : '中文'}
+          </button>
         </div>
       </div>
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
