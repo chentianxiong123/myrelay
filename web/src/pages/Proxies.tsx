@@ -1,3 +1,4 @@
+import { useApp } from '@/ThemeProvider'
 import { useEffect, useState } from 'react'
 import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
@@ -6,6 +7,7 @@ import { api } from '@/lib/api'
 type Pool = { proxyUrl: string; type: string; isActive: boolean; noProxy: string; bound: number }
 
 export default function ProxiesPage() {
+  const { t } = useApp()
   const [msg, setMsg] = useState('')
   const [pools, setPools] = useState<Record<string, Pool>>({})
   const [poolNames, setPoolNames] = useState<string[]>([])
@@ -103,6 +105,7 @@ export default function ProxiesPage() {
   }
 
   const importPools = async () => {
+  const { t } = useApp()
     if (!impName.trim() || !impText.trim()) {
       setMsg('前缀和代理列表不能为空')
       return
@@ -187,17 +190,15 @@ export default function ProxiesPage() {
       <div className="mx-auto w-full max-w-6xl">
         <PageHeader
           icon={Layers}
-          title="命名代理池"
-          subtitle="跨实例复用的代理集合"
+          title={t('命名代理池')}
+          subtitle={t('跨实例复用的代理集合')}
           actions={
             <>
               <button
                 onClick={() => setShowSettings(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
               >
-                <Settings className="h-3.5 w-3.5" />
-                高级
-              </button>
+                <Settings className="h-3.5 w-3.5" />{t('高级')}</button>
               <button
                 onClick={() => {
                   setEditing(null)
@@ -209,9 +210,7 @@ export default function ProxiesPage() {
                 }}
                 className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
               >
-                <Plus className="h-3.5 w-3.5" />
-                新建池
-              </button>
+                <Plus className="h-3.5 w-3.5" />{t('新建池')}</button>
             </>
           }
         />
@@ -224,9 +223,7 @@ export default function ProxiesPage() {
 
         {/* 池列表 */}
         {!poolNames.length ? (
-          <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
-            还没有代理池。点击「新建池」创建，或在「高级」中批量导入。
-          </div>
+          <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">{t('还没有代理池。点击「新建池」创建，或在「高级」中批量导入。')}</div>
         ) : (
           <div className="space-y-2">
             {poolNames.map(name => {
@@ -241,21 +238,20 @@ export default function ProxiesPage() {
                       {p?.type === 'socks5' ? 'socks5' : 'http'}
                     </span>
                     <span className="text-xs text-gray-500">
-                      {p?.bound ?? 0} 个 Provider 使用中
-                    </span>
+                      {p?.bound ?? 0}{t('个 Provider 使用中')}</span>
                     <span className="ml-auto flex items-center gap-1.5">
                       <button
                         onClick={() => testPool(name)}
                         disabled={busy === name}
                         className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
-                        title="测试连接"
+                        title={t('测试连接')}
                       >
                         <Plug className="h-3.5 w-3.5" />
                       </button>
                       <button
                         onClick={() => startEdit(name)}
                         className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
-                        title="编辑"
+                        title={t('编辑')}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -263,12 +259,12 @@ export default function ProxiesPage() {
                         onClick={() => toggleActive(name)}
                         className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
                       >
-                        {p?.isActive === false ? '启用' : '停用'}
+                        {p?.isActive === false ? t('启用') : t('停用')}
                       </button>
                       <button
                         onClick={() => removePool(name)}
                         className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40"
-                        title="删除"
+                        title={t('删除')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -280,9 +276,9 @@ export default function ProxiesPage() {
                   {tr && (
                     <div className="px-4 pb-2 text-xs">
                       {tr.error ? (
-                        <span className="text-red-400">测试失败：{tr.error}</span>
+                        <span className="text-red-400">{t('测试失败：')}{tr.error}</span>
                       ) : (
-                        <span className="text-emerald-400">连接正常 · {tr.elapsedMs}ms</span>
+                        <span className="text-emerald-400">{t('连接正常 ·')}{tr.elapsedMs}ms</span>
                       )}
                     </div>
                   )}
@@ -300,7 +296,7 @@ export default function ProxiesPage() {
             <div className="mb-4 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-100">
                 <Zap className="h-4 w-4 text-emerald-400" />
-                {editing ? `编辑池：${editing}` : '新建池'}
+                {editing ? `${t('编辑池')}：${editing}` : t('新建池')}
               </h3>
               <button onClick={cancelEdit} className="text-gray-500 hover:text-gray-300">
                 <X className="h-4 w-4" />
@@ -309,17 +305,17 @@ export default function ProxiesPage() {
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs text-gray-500">池名</label>
+                  <label className="text-xs text-gray-500">{t('池名')}</label>
                   <input
                     value={formName}
                     onChange={e => setFormName(e.target.value)}
-                    placeholder="如 家宽 / clash"
+                    placeholder={t('如 家宽 / clash')}
                     disabled={!!editing}
                     className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-gray-500">类型</label>
+                  <label className="text-xs text-gray-500">{t('类型')}</label>
                   <select
                     value={formType}
                     onChange={e => setFormType(e.target.value)}
@@ -331,45 +327,36 @@ export default function ProxiesPage() {
                 </div>
               </div>
               <div>
-                <label className="text-xs text-gray-500">代理连接串</label>
+                <label className="text-xs text-gray-500">{t('代理连接串')}</label>
                 <input
                   value={formUrl}
                   onChange={e => setFormUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:7890 或 socks5://user:pass@host:port"
+                  placeholder={t('http://127.0.0.1:7890 或 socks5://user:pass@host:port')}
                   className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setFormUrl('ECH')}
-                  className="rounded border border-emerald-700 bg-emerald-900/30 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-900/50">
-                  ECH 直连
-                </button>
+                  className="rounded border border-emerald-700 bg-emerald-900/30 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-900/50">{t('ECH 直连')}</button>
                 <button type="button" onClick={() => setShowEchHelp(!showEchHelp)}
                   className="text-xs text-gray-500 hover:text-gray-300">
-                  {showEchHelp ? '收起说明' : '什么是 ECH？'}
+                  {showEchHelp ? t('收起说明') : t('什么是 ECH？')}
                 </button>
               </div>
               {showEchHelp && (
                 <div className="rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-2">
-                  <p><strong className="text-gray-300">ECH 直连</strong>：用 curl-ech 工具直连目标（DoH 加密 DNS + ECH 加密 SNI），绕过代理和 SNI 审查。</p>
-                  <p className="text-gray-500">安装方法：</p>
+                  <p><strong className="text-gray-300">{t('ECH 直连')}</strong>：用 curl-ech 工具直连目标（DoH 加密 DNS + ECH 加密 SNI），绕过代理和 SNI 审查。</p>
+                  <p className="text-gray-500">{t('安装方法：')}</p>
                   <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{`# Debian/Ubuntu
-sudo apt install curl-ech
-
-# 或从源码编译
-git clone https://github.com/net4people/bbs
-# 见项目文档`}</pre>
-                  <p className="text-gray-500">安装后填 <code className="rounded bg-gray-900 px-1">ECH</code> 作为连接串即可。</p>
+{t(`# Debian/Ubuntu\nsudo apt install curl-ech\n\n# 或从源码编译\ngit clone https://github.com/net4people/bbs\n# 见项目文档`)}</pre>
+                  <p className="text-gray-500">{t('安装后填')}<code className="rounded bg-gray-900 px-1">ECH</code>{t('作为连接串即可。')}</p>
                 </div>
               )}
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <button onClick={cancelEdit} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">
-                取消
-              </button>
+              <button onClick={cancelEdit} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
               <button onClick={savePool} disabled={busy === 'save'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">
-                {busy === 'save' ? '保存中…' : editing ? '保存修改' : '创建池'}
+                {busy === 'save' ? t('保存中…') : editing ? t('保存修改') : t('创建池')}
               </button>
             </div>
           </div>
@@ -381,7 +368,7 @@ git clone https://github.com/net4people/bbs
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowSettings(false)}>
           <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-100">高级功能</h3>
+              <h3 className="text-sm font-semibold text-gray-100">{t('高级功能')}</h3>
               <button onClick={() => setShowSettings(false)} className="text-gray-500 hover:text-gray-300">
                 <X className="h-4 w-4" />
               </button>
@@ -390,16 +377,14 @@ git clone https://github.com/net4people/bbs
             {/* 批量导入 */}
             <div className="mb-4 rounded-lg border border-gray-800 p-4">
               <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-                <Upload className="h-4 w-4" />
-                批量导入
-                <span className="text-xs font-normal text-gray-500">每行一个代理，各自生成一个池</span>
+                <Upload className="h-4 w-4" />{t('批量导入')}<span className="text-xs font-normal text-gray-500">{t('每行一个代理，各自生成一个池')}</span>
               </div>
               <div className="space-y-2">
                 <div className="flex gap-2">
                   <input
                     value={impName}
                     onChange={e => setImpName(e.target.value)}
-                    placeholder="池名前缀（如 机场A）"
+                    placeholder={t('池名前缀（如 机场A）')}
                     className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
                   />
                   <select
@@ -415,7 +400,7 @@ git clone https://github.com/net4people/bbs
                   value={impText}
                   onChange={e => setImpText(e.target.value)}
                   rows={4}
-                  placeholder={'每行一个代理：\nhost:port:user:pass\nhost:port\nsocks5://host:port\n# 注释行忽略'}
+                  placeholder={t('每行一个代理：\nhost:port:user:pass\nhost:port\nsocks5://host:port\n# 注释行忽略')}
                   className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs"
                 />
                 <button
@@ -424,7 +409,7 @@ git clone https://github.com/net4people/bbs
                   className="inline-flex items-center gap-1 rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  {busy === 'import' ? '导入中…' : '批量导入'}
+                  {busy === 'import' ? t('导入中…') : t('批量导入')}
                 </button>
               </div>
             </div>
@@ -432,87 +417,67 @@ git clone https://github.com/net4people/bbs
             {/* mihomo 同步 */}
             <div className="rounded-lg border border-gray-800 p-4">
               <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-                <ChevronDown className="h-4 w-4" />
-                mihomo 同步
-                <button
+                <ChevronDown className="h-4 w-4" />{t('mihomo 同步')}<button
                   onClick={() => setShowMihomoHelp(!showMihomoHelp)}
                   className="ml-auto text-xs text-gray-500 hover:text-gray-300"
                 >
-                  {showMihomoHelp ? '收起教程' : '怎么配置？'}
+                  {showMihomoHelp ? t('收起教程') : t('怎么配置？')}
                 </button>
               </div>
               {showMihomoHelp && (
                 <div className="mb-4 rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-3">
-                  <p><strong className="text-gray-300">工作原理</strong>：myrelay 扫描 mihomo 配置里的 <code className="rounded bg-gray-900 px-1">listeners</code> 块，把每个 listener 导入为一个代理池。</p>
+                  <p><strong className="text-gray-300">{t('工作原理')}</strong>{t('：myrelay 扫描 mihomo 配置里的')}<code className="rounded bg-gray-900 px-1">listeners</code>{t('块，把每个 listener 导入为一个代理池。')}</p>
                   <div>
-                    <p className="text-gray-500 mb-1">1. 在 mihomo 配置文件（如 <code className="rounded bg-gray-900 px-1">/etc/mihomo/config.yaml</code>）里添加 listeners：</p>
+                    <p className="text-gray-500 mb-1">{t('1. 在 mihomo 配置文件（如')}<code className="rounded bg-gray-900 px-1">/etc/mihomo/config.yaml</code>{t('）里添加 listeners：')}</p>
                     <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{`listeners:
-  - name: 香港节点
-    type: http
-    port: 7891
-    proxy: 香港节点名
-  - name: 日本节点
-    type: http
-    port: 7892
-    proxy: 日本节点名`}
+{t(`listeners:\n  - name: 香港节点\n    type: http\n    port: 7891\n    proxy: 香港节点名\n  - name: 日本节点\n    type: http\n    port: 7892\n    proxy: 日本节点名`)}
                     </pre>
                   </div>
                   <div>
-                    <p className="text-gray-500 mb-1">2. <code className="rounded bg-gray-900 px-1">proxy</code> 填 mihomo 里的节点名或 proxy-group 名：</p>
+                    <p className="text-gray-500 mb-1">2. <code className="rounded bg-gray-900 px-1">proxy</code>{t('填 mihomo 里的节点名或 proxy-group 名：')}</p>
                     <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{`# 引用单个节点
-proxy: 🇭🇰 香港01
-
-# 引用 proxy-group（推荐，订阅更新自动跟随）
-proxy: 机场A-全部`}
+{t(`# 引用单个节点\nproxy: 🇭🇰 香港01\n\n# 引用 proxy-group（推荐，订阅更新自动跟随）\nproxy: 机场A-全部`)}
                     </pre>
                   </div>
                   <div>
-                    <p className="text-gray-500 mb-1">3. 重启 mihomo：</p>
+                    <p className="text-gray-500 mb-1">{t('3. 重启 mihomo：')}</p>
                     <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{`sudo systemctl restart mihomo
-# 或
-pkill mihomo && mihomo -d /etc/mihomo &`}
+{t(`sudo systemctl restart mihomo\n# 或\npkill mihomo && mihomo -d /etc/mihomo &`)}
                     </pre>
                   </div>
                   <div>
-                    <p className="text-gray-500 mb-1">4. 回到 myrelay，点击下方「同步」按钮：</p>
-                    <p className="text-gray-500">每个 listener 会变成一个代理池，端口和名称保持一致。</p>
+                    <p className="text-gray-500 mb-1">{t('4. 回到 myrelay，点击下方「同步」按钮：')}</p>
+                    <p className="text-gray-500">{t('每个 listener 会变成一个代理池，端口和名称保持一致。')}</p>
                   </div>
                   <div className="border-t border-gray-700 pt-2">
-                    <p className="text-gray-500"><strong className="text-gray-300">订阅更新怎么办？</strong></p>
-                    <p className="text-gray-500 mt-1">listener 的 <code className="rounded bg-gray-900 px-1">proxy</code> 指向 proxy-group 名称（不指向具体节点），订阅更新节点列表时，proxy-group 自动获得新节点，listener 端口不变，myrelay 无需重新同步。</p>
+                    <p className="text-gray-500"><strong className="text-gray-300">{t('订阅更新怎么办？')}</strong></p>
+                    <p className="text-gray-500 mt-1">{t('listener 的')}<code className="rounded bg-gray-900 px-1">proxy</code> 指向 proxy-group 名称（不指向具体节点），订阅更新节点列表时，proxy-group 自动获得新节点，listener 端口不变，myrelay 无需重新同步。</p>
                   </div>
                   <div className="border-t border-gray-700 pt-2">
-                    <p className="text-gray-500"><strong className="text-gray-300">批量生成 listeners</strong></p>
+                    <p className="text-gray-500"><strong className="text-gray-300">{t('批量生成 listeners')}</strong></p>
                     <p className="text-gray-500 mt-1">如果订阅有几十个节点，手动写 listeners 太麻烦。可以用 mihomo API 批量生成：</p>
                     <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{`# 从 mihomo API 拿所有节点
-curl http://127.0.0.1:9090/providers/proxies
-
-# 用脚本生成 listeners 配置
-# 见 docs/mihomo-sync.md`}
+{t(`# 从 mihomo API 拿所有节点\ncurl http://127.0.0.1:9090/providers/proxies\n\n# 用脚本生成 listeners 配置\n# 见 docs/mihomo-sync.md`)}
                     </pre>
                   </div>
                 </div>
               )}
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <label className="w-24 shrink-0 text-xs text-gray-400">来源模式</label>
+                  <label className="w-24 shrink-0 text-xs text-gray-400">{t('来源模式')}</label>
                   <select
                     value={syncCfg.mode}
                     onChange={e => setSync('mode', e.target.value)}
                     className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
                   >
-                    <option value="file">本地文件</option>
+                    <option value="file">{t('本地文件')}</option>
                     <option value="url">HTTP URL</option>
                     <option value="api">REST API</option>
                   </select>
                 </div>
                 {syncCfg.mode === 'file' && (
                   <div className="flex items-center gap-2">
-                    <label className="w-24 shrink-0 text-xs text-gray-400">文件路径</label>
+                    <label className="w-24 shrink-0 text-xs text-gray-400">{t('文件路径')}</label>
                     <input
                       value={syncCfg.path}
                       onChange={e => setSync('path', e.target.value)}
@@ -535,7 +500,7 @@ curl http://127.0.0.1:9090/providers/proxies
                 {syncCfg.mode === 'api' && (
                   <>
                     <div className="flex items-center gap-2">
-                      <label className="w-24 shrink-0 text-xs text-gray-400">控制器</label>
+                      <label className="w-24 shrink-0 text-xs text-gray-400">{t('控制器')}</label>
                       <input
                         value={syncCfg.controller}
                         onChange={e => setSync('controller', e.target.value)}
@@ -556,7 +521,7 @@ curl http://127.0.0.1:9090/providers/proxies
                   </>
                 )}
                 <div className="flex items-center gap-2">
-                  <label className="w-24 shrink-0 text-xs text-gray-400">出口主机</label>
+                  <label className="w-24 shrink-0 text-xs text-gray-400">{t('出口主机')}</label>
                   <input
                     value={syncCfg.host}
                     onChange={e => setSync('host', e.target.value)}
@@ -565,11 +530,11 @@ curl http://127.0.0.1:9090/providers/proxies
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="w-24 shrink-0 text-xs text-gray-400">池名前缀</label>
+                  <label className="w-24 shrink-0 text-xs text-gray-400">{t('池名前缀')}</label>
                   <input
                     value={syncCfg.prefix}
                     onChange={e => setSync('prefix', e.target.value)}
-                    placeholder="可选，如 家宽-"
+                    placeholder={t('可选，如 家宽-')}
                     className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
                   />
                 </div>
@@ -578,7 +543,7 @@ curl http://127.0.0.1:9090/providers/proxies
                   disabled={busy === 'sync'}
                   className="rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50"
                 >
-                  {busy === 'sync' ? '同步中…' : '同步'}
+                  {busy === 'sync' ? t('同步中…') : t('同步')}
                 </button>
               </div>
             </div>

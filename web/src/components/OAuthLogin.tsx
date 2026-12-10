@@ -1,3 +1,4 @@
+import { useApp } from '@/ThemeProvider'
 import { useState } from 'react'
 import { api } from '@/lib/api'
 
@@ -22,6 +23,7 @@ export default function OAuthLogin({
   region?: string
   onDone?: () => void
 }) {
+  const { t } = useApp()
   const [phase, setPhase] = useState<'idle' | 'started' | 'polling' | 'done'>('idle')
   const [url, setUrl] = useState('')
   const [handle, setHandle] = useState('')
@@ -76,31 +78,27 @@ export default function OAuthLogin({
 
   return (
     <div className="rounded-lg border border-gray-800 bg-gray-900/40 p-3">
-      <div className="mb-2 text-xs font-semibold text-gray-300">浏览器登录（免下载客户端）</div>
+      <div className="mb-2 text-xs font-semibold text-gray-300">{t('浏览器登录（免下载客户端）')}</div>
 
       {phase === 'idle' && (
         <button
           type="button"
           onClick={() => void start()}
           className="rounded bg-emerald-700 px-2 py-1 text-xs text-white hover:bg-emerald-600"
-        >
-          浏览器登录
-        </button>
+        >{t('浏览器登录')}</button>
       )}
 
       {phase !== 'idle' && (
         <div className="space-y-2">
           {url && (
             <div className="break-all rounded bg-gray-950/60 px-2 py-1 text-[11px] text-emerald-300">
-              <a href={url} target="_blank" rel="noreferrer" className="underline">打开授权页面 ↗</a>
+              <a href={url} target="_blank" rel="noreferrer" className="underline">{t('打开授权页面 ↗')}</a>
               <div className="mt-1 select-all text-gray-500">{url}</div>
             </div>
           )}
           {templateType === 'trae' && (
             <div>
-              <label className="mb-1 block text-[11px] text-gray-500">
-                浏览器跳到 127.0.0.1 打不开时，把地址栏整条 URL 粘到这里
-              </label>
+              <label className="mb-1 block text-[11px] text-gray-500">{t('浏览器跳到 127.0.0.1 打不开时，把地址栏整条 URL 粘到这里')}</label>
               <input
                 value={callbackUrl}
                 onChange={e => setCallbackUrl(e.target.value)}
@@ -116,16 +114,14 @@ export default function OAuthLogin({
               onClick={() => void poll()}
               className="rounded bg-emerald-700 px-2 py-1 text-xs text-white hover:bg-emerald-600 disabled:opacity-50"
             >
-              {phase === 'polling' ? '取票中…' : '完成取票'}
+              {phase === 'polling' ? t('取票中…') : t('完成取票')}
             </button>
             {phase !== 'done' && (
               <button
                 type="button"
                 onClick={() => void cancel()}
                 className="rounded bg-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-600"
-              >
-                取消
-              </button>
+              >{t('取消')}</button>
             )}
           </div>
           {msg && <div className="text-[11px] text-gray-400">{msg}</div>}

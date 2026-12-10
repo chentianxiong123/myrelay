@@ -16,9 +16,9 @@ export function ThemeLanguageToggle() {
       <button
         onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
         className="rounded-lg px-2 py-2 text-xs font-semibold text-gray-400 hover:bg-gray-800 hover:text-gray-200 transition-colors"
-        title={lang === 'zh' ? 'Switch to English' : '切换到中文'}
+        title={lang === 'zh' ? 'Switch to English' : t('切换到中文')}
       >
-        {lang === 'zh' ? 'EN' : '中文'}
+        {lang === 'zh' ? 'EN' : t('中文')}
       </button>
     </div>
   )
