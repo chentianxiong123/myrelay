@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath } from "./monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -284,6 +284,7 @@ export function createServer(cfg: AppConfig) {
     },
   }];
 
+  logSystem("startup", `myrelay started, port=${cfg.port ?? 8787}, instances=${cfg.instances?.length ?? 0}, pools=${Object.keys(cfg.proxyPools ?? {}).length}`);
   const server = Bun.serve({
     hostname: liveCfg.bind,
     port: liveCfg.port,
@@ -442,6 +443,7 @@ export function createServer(cfg: AppConfig) {
           });
         }
         if (path === "/api/proxy-pool/sync-mihomo") {
+      logSystem("mihomo_sync", `mode=${body.mode ?? "unknown"}`);
           try {
             const raw = JSON.parse(readFileSync(join(projectRoot(), "config.json"), "utf8"));
             const s = raw["mihomoSync"] ?? {};
@@ -653,10 +655,12 @@ export function createServer(cfg: AppConfig) {
           const normUrl = (u: any) => String(u ?? "").trim();
 
           if (path === "/api/proxy-pool/delete") {
+      logSystem("pool_delete", `pool=${body.name ?? "unknown"}`);
             const bound = (raw.instances ?? []).filter((i: any) => i?.proxyPool === name).length;
             if (bound > 0) return json(409, { error: "pool in use", bound, hint: `还有 ${bound} 个实例在用「${name}」，先改掉它们再删` });
             delete raw.proxyPools[name];
           } else if (path === "/api/proxy-pool/save") {
+      logSystem("pool_save", `pool=${body.name ?? "unknown"}`);
             const proxyUrl = normUrl(body.proxyUrl);
             if (!proxyUrl) return json(400, { error: "proxy url required" });
             raw.proxyPools[name] = {
@@ -727,6 +731,7 @@ export function createServer(cfg: AppConfig) {
       // 配置保存在 config.json 的 mihomoSync 段（secret 随配置存，不回显给前端）。
       // 池名 = listener.proxy（节点名），URL = http://<host>:<listener.port>。host 默认 127.0.0.1，可配（mihomo 不在本机时用它的 LAN IP）。
       if (req.method === "POST" && path === "/api/proxy-pool/sync-mihomo") {
+      logSystem("mihomo_sync", `mode=${body.mode ?? "unknown"}`);
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
         const cfgPath = join(projectRoot(), "config.json");
@@ -1193,6 +1198,7 @@ export function createServer(cfg: AppConfig) {
           raw.instances.push(instance);
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
+        logSystem("instance_add", `instance=${body.name ?? body.id ?? "unknown"}`);
           return json(200, { ok: true, id, note: "已热重载生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
@@ -1209,6 +1215,7 @@ export function createServer(cfg: AppConfig) {
           if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           reloadRuntime();
+        logSystem("instance_delete", `instance=${body.id ?? "unknown"}`);
           return json(200, { ok: true, note: "已热重载生效" });
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }

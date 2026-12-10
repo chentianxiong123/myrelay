@@ -57,12 +57,14 @@ const LOG_DIR = () => customLogPath ? join(projectRoot(), customLogPath) : join(
 const ERROR_LOG = () => join(LOG_DIR(), "errors.log");
 const SYSTEM_LOG = () => join(LOG_DIR(), "system.log");
 
-/** 记录系统事件日志（启动、配置变更、Provider 更新等）。 */
-export function logSystem(event: string, details?: string): void {
+/** 记录系统事件日志。level: info=关键事件, debug=详细事件。受日志等级阈值控制。 */
+export function logSystem(event: string, details?: string, level: LogLevel = "info"): void {
+  if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
   try {
     mkdirSync(LOG_DIR(), { recursive: true });
     const ts = new Date().toISOString();
-    const line = `${ts} [SYSTEM] ${event}${details ? " " + details : ""}\n`;
+    const tag = level === "debug" ? "DEBUG" : "SYSTEM";
+    const line = `${ts} [${tag}] ${event}${details ? " " + details : ""}\n`;
     appendFileSync(SYSTEM_LOG(), line);
   } catch {}
 }
@@ -139,9 +141,12 @@ export function record(status: number, provider: string, error?: string, instanc
   for (const k of blocks.keys()) if (k < cutoff) blocks.delete(k);
 
   if (failed) {
+    const errLevel = levelForStatus(status);
+    if (LEVEL_ORDER[errLevel] > LEVEL_ORDER[logLevel]) return; // 低于阈值：不落盘
     try {
       ensureDir();
-      appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} instance=${instanceId ?? "-"} error=${error ?? ""}\n`);
+      const detail = logLevel === "debug" ? ` url=${url ?? ""} latency=${latencyMs}ms` : "";
+      appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} instance=${instanceId ?? "-"} error=${error ?? ""}${detail}\n`);
     } catch { /* ignore */ }
   }
 }
@@ -183,8 +188,9 @@ export function logRequest(status: number, model: string, instanceId: string, la
       }
     } catch { /* 不存在/重命名失败则忽略 */ }
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
+    const debugDetail = logLevel === "debug" ? ` error=${error ?? "-"}` : "";
     appendFileSync(REQUEST_LOG(),
-      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}\n`);
+      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}${debugDetail}\n`);
   } catch { /* 日志失败不影响转发 */ }
 }
 
