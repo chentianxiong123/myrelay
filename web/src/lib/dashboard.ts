@@ -39,13 +39,14 @@ export function splitWindowMinutes(totalMinutes: number): { hours: number; minut
   return { hours: Math.floor(safe / 60), minutes: safe % 60 };
 }
 
-/** 近 3 小时 20 分 / 近 200 分钟，避免出现 “近 3 小时 0 分”。 */
-export function windowLabel(totalMinutes: number): string {
-  if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return '暂无流量';
-  const { hours, minutes } = splitWindowMinutes(totalMinutes);
-  if (hours === 0) return `近 ${minutes} 分钟`;
-  if (minutes === 0) return `近 ${hours} 小时`;
-  return `近 ${hours} 小时 ${minutes} 分`;
+/** 近 3 小时 20 分 / 近 200 分钟，避免出现 “近 3 小时 0 分”。t 可选：渲染层传翻译函数。 */
+export function windowLabel(totalMinutes: number, t?: (s: string) => string): string {
+  const tr = t ?? ((s: string) => s)
+  if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return tr('暂无流量')
+  const { hours, minutes } = splitWindowMinutes(totalMinutes)
+  if (hours === 0) return `${tr('近')} ${minutes} ${tr('分钟')}`
+  if (minutes === 0) return `${tr('近')} ${hours} ${tr('小时')}`
+  return `${tr('近')} ${hours} ${tr('小时')} ${minutes} ${tr('分')}`
 }
 
 /** 易读刻度阶梯：比 1/2/5 更细，避免峰值 112 被抬到 200。 */

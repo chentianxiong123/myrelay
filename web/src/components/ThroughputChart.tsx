@@ -1,3 +1,4 @@
+import { useApp } from '@/ThemeProvider'
 import { useMemo, useState } from 'react'
 import type { StatusBlock } from '@/lib/types'
 import { axisMax, bucketStartLabel, windowLabel } from '@/lib/dashboard'
@@ -11,6 +12,7 @@ interface Props {
 
 /** 成功/失败堆叠柱状图。数据只来自内存计数器，不统计用量。 */
 export function ThroughputChart({ blocks, blockMinutes }: Props) {
+  const { t } = useApp()
   const [active, setActive] = useState<number | null>(null)
 
   const peakTotal = useMemo(
@@ -29,7 +31,7 @@ export function ThroughputChart({ blocks, blockMinutes }: Props) {
   if (!blocks.length) {
     return (
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-6 text-center">
-        <p className="text-sm text-gray-300">暂无流量数据</p>
+        <p className="text-sm text-gray-300">{t('暂无流量数据')}</p>
       </div>
     )
   }
@@ -38,14 +40,12 @@ export function ThroughputChart({ blocks, blockMinutes }: Props) {
     <figure className="flex flex-col gap-4">
       <figcaption className="flex flex-wrap items-center gap-6 text-xs text-gray-400">
         <span className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-sm bg-emerald-400" aria-hidden="true" />
-          成功 <b className="tabular-nums text-gray-200">{totalSuccess.toLocaleString()}</b>
+          <span className="h-2.5 w-2.5 rounded-sm bg-emerald-400" aria-hidden="true" />{t('成功')}<b className="tabular-nums text-gray-200">{totalSuccess.toLocaleString()}</b>
         </span>
         <span className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-sm bg-rose-400" aria-hidden="true" />
-          失败 <b className="tabular-nums text-gray-200">{totalFailure.toLocaleString()}</b>
+          <span className="h-2.5 w-2.5 rounded-sm bg-rose-400" aria-hidden="true" />{t('失败')}<b className="tabular-nums text-gray-200">{totalFailure.toLocaleString()}</b>
         </span>
-        <span className="text-gray-500">共 {total.toLocaleString()} 次 · {windowLabel(blocks.length * blockMinutes)}</span>
+        <span className="text-gray-500">{t('共')}{total.toLocaleString()}{t('次 ·')}{windowLabel(blocks.length * blockMinutes, t)}</span>
       </figcaption>
 
       <div className="flex gap-2 pt-6">
@@ -75,7 +75,7 @@ export function ThroughputChart({ blocks, blockMinutes }: Props) {
           <div
             className="absolute inset-0 flex items-end gap-0.5"
             role="img"
-            aria-label={`${windowLabel(blocks.length * blockMinutes)}：成功 ${totalSuccess} 次，失败 ${totalFailure} 次`}
+            aria-label={`${windowLabel(blocks.length * blockMinutes, t)}${t('：成功 ')}${totalSuccess}${t(' 次，失败 ')}${totalFailure}${t(' 次')}`}
             onMouseLeave={() => setActive(null)}
           >
             {blocks.map((b, i) => {
@@ -83,7 +83,7 @@ export function ThroughputChart({ blocks, blockMinutes }: Props) {
               const successPct = (b.success / scaleMax) * 100
               const failurePct = (b.failure / scaleMax) * 100
               const label = bucketStartLabel(b.start, i, blocks.length, blockMinutes)
-              const tooltip = `${label} · 成功 ${b.success} / 失败 ${b.failure}`
+              const tooltip = `${label}${t(' · 成功 ')}${b.success}${t(' / 失败 ')}${b.failure}`
               return (
                 <div
                   key={b.start}

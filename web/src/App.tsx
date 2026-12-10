@@ -20,12 +20,14 @@ function pageFromHash(): Page {
 }
 
 import { ToastContainer } from '@/components/Toast'
+import { useApp } from '@/ThemeProvider'
 
 export default function App() {
+  const { t } = useApp()
   const [page, setPage] = useState<Page>(pageFromHash)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === '1')
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [health, setHealth] = useState<{ ok: boolean; text: string }>({ ok: false, text: '连接中...' })
+  const [health, setHealth] = useState<{ ok: boolean; text: string }>({ ok: false, text: t('连接中...') })
   const [session, setSession] = useState<{ loginEnabled: boolean; authed: boolean } | null>(null)
   const [upgHint, setUpgHint] = useState<{ commit: string; latest: string } | null>(null)
 
@@ -37,8 +39,8 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    api.getStats().then(() => setHealth({ ok: true, text: '在线' }))
-      .catch(e => setHealth({ ok: false, text: `离线: ${e.message}` }))
+    api.getStats().then(() => setHealth({ ok: true, text: t('在线') }))
+      .catch(e => setHealth({ ok: false, text: `${t('离线')}: ${e.message}` }))
   }, [])
 
   useEffect(() => {
@@ -84,7 +86,7 @@ export default function App() {
 
   if (session && session.loginEnabled && !session.authed) {
     return (
-      <Suspense fallback={<div className="flex h-svh items-center justify-center bg-gray-950 text-sm text-gray-500">加载中…</div>}>
+      <Suspense fallback={<div className="flex h-svh items-center justify-center bg-gray-950 text-sm text-gray-500">{t('加载中…')}</div>}>
         <LoginScreen onAuthed={() => setSession(s => (s ? { ...s, authed: true } : s))} />
       </Suspense>
     )
@@ -116,7 +118,7 @@ export default function App() {
         />
 
         <main className="min-h-0 min-w-0 flex-1 overflow-hidden p-4 md:p-6">
-          <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">加载中…</div>}>
+          <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-gray-500">{t('加载中…')}</div>}>
             {page === 'dashboard' && <Dashboard onNavigate={navigate} />}
             {page === 'providers' && <Providers />}
             {page === 'search' && <SearchPage />}

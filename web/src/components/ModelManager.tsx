@@ -1,3 +1,4 @@
+import { useApp } from '@/ThemeProvider'
 import { toast } from '@/components/Toast'
 import { useMemo, useState } from 'react'
 import { Radar, Search, Loader2, Check, X, Plus, FlaskConical, Save } from 'lucide-react'
@@ -27,6 +28,7 @@ export default function ModelManager({
   initialPrompt: string
   pools: Record<string, { proxyUrl: string; isActive: boolean; }>
 }) {
+  const { t } = useApp()
   const [draft, setDraft] = useState<Record<string, any>>({ ...instance })
   const [loading, setLoading] = useState(false)
   const [probeEgress, setProbeEgress] = useState('local:auto')
@@ -71,6 +73,7 @@ export default function ModelManager({
   }
 
   const fetchModels = async () => {
+  const { t } = useApp()
     setLoading(true); setResult(null)
     try {
       const r = await api.probeModels(instance.id, {
@@ -169,7 +172,7 @@ export default function ModelManager({
     <Dialog open onClose={onClose} width="max-w-3xl" zIndex={60}>
       <div className="flex items-start justify-between mb-4">
         <div>
-          <h2 className="text-lg font-bold">上游模型管理</h2>
+          <h2 className="text-lg font-bold">{t('上游模型管理')}</h2>
           <div className="text-xs text-gray-500 mt-1">
             {instance.name || instance.id} · {instance.template}
           </div>
@@ -183,12 +186,12 @@ export default function ModelManager({
           value={probeEgress}
           onChange={e => setProbeEgress(e.target.value)}
           className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300"
-          title="探测时使用的出口（默认本机直连）"
+          title={t('探测时使用的出口（默认本机直连）')}
         >
-          <option value="local:ipv4">本机直连（IPv4）</option>
-          <option value="local:ipv6">本机直连（IPv6）</option>
-          <option value="local:auto">本机直连（自动）</option>
-          <option value="ech">ECH 直连（DoH）</option>
+          <option value="local:ipv4">{t('本机直连（IPv4）')}</option>
+          <option value="local:ipv6">{t('本机直连（IPv6）')}</option>
+          <option value="local:auto">{t('本机直连（自动）')}</option>
+          <option value="ech">{t('ECH 直连（DoH）')}</option>
           {Object.entries(pools).map(([name, pool]: [string, any]) => (
             <option key={name} value={name} disabled={pool.isActive === false}>
               {name}
@@ -198,19 +201,17 @@ export default function ModelManager({
         <button onClick={fetchModels} disabled={loading}
           className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded flex items-center gap-1.5">
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
-          {loading ? '探测中…' : result?.ok ? '重新探测' : '探测上游模型'}
+          {loading ? t('探测中…') : result?.ok ? t('重新探测') : t('探测上游模型')}
         </button>
         {result?.url && (
           <span className="text-xs text-gray-500 font-mono truncate">{result.url}</span>
         )}
-        <span className="ml-auto text-xs text-gray-400 whitespace-nowrap" title={`模板原有 ${configured.length} 个模型`}>
-          已选 {selected.length} 个
-        </span>
+        <span className="ml-auto text-xs text-gray-400 whitespace-nowrap" title={`${t('模板原有 ')}${configured.length}${t(' 个模型')}`}>{t('已选')}{selected.length}{t('个')}</span>
       </div>
 
       {result && !result.ok && (
         <div className="mb-3 p-3 rounded bg-red-500/10 border border-red-500/30 text-sm text-red-300">
-          {result.unsupported ? '提示：' : '探测失败：'}{result.error}
+          {result.unsupported ? t('提示：') : t('探测失败：')}{result.error}
           {result.status ? <span className="text-gray-500 ml-2">HTTP {result.status}</span> : null}
         </div>
       )}
@@ -219,32 +220,32 @@ export default function ModelManager({
       <div className="mb-3 rounded border border-gray-700 bg-gray-800/40 p-3">
         <div className="mb-2 flex items-center gap-2">
           <FlaskConical className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-semibold text-gray-300">测试模型</span>
-          <span className="text-[11px] text-gray-600">走真实链路 · 不记统计 / 不触发冷却</span>
+          <span className="text-xs font-semibold text-gray-300">{t('测试模型')}</span>
+          <span className="text-[11px] text-gray-600">{t('走真实链路 · 不记统计 / 不触发冷却')}</span>
           <button onClick={savePrompt} disabled={prompt === savedPrompt}
             className="ml-auto inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 disabled:opacity-40">
-            <Save className="w-3 h-3" />{prompt === savedPrompt ? '话术已存' : '存为默认话术'}
+            <Save className="w-3 h-3" />{prompt === savedPrompt ? t('话术已存') : t('存为默认话术')}
           </button>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <select value={testModelId} onChange={e => { setTestModelId(e.target.value); setTestResult(null) }}
             className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-emerald-300 font-mono sm:w-64">
-            <option value="">选择要测试的模型…</option>
+            <option value="">{t('选择要测试的模型…')}</option>
             {allModels.map(m => <option key={m} value={m}>{m}</option>)}
           </select>
           <button onClick={runTest} disabled={!testModelId || testing}
             className="inline-flex items-center justify-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-500 disabled:opacity-50">
             {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
-            {testing ? '测试中…' : '发送测试'}
+            {testing ? t('测试中…') : t('发送测试')}
           </button>
         </div>
-        <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={2} placeholder="手配要发送的话…"
+        <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={2} placeholder={t('手配要发送的话…')}
           className="mt-2 w-full resize-y rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm text-gray-200" />
         {testMsg && <div className="mt-1 text-[11px] text-gray-400">{testMsg}</div>}
         {testResult && (
           <div className="mt-2 rounded border border-gray-700 bg-gray-900/60 p-2 text-xs">
             <div className="mb-1 flex flex-wrap items-center gap-3">
-              <span className={testResult.ok ? 'text-emerald-400' : 'text-red-400'}>{testResult.ok ? '成功' : '失败'}</span>
+              <span className={testResult.ok ? 'text-emerald-400' : 'text-red-400'}>{testResult.ok ? t('成功') : t('失败')}</span>
               <span className="text-gray-400">HTTP {testResult.status}</span>
               <span className="text-gray-400">{testResult.elapsedMs} ms</span>
               <span className="font-mono text-gray-500">{testModelId}</span>
@@ -260,27 +261,26 @@ export default function ModelManager({
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
           <input value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="搜索模型…"
+            placeholder={t('搜索模型…')}
             className="w-full bg-gray-800 border border-gray-700 rounded pl-8 pr-2 py-1.5 text-sm" />
         </div>
         <button onClick={() => setSelected(s => [...new Set([...s, ...(result?.models ?? [])])])} disabled={!result?.ok}
-          title="选择上游探测到的全部模型"
-          className="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded">全选上游</button>
+          title={t('选择上游探测到的全部模型')}
+          className="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded">{t('全选上游')}</button>
         <button onClick={() => setSelected([])} disabled={!selected.length}
-          title="至少保留一个模型"
-          className="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded">清空</button>
+          title={t('至少保留一个模型')}
+          className="px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-50 rounded">{t('清空')}</button>
       </div>
 
       {/* 手动添加（无需删除按钮：取消勾选 + 保存即移除） */}
       <div className="flex items-center gap-2 mb-3">
         <input value={manual} onChange={e => setManual(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addManual() } }}
-          placeholder="手动添加模型名（上游没列出的也能加）"
+          placeholder={t('手动添加模型名（上游没列出的也能加）')}
           className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
         <button onClick={addManual} disabled={!manual.trim()}
           className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 disabled:opacity-50 rounded flex items-center gap-1">
-          <Plus className="w-4 h-4" />添加
-        </button>
+          <Plus className="w-4 h-4" />{t('添加')}</button>
       </div>
 
       {/* 模型清单：勾选即增删，保存生效 */}
@@ -300,7 +300,7 @@ export default function ModelManager({
                   </span>
                   <button onClick={() => toggleGroup(g.models)}
                     className="px-2 py-0.5 text-xs bg-gray-700 hover:bg-gray-600 rounded">
-                    {allSel ? '取消' : '全选'}
+                    {allSel ? t('取消') : t('全选')}
                   </button>
                 </div>
               </div>
@@ -309,7 +309,7 @@ export default function ModelManager({
                   const on = selected.includes(m)
                   return (
                     <button key={m} onClick={() => toggle(m)}
-                      title={on ? '取消勾选（保存后移出清单）' : '勾选（保存后加入清单）'}
+                      title={on ? t('取消勾选（保存后移出清单）') : t('勾选（保存后加入清单）')}
                       className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs text-left font-mono min-w-0 ${
                         on ? 'bg-emerald-600/20 text-emerald-300' : 'bg-gray-800/50 text-gray-400 hover:bg-gray-800'
                       }`}>
@@ -328,16 +328,16 @@ export default function ModelManager({
         })}
         {filtered.length === 0 && (
           <div className="text-center text-gray-500 text-sm py-6">
-            {configured.length === 0 ? '还没有模型，探测上游或手动添加。' : '没有匹配的模型'}
+            {configured.length === 0 ? t('还没有模型，探测上游或手动添加。') : t('没有匹配的模型')}
           </div>
         )}
       </div>
 
       <div className="flex gap-2 justify-end mt-4 pt-4 border-t border-gray-800">
-        <button onClick={onClose} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm">取消</button>
+        <button onClick={onClose} className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm">{t('取消')}</button>
         <button onClick={save} disabled={!canSave}
           className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded text-sm">
-          {saving ? '保存中…' : `保存 ${selected.length} 个模型`}
+          {saving ? t('保存中…') : `${t('保存')} ${selected.length} ${t('个模型')}`}
         </button>
       </div>
     </Dialog>

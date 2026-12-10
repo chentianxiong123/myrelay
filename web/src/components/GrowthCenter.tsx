@@ -1,3 +1,4 @@
+import { useApp } from '@/ThemeProvider'
 import { useState } from 'react'
 import { api } from '@/lib/api'
 
@@ -34,6 +35,7 @@ export default function GrowthCenter({
   actions: TemplateAction[]
   onDone?: () => void
 }) {
+  const { t } = useApp()
   const [busy, setBusy] = useState<string | null>(null)
   const [results, setResults] = useState<Record<string, any>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -80,7 +82,7 @@ export default function GrowthCenter({
 
   return (
     <div className="rounded-lg border border-gray-800 bg-gray-900/40 p-3">
-      <div className="mb-2 text-xs font-semibold text-gray-300">成长中心（签到 / 积分 / 额度）</div>
+      <div className="mb-2 text-xs font-semibold text-gray-300">{t('成长中心（签到 / 积分 / 额度）')}</div>
 
       {ordered.map(([group, list]) => (
         <div key={group} className="mb-2 last:mb-0">
@@ -97,9 +99,9 @@ export default function GrowthCenter({
                     ? 'rounded bg-amber-700 px-2 py-1 text-xs text-white hover:bg-amber-600 disabled:opacity-50'
                     : 'rounded bg-emerald-700 px-2 py-1 text-xs text-white hover:bg-emerald-600 disabled:opacity-50'
                 }
-                title={a.mutating ? '写操作：会真实领取奖励' : '查询'}
+                title={a.mutating ? t('写操作：会真实领取奖励') : t('查询')}
               >
-                {busy === a.name ? '处理中…' : a.label}
+                {busy === a.name ? t('处理中…') : a.label}
               </button>
             ))}
           </div>
@@ -117,7 +119,7 @@ export default function GrowthCenter({
 
       {paramFor && (
         <div className="mt-3 rounded border border-gray-700 bg-gray-800 p-2">
-          <div className="mb-1 text-xs text-gray-300">{paramFor.action.label} — 参数</div>
+          <div className="mb-1 text-xs text-gray-300">{paramFor.action.label}{t('— 参数')}</div>
           {paramFor.action.params!.map(p => (
             <input
               key={p.key}
@@ -135,16 +137,12 @@ export default function GrowthCenter({
               disabled={busy !== null}
               onClick={() => void run(paramFor.action, paramFor.values)}
               className="rounded bg-emerald-700 px-2 py-1 text-xs text-white hover:bg-emerald-600 disabled:opacity-50"
-            >
-              执行
-            </button>
+            >{t('执行')}</button>
             <button
               type="button"
               onClick={() => setParamFor(null)}
               className="rounded bg-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-600"
-            >
-              取消
-            </button>
+            >{t('取消')}</button>
           </div>
         </div>
       )}
@@ -154,13 +152,14 @@ export default function GrowthCenter({
 
 /** 结果展示：优先挑「人话字段」，其余折叠成 JSON */
 function ResultBox({ label, value }: { label: string; value: any }) {
+  const { t } = useApp()
   const summary = summarize(value)
   return (
     <div className="mt-1 rounded bg-gray-950/60 px-2 py-1 text-[11px] text-gray-300">
       <span className="text-gray-500">{label}：</span>
       {summary ? <span className="ml-1 text-emerald-300">{summary}</span> : null}
       <details className="mt-1">
-        <summary className="cursor-pointer text-gray-500 hover:text-gray-400">原始数据</summary>
+        <summary className="cursor-pointer text-gray-500 hover:text-gray-400">{t('原始数据')}</summary>
         <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] text-gray-400">
           {JSON.stringify(value, null, 2)}
         </pre>

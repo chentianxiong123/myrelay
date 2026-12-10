@@ -9,6 +9,7 @@ import { api } from '@/lib/api'
 import type { ConfigResponse } from '@/lib/types'
 
 export default function SettingsPage() {
+  const { t } = useApp()
   const { theme, setTheme, lang, setLang } = useApp()
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
   const [msg, setMsg] = useState('')
@@ -135,6 +136,7 @@ export default function SettingsPage() {
   }, [currentStats?.blockCount, currentStats?.blockMinutes])
 
   const saveConfiguredKey = async () => {
+  const { t } = useApp()
     const token = keyDraft.trim()
     // 留空保存 = 关闭鉴权（需要确认，避免误点）
     if (!token) {
@@ -154,6 +156,7 @@ export default function SettingsPage() {
   }
 
   const replaceKey = async () => {
+  const { t } = useApp()
     if (!confirm('生成新密钥会替换当前唯一密钥，旧密钥立即失效。确定替换？')) return
     setKeyBusy(true)
     try {
@@ -168,6 +171,7 @@ export default function SettingsPage() {
   }
 
   const disableAuth = async () => {
+  const { t } = useApp()
     if (!confirm('关闭鉴权后任何人都能调用本服务，确定关闭？')) return
     setKeyBusy(true)
     try {
@@ -250,45 +254,42 @@ export default function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <PageHeader icon={Settings} title="设置" subtitle="服务与访问" hint="配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。" />
-      {/* 个性化 */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
-            <Settings className="w-4 h-4" />个性化
-            <InfoHint text="主题和语言设置会保存到浏览器本地。" />
-          </div>
-          <div className="text-xs text-gray-500">外观与语言偏好</div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            {theme === 'dark' ? '浅色' : '深色'}
-          </button>
-          <button onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
-            className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
-            <Languages className="w-4 h-4" />
-            {lang === 'zh' ? 'EN' : '中文'}
-          </button>
-        </div>
-      </div>
+      <PageHeader icon={Settings} title={t('设置')} subtitle={t('服务与访问')} hint={t('配置改动默认热生效；说明尽量放在悬浮提示里，不占界面。')} />
       {msg && <div className="mb-4 p-3 bg-emerald-900/30 text-emerald-300 rounded text-sm">{msg}</div>}
 
       <div className="space-y-4 max-w-3xl mx-auto">
-        {/* 供应商管理：按钮 → 弹出面板 */}
+        {/* 个性化 */}
         <div className="flex items-center justify-between">
           <div>
             <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
-              <Server className="w-4 h-4" />供应商管理
-              <InfoHint text="开关立即生效；停用模板不进路由、模型列表与概览。" />
+              <Settings className="w-4 h-4" />{t('个性化')}<InfoHint text={t('主题和语言设置会保存到浏览器本地。')} />
             </div>
-            <div className="text-xs text-gray-500">供应商 {providers.length} · 已启用 {onCount}</div>
+            <div className="text-xs text-gray-500">{t('外观与语言偏好')}</div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {theme === 'dark' ? t('浅色') : t('深色')}
+            </button>
+            <button onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              <Languages className="w-4 h-4" />
+              {lang === 'zh' ? 'EN' : t('中文')}
+            </button>
+          </div>
+        </div>
+        {/* 供应商管理：按钮 → 弹出面板 */}
+        <div className="border-t border-gray-800 pt-4 flex items-center justify-between">
+          <div>
+            <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+              <Server className="w-4 h-4" />{t('供应商管理')}<InfoHint text={t('开关立即生效；停用模板不进路由、模型列表与概览。')} />
+            </div>
+            <div className="text-xs text-gray-500">{t('供应商')}{providers.length}{t('· 已启用')}{onCount}</div>
           </div>
           <button onClick={() => setPanel(true)}
             className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
-            <Settings className="w-4 h-4" />打开
-          </button>
+            <Settings className="w-4 h-4" />{t('打开')}</button>
         </div>
 
         {/* 状态窗口统计设置 */}
@@ -296,17 +297,14 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between mb-2">
             <div>
               <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
-                <Clock className="w-4 h-4" />状态窗口统计
-                <InfoHint text="只影响概览时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。" />
+                <Clock className="w-4 h-4" />{t('状态窗口统计')}<InfoHint text={t('只影响概览时间轴；累计成功/失败次数不受影响。改每格分钟会重置时间轴。')} />
               </div>
-              <div className="text-xs text-gray-500">
-                当前 {currentStats ? `${currentStats.blockCount} × ${currentStats.blockMinutes} 分钟` : '20 × 10 分钟'}
+              <div className="text-xs text-gray-500">{t('当前')}{currentStats ? `${currentStats.blockCount} × ${currentStats.blockMinutes} ${t('分钟')}` : `${t('20 × 10 分钟')}`}
               </div>
             </div>
             <button onClick={() => setStatsOpen(true)}
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
-              <Settings className="w-4 h-4" />打开
-            </button>
+              <Settings className="w-4 h-4" />{t('打开')}</button>
           </div>
         </div>
 
@@ -314,23 +312,22 @@ export default function SettingsPage() {
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
             <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-              <Network className="w-4 h-4" />监听地址
-              <InfoHint text="0.0.0.0 = 监听所有网络接口（局域网可访问）；127.0.0.1 = 仅本地回环（外部无法访问）。修改后需重启服务。" />
+              <Network className="w-4 h-4" />{t('监听地址')}<InfoHint text={t('0.0.0.0 = 监听所有网络接口（局域网可访问）；127.0.0.1 = 仅本地回环（外部无法访问）。修改后需重启服务。')} />
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-xs text-gray-500">绑定地址</label>
+              <label className="text-xs text-gray-500">{t('绑定地址')}</label>
               <select value={bindAddr} onChange={e => setBindAddr(e.target.value)}
                 className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100">
-                <option value="0.0.0.0">0.0.0.0（所有接口）</option>
-                <option value="127.0.0.1">127.0.0.1（仅本地）</option>
-                <option value="::">::（IPv6 所有接口）</option>
-                <option value="::1">::1（IPv6 本地）</option>
+                <option value="0.0.0.0">{t('0.0.0.0（所有接口）')}</option>
+                <option value="127.0.0.1">{t('127.0.0.1（仅本地）')}</option>
+                <option value="::">{t('::（IPv6 所有接口）')}</option>
+                <option value="::1">{t('::1（IPv6 本地）')}</option>
               </select>
             </div>
             <div>
-              <label className="text-xs text-gray-500">端口</label>
+              <label className="text-xs text-gray-500">{t('端口')}</label>
               <input type="number" value={port} onChange={e => setPort(Number(e.target.value))}
                 min="1" max="65535"
                 className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100" />
@@ -339,9 +336,9 @@ export default function SettingsPage() {
           <div className="mt-3 flex items-center gap-2">
             <button onClick={saveBindConfig} disabled={busy === 'bind'}
               className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded disabled:opacity-50">
-              {busy === 'bind' ? '保存中…' : '保存'}
+              {busy === 'bind' ? t('保存中…') : t('保存')}
             </button>
-            <span className="text-xs text-gray-600">当前：{bindAddr}:{port}</span>
+            <span className="text-xs text-gray-600">{t('当前：')}{bindAddr}:{port}</span>
           </div>
         </div>
 
@@ -349,41 +346,39 @@ export default function SettingsPage() {
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
             <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-              <Key className="w-4 h-4" />本站 API 密钥
-              <InfoHint text="只保留一个密钥；保存或替换后旧密钥立即失效。客户端带 Authorization: Bearer <key> 或 x-api-key。" />
+              <Key className="w-4 h-4" />{t('本站 API 密钥')}<InfoHint text={t('只保留一个密钥；保存或替换后旧密钥立即失效。客户端带 Authorization: Bearer <key> 或 x-api-key。')} />
             </div>
             <span className={`text-xs px-2 py-0.5 rounded-full ${auth?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
-              {auth?.enabled ? '已启用' : '未启用 · 任何人可调用'}
+              {auth?.enabled ? t('已启用') : t('未启用 · 任何人可调用')}
             </span>
           </div>
           <div className="mb-3">
-            <label className="block text-xs text-gray-400 mb-1">当前密钥</label>
+            <label className="block text-xs text-gray-400 mb-1">{t('当前密钥')}</label>
             <div className="flex gap-2">
-              <input readOnly value={currentKey ? (showKey ? currentKey : '•'.repeat(currentKey.length)) : '未配置'}
+              <input readOnly value={currentKey ? (showKey ? currentKey : '•'.repeat(currentKey.length)) : t('未配置')}
                 onFocus={e => e.currentTarget.select()}
                 className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono text-emerald-200" />
               <button onClick={() => setShowKey(s => !s)} disabled={!currentKey || keyBusy}
                 className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}{showKey ? '隐藏' : '查看'}
+                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}{showKey ? t('隐藏') : t('查看')}
               </button>
               <button onClick={copyKey} disabled={!currentKey || keyBusy}
                 className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
-                <Copy className="w-4 h-4" />复制
-              </button>
+                <Copy className="w-4 h-4" />{t('复制')}</button>
             </div>
           </div>
 
           <div className="flex gap-2">
             <input value={keyDraft} onChange={e => setKeyDraft(e.target.value)}
-              placeholder="粘贴或输入新密钥"
+              placeholder={t('粘贴或输入新密钥')}
               className="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm font-mono" />
-            <button onClick={saveConfiguredKey} disabled={keyBusy} title="留空保存 = 关闭鉴权"
-              className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-60">保存配置</button>
-            <button onClick={replaceKey} disabled={keyBusy} title="生成新密钥并替换当前唯一密钥"
-              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">生成替换</button>
+            <button onClick={saveConfiguredKey} disabled={keyBusy} title={t('留空保存 = 关闭鉴权')}
+              className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-60">{t('保存配置')}</button>
+            <button onClick={replaceKey} disabled={keyBusy} title={t('生成新密钥并替换当前唯一密钥')}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">{t('生成替换')}</button>
             {auth?.enabled && (
               <button onClick={disableAuth} disabled={keyBusy}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded disabled:opacity-60">关闭鉴权</button>
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 text-gray-300 hover:text-red-300 rounded disabled:opacity-60">{t('关闭鉴权')}</button>
             )}
           </div>
         </div>
@@ -392,35 +387,32 @@ export default function SettingsPage() {
         <div className="border-t border-gray-800 pt-4">
           <div className="flex items-center justify-between mb-2">
             <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-              <Lock className="w-4 h-4" />面板登录
-              <InfoHint text="管理面板的访问密码，与本站 API 密钥相互独立。开启后访问面板管理接口需先登录；关闭则任何人都能打开面板。改密码会强制重新登录。" />
+              <Lock className="w-4 h-4" />{t('面板登录')}<InfoHint text={t('管理面板的访问密码，与本站 API 密钥相互独立。开启后访问面板管理接口需先登录；关闭则任何人都能打开面板。改密码会强制重新登录。')} />
             </div>
             <span className={`text-xs px-2 py-0.5 rounded-full ${panelEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
-              {panelEnabled ? '已开启' : '未开启'}
+              {panelEnabled ? t('已开启') : t('未开启')}
             </span>
           </div>
           <div className="mb-3 flex items-center gap-3">
             <label className="flex items-center gap-2 text-sm text-gray-300">
-              <input type="checkbox" checked={panelEnabled} onChange={e => setPanelEnabled(e.target.checked)} className="accent-emerald-500" />
-              开启登录
-            </label>
-            <span className="text-xs text-gray-500">开启后需设置密码；改密码请填新密码后保存</span>
+              <input type="checkbox" checked={panelEnabled} onChange={e => setPanelEnabled(e.target.checked)} className="accent-emerald-500" />{t('开启登录')}</label>
+            <span className="text-xs text-gray-500">{t('开启后需设置密码；改密码请填新密码后保存')}</span>
           </div>
           <div className="mb-3">
-            <label className="block text-xs text-gray-400 mb-1">面板密码</label>
+            <label className="block text-xs text-gray-400 mb-1">{t('面板密码')}</label>
             <div className="flex gap-2">
               <input
                 type={showPanelPwd ? 'text' : 'password'}
                 value={panelPassword}
                 onChange={e => setPanelPassword(e.target.value)}
-                placeholder="留空则不修改"
+                placeholder={t('留空则不修改')}
                 className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
               />
               <button onClick={() => setShowPanelPwd(s => !s)} className="px-2 py-1.5 text-sm text-gray-400 hover:text-gray-200" title="显示/隐藏">
                 {showPanelPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
               <button onClick={savePanelAuth} disabled={panelBusy}
-                className="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-600 rounded disabled:opacity-60">{panelBusy ? '保存中…' : '保存'}</button>
+                className="px-3 py-1.5 text-sm bg-emerald-700 hover:bg-emerald-600 rounded disabled:opacity-60">{panelBusy ? t('保存中…') : t('保存')}</button>
             </div>
           </div>
           {panelMsg && <div className="text-xs text-emerald-400">{panelMsg}</div>}
@@ -429,41 +421,38 @@ export default function SettingsPage() {
         {/* 关于 / 版本 / 升级 */}
         <div className="border-t border-gray-800 pt-4">
           <div className="text-sm font-semibold text-gray-300 flex items-center gap-2 mb-3">
-            <Info className="w-4 h-4" />关于
-          </div>
+            <Info className="w-4 h-4" />{t('关于')}</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm mb-3">
             <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
-              <div className="text-xs text-gray-500">版本</div>
+              <div className="text-xs text-gray-500">{t('版本')}</div>
               <div className="font-mono text-gray-200">{about?.version ?? '…'}</div>
             </div>
             <div className="rounded border border-gray-800 bg-gray-900/40 px-3 py-2">
-              <div className="text-xs text-gray-500">当前提交</div>
+              <div className="text-xs text-gray-500">{t('当前提交')}</div>
               <div className="font-mono text-gray-200">{about?.commit ?? '…'}</div>
             </div>
           </div>
           <div className="flex items-center gap-3 mb-3">
             <label className="flex items-center gap-2 text-sm text-gray-300">
-              <input type="checkbox" checked={upgCheckEnabled} onChange={e => saveUpgToggle(e.target.checked)} className="accent-emerald-500" />
-              自动检测升级
-            </label>
-            <span className="text-xs text-gray-500">开启后面板定时向 GitHub 比对并提交新版本提示</span>
+              <input type="checkbox" checked={upgCheckEnabled} onChange={e => saveUpgToggle(e.target.checked)} className="accent-emerald-500" />{t('自动检测升级')}</label>
+            <span className="text-xs text-gray-500">{t('开启后面板定时向 GitHub 比对并提交新版本提示')}</span>
           </div>
           <div className="flex items-center gap-2 mb-2">
             <button onClick={checkUp} disabled={upgBusy}
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-60">
-              {upgBusy ? '检测中…' : '检测升级'}
+              {upgBusy ? t('检测中…') : t('检测升级')}
             </button>
           </div>
           {upgMsg && <div className="text-xs text-emerald-400">{upgMsg}</div>}
-          <div className="text-xs text-gray-500">仅检测提示，不会自动升级。</div>
+          <div className="text-xs text-gray-500">{t('仅检测提示，不会自动升级。')}</div>
         </div>
 
 
       {/* 弹出的供应商面板 */}
-      <Dialog open={panel} onClose={() => setPanel(false)} title="供应商开关" width="max-w-2xl">
+      <Dialog open={panel} onClose={() => setPanel(false)} title={t('供应商开关')} width="max-w-2xl">
         <div className="relative mb-3">
           <Search className="absolute left-2.5 top-2.5 w-4 h-4 text-gray-500" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜索供应商…"
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder={t('搜索供应商…')}
             className="w-full bg-gray-800 border border-gray-700 rounded pl-8 pr-2 py-1.5 text-sm" />
         </div>
         <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-800 -mx-6 px-6">
@@ -478,15 +467,15 @@ export default function SettingsPage() {
                     : <XCircle className="w-4 h-4 text-gray-600 shrink-0" />}
                   <div className="min-w-0">
                     <div className="text-sm text-gray-200 truncate">{p.name}</div>
-                    <div className="text-xs text-gray-500 truncate">{p.upstream || p.type}{p.count > 1 ? ` · ${p.count} 实例` : ''}</div>
+                    <div className="text-xs text-gray-500 truncate">{p.upstream || p.type}{p.count > 1 ? ` · ${p.count}${t(' 实例')}` : ''}</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className={`text-xs ${on ? 'text-emerald-400' : 'text-gray-500'}`}>{on ? '已启用' : '已停用'}</span>
+                  <span className={`text-xs ${on ? 'text-emerald-400' : 'text-gray-500'}`}>{on ? t('已启用') : t('已停用')}</span>
                   <button
                     role="switch"
                     aria-checked={on}
-                    aria-label={`${p.name} ${on ? '已启用' : '已停用'}`}
+                    aria-label={`${p.name} ${on ? t('已启用') : t('已停用')}`}
                     disabled={rowBusy}
                     onClick={() => toggle(p.name, !on)}
                     className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors ${on ? 'bg-emerald-500' : 'bg-gray-700'} ${rowBusy ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
@@ -497,34 +486,30 @@ export default function SettingsPage() {
               </div>
             )
           })}
-          {!shown.length && <div className="text-gray-500 text-sm py-6 text-center">没有匹配的供应商</div>}
+          {!shown.length && <div className="text-gray-500 text-sm py-6 text-center">{t('没有匹配的供应商')}</div>}
         </div>
         <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">
-          <span>显示 {shown.length} / {providers.length}</span>
+          <span>{t('显示')}{shown.length} / {providers.length}</span>
         </div>
       </Dialog>
 
       {/* 状态窗口统计弹窗 */}
-      <Dialog open={statsOpen} onClose={() => setStatsOpen(false)} title="状态窗口统计">
+      <Dialog open={statsOpen} onClose={() => setStatsOpen(false)} title={t('状态窗口统计')}>
         <div className="space-y-4">
-          <label className="block text-sm text-gray-300" title="正整数；决定概览时间轴格数">
-            状态块数量
-            <input value={countDraft} onChange={e => setCountDraft(e.target.value)} inputMode="numeric"
+          <label className="block text-sm text-gray-300" title={t('正整数；决定概览时间轴格数')}>{t('状态块数量')}<input value={countDraft} onChange={e => setCountDraft(e.target.value)} inputMode="numeric"
               placeholder="20" className="mt-1 w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
           </label>
 
-          <label className="block text-sm text-gray-300" title="改每格分钟会重置时间轴；累计次数不受影响">
-            每块分钟数
-            <input value={minutesDraft} onChange={e => setMinutesDraft(e.target.value)} inputMode="numeric"
+          <label className="block text-sm text-gray-300" title={t('改每格分钟会重置时间轴；累计次数不受影响')}>{t('每块分钟数')}<input value={minutesDraft} onChange={e => setMinutesDraft(e.target.value)} inputMode="numeric"
               placeholder="10" className="mt-1 w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm" />
           </label>
 
           <div className="flex items-center justify-end pt-2">
             <div className="flex gap-2">
               <button onClick={() => setStatsOpen(false)}
-                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">取消</button>
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">{t('取消')}</button>
               <button onClick={saveStats}
-                className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded">保存并应用</button>
+                className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded">{t('保存并应用')}</button>
             </div>
           </div>
         </div>

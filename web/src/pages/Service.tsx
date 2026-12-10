@@ -1,3 +1,4 @@
+import { useApp } from '@/ThemeProvider'
 import { useEffect, useState } from 'react'
 import {
   RefreshCw, Power, RotateCcw, Activity, Code, Server,
@@ -32,16 +33,18 @@ function fmtBytes(b: number): string {
   return (b / 1073741824).toFixed(2) + ' GB'
 }
 
-function fmtUptime(s: number): string {
+function fmtUptime(s: number, t?: (s: string) => string): string {
+  const tr = t ?? ((s: string) => s)
   const d = Math.floor(s / 86400)
   const h = Math.floor((s % 86400) / 3600)
   const m = Math.floor((s % 3600) / 60)
-  if (d > 0) return `${d}天 ${h}时 ${m}分`
-  if (h > 0) return `${h}时 ${m}分`
-  return `${m}分 ${s % 60}秒`
+  if (d > 0) return `${d}${tr('天')} ${h}${tr('时')} ${m}${tr('分')}`
+  if (h > 0) return `${h}${tr('时')} ${m}${tr('分')}`
+  return `${m}${tr('分')} ${s % 60}${tr('秒')}`
 }
 
 export default function ServicePage() {
+  const { t } = useApp()
   const [sys, setSys] = useState<SystemInfo | null>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -100,8 +103,8 @@ export default function ServicePage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-6xl">
-      <PageHeader icon={Server} title="服务" subtitle="运行状态与运维"
-        hint="进程监控、接口地址、配置操作。" />
+      <PageHeader icon={Server} title={t('服务')} subtitle={t('运行状态与运维')}
+        hint={t('进程监控、接口地址、配置操作。')} />
 
       {msg && <div className="mb-4 rounded bg-emerald-900/30 px-3 py-2 text-sm text-emerald-300">{msg}</div>}
 
@@ -109,18 +112,17 @@ export default function ServicePage() {
         {/* 进程信息 */}
         <div className="rounded-lg border border-gray-800 bg-gray-900 p-5">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-            <Monitor className="h-4 w-4" />进程信息
-          </div>
+            <Monitor className="h-4 w-4" />{t('进程信息')}</div>
           <div className="grid gap-3 text-sm sm:grid-cols-3">
             <div><span className="text-xs text-gray-500">PID</span><div className="font-mono text-gray-200">{sys?.pid ?? '…'}</div></div>
-            <div><span className="text-xs text-gray-500">平台</span><div className="font-mono text-gray-200">{sys ? `${sys.platform} ${sys.arch}` : '…'}</div></div>
-            <div><span className="text-xs text-gray-500">主机名</span><div className="font-mono text-gray-200">{sys?.hostname ?? '…'}</div></div>
-            <div><span className="text-xs text-gray-500">总内存</span><div className="font-mono text-gray-200">{sys ? fmtBytes(sys.totalMem) : '…'}</div></div>
-            <div><span className="text-xs text-gray-500">运行时</span><div className="font-mono text-gray-200">{sys ? (sys.bunVersion ? `Bun ${sys.bunVersion}` : sys.nodeVersion) : '…'}</div></div>
+            <div><span className="text-xs text-gray-500">{t('平台')}</span><div className="font-mono text-gray-200">{sys ? `${sys.platform} ${sys.arch}` : '…'}</div></div>
+            <div><span className="text-xs text-gray-500">{t('主机名')}</span><div className="font-mono text-gray-200">{sys?.hostname ?? '…'}</div></div>
+            <div><span className="text-xs text-gray-500">{t('总内存')}</span><div className="font-mono text-gray-200">{sys ? fmtBytes(sys.totalMem) : '…'}</div></div>
+            <div><span className="text-xs text-gray-500">{t('运行时')}</span><div className="font-mono text-gray-200">{sys ? (sys.bunVersion ? `Bun ${sys.bunVersion}` : sys.nodeVersion) : '…'}</div></div>
             <div>
-              <span className="text-xs text-gray-500">运行时间</span>
+              <span className="text-xs text-gray-500">{t('运行时间')}</span>
               <div className="flex items-center gap-1 font-mono text-gray-200">
-                <Clock className="h-3 w-3 text-gray-500" />{sys ? fmtUptime(sys.uptime) : '…'}
+                <Clock className="h-3 w-3 text-gray-500" />{sys ? fmtUptime(sys.uptime, t) : '…'}
               </div>
             </div>
           </div>
@@ -129,16 +131,15 @@ export default function ServicePage() {
         {/* 内存 */}
         <div className="rounded-lg border border-gray-800 bg-gray-900 p-5">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-            <MemoryStick className="h-4 w-4" />内存
-            <InfoHint text="RSS = 进程实际占用物理内存；Heap = JS 堆；External = C++ 对象。" />
+            <MemoryStick className="h-4 w-4" />{t('内存')}<InfoHint text={t('RSS = 进程实际占用物理内存；Heap = JS 堆；External = C++ 对象。')} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <div className="text-xs text-gray-500">RSS（物理内存）</div>
+              <div className="text-xs text-gray-500">{t('RSS（物理内存）')}</div>
               <div className="font-mono text-lg text-gray-100">{sys ? fmtBytes(sys.rss) : '…'}</div>
             </div>
             <div>
-              <div className="text-xs text-gray-500">Heap（JS 堆）</div>
+              <div className="text-xs text-gray-500">{t('Heap（JS 堆）')}</div>
               <div className="font-mono text-lg text-gray-100">{sys ? `${fmtBytes(sys.heapUsed)} / ${fmtBytes(sys.heapTotal)}` : '…'}</div>
             </div>
           </div>
@@ -149,15 +150,13 @@ export default function ServicePage() {
           )}
             </div>
           <button onClick={load} className="mt-3 px-2 py-1 text-xs text-gray-400 hover:text-gray-200 rounded border border-gray-700">
-            <RefreshCw className="mr-1 inline h-3 w-3" />刷新
-          </button>
+            <RefreshCw className="mr-1 inline h-3 w-3" />{t('刷新')}</button>
         </div>
 
         {/* 接口地址 */}
         <div className="rounded-lg border border-gray-800 bg-gray-900 p-5">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-            <Code className="h-4 w-4" />接口地址
-            <InfoHint text="所有接口兼容 OpenAI 格式，客户端只需改 base_url。" />
+            <Code className="h-4 w-4" />{t('接口地址')}<InfoHint text={t('所有接口兼容 OpenAI 格式，客户端只需改 base_url。')} />
           </div>
           <div className="space-y-1.5">
             {endpoints.map(ep => (
@@ -166,7 +165,7 @@ export default function ServicePage() {
                   ep.method === 'GET' ? 'bg-blue-900/40 text-blue-300' : 'bg-emerald-900/40 text-emerald-300'
                 }`}>{ep.method}</span>
                 <code className="flex-1 text-xs font-mono text-gray-300">{window.location.origin}{ep.path}</code>
-                <span className="shrink-0 text-xs text-gray-500">{ep.desc}</span>
+                <span className="shrink-0 text-xs text-gray-500">{t(ep.desc)}</span>
               </div>
             ))}
           </div>
@@ -175,22 +174,18 @@ export default function ServicePage() {
         {/* 应用配置 */}
         <div className="rounded-lg border border-gray-800 bg-gray-900 p-5">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-            <RefreshCw className="h-4 w-4" />应用配置
-            <InfoHint text="热重载 = 不重启进程，重新读 config.json；完整重启 = 进程退出由 Supervisor 拉起。" />
+            <RefreshCw className="h-4 w-4" />{t('应用配置')}<InfoHint text={t('热重载 = 不重启进程，重新读 config.json；完整重启 = 进程退出由 Supervisor 拉起。')} />
           </div>
           <div className="flex flex-wrap gap-2">
             <button onClick={reloadConfig} disabled={busy === 'reload'}
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded disabled:opacity-50 flex items-center gap-1">
-              <RefreshCw className={`h-3.5 w-3.5 ${busy === 'reload' ? 'animate-spin' : ''}`} />热重载
-            </button>
+              <RefreshCw className={`h-3.5 w-3.5 ${busy === 'reload' ? 'animate-spin' : ''}`} />{t('热重载')}</button>
             <button onClick={restartService} disabled={busy === 'restart'}
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-red-900/40 hover:text-red-300 rounded disabled:opacity-50 flex items-center gap-1">
-              <Power className="h-3.5 w-3.5" />完整重启
-            </button>
+              <Power className="h-3.5 w-3.5" />{t('完整重启')}</button>
             <button onClick={resetConfig} disabled={busy === 'reset'}
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-amber-900/40 hover:text-amber-300 rounded disabled:opacity-50 flex items-center gap-1">
-              <RotateCcw className={`h-3.5 w-3.5 ${busy === 'reset' ? 'animate-spin' : ''}`} />恢复默认设置
-            </button>
+              <RotateCcw className={`h-3.5 w-3.5 ${busy === 'reset' ? 'animate-spin' : ''}`} />{t('恢复默认设置')}</button>
           </div>
         </div>
       </div>

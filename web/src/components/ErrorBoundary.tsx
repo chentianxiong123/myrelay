@@ -1,3 +1,4 @@
+import { translate } from '@/ThemeProvider'
 import React from 'react'
 import { RefreshCw, AlertTriangle } from 'lucide-react'
 
@@ -22,14 +23,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <div className="mx-auto mb-4 w-12 text-red-500">
               <AlertTriangle className="h-12 w-12" />
             </div>
-            <h1 className="mb-2 text-xl font-bold">页面出错了</h1>
+            <h1 className="mb-2 text-xl font-bold">{translate('页面出错了')}</h1>
             <p className="mb-4 text-gray-500">{this.state.error?.message}</p>
             <button
               onClick={() => window.location.reload()}
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
             >
-              <RefreshCw className="h-4 w-4" />刷新页面
-            </button>
+              <RefreshCw className="h-4 w-4" />{translate('刷新页面')}</button>
           </div>
         </div>
       )

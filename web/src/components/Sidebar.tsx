@@ -30,6 +30,7 @@ export default function Sidebar({
   active, onSelect, collapsed, onToggleCollapse,
   mobileOpen, onMobileClose, health, loginEnabled, onLogout, upgHint,
 }: SidebarProps) {
+  const { t } = useApp()
   const { theme, setTheme, lang, setLang } = useApp()
   return (
     <>
@@ -48,7 +49,7 @@ export default function Sidebar({
             {!collapsed && <span>myrelay</span>}
           </div>
           <div className="flex items-center gap-1">
-            <button onClick={onToggleCollapse} className="hidden rounded p-1 text-gray-500 hover:bg-gray-800 hover:text-gray-300 md:block" title={collapsed ? "展开" : "折叠"}>
+            <button onClick={onToggleCollapse} className="hidden rounded p-1 text-gray-500 hover:bg-gray-800 hover:text-gray-300 md:block" title={collapsed ? t('展开') : t('折叠')}>
               {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </button>
             <button onClick={onMobileClose} className="text-gray-400 hover:text-gray-200 md:hidden">
@@ -63,7 +64,7 @@ export default function Sidebar({
             <button
               key={id}
               onClick={() => { onSelect(id); onMobileClose() }}
-              title={collapsed ? label : undefined}
+              title={collapsed ? t(label) : undefined}
               className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
                 active === id
                   ? 'bg-emerald-600/20 text-emerald-300'
@@ -71,7 +72,7 @@ export default function Sidebar({
               } ${collapsed ? 'justify-center' : ''}`}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && <span>{label}</span>}
+              {!collapsed && <span>{t(label)}</span>}
             </button>
           ))}
         </nav>
@@ -83,9 +84,7 @@ export default function Sidebar({
             {!collapsed && <span className={health.ok ? 'text-emerald-400' : 'text-red-400'}>{health.text}</span>}
           </div>
           {!collapsed && upgHint && (
-            <div className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-xs text-amber-400">
-              ↑ 有新版本
-            </div>
+            <div className="mt-2 rounded bg-amber-500/10 px-2 py-1 text-xs text-amber-400">{t('↑ 有新版本')}</div>
           )}
           {!collapsed && (
             <div className="mt-2 flex items-center gap-1">
@@ -94,21 +93,20 @@ export default function Sidebar({
                 className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-800 hover:text-gray-300"
               >
                 {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                {theme === 'dark' ? '浅色' : '深色'}
+                {theme === 'dark' ? t('浅色') : t('深色')}
               </button>
               <button
                 onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
                 className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-800 hover:text-gray-300"
               >
                 <Languages className="h-3.5 w-3.5" />
-                {lang === 'zh' ? 'EN' : '中文'}
+                {lang === 'zh' ? 'EN' : t('中文')}
               </button>
             </div>
           )}
           {!collapsed && loginEnabled && (
             <button onClick={onLogout} className="mt-2 flex w-full items-center gap-1 text-xs text-gray-500 hover:text-gray-300">
-              <LogOut className="h-3.5 w-3.5" />退出
-            </button>
+              <LogOut className="h-3.5 w-3.5" />{t('退出')}</button>
           )}
 
         </div>

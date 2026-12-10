@@ -38,6 +38,23 @@
       html.light * { scrollbar-color: #cbd5e1 transparent; }
       html.light *::-webkit-scrollbar-thumb { background-color: #cbd5e1; }
       html.light *::-webkit-scrollbar-thumb:hover { background-color: #94a3b8; }
+      /* 浅色模式：浅色 accent 文本在浅底上不可见，映射为深色保证可读 */
+      html.light .text-emerald-200, html.light .text-emerald-300,
+      html.light .text-emerald-400, html.light .hover\:text-emerald-300:hover { color: #047857; }
+      html.light .text-red-300, html.light .text-red-400,
+      html.light .hover\:text-red-300:hover { color: #dc2626; }
+      html.light .text-amber-300, html.light .text-amber-400,
+      html.light .hover\:text-amber-300:hover { color: #d97706; }
+      html.light .text-rose-200, html.light .text-rose-300, html.light .text-rose-400 { color: #e11d48; }
+      html.light .text-blue-300, html.light .text-blue-400 { color: #1d4ed8; }
+      html.light .text-blue-600 { color: #1d4ed8; }
+      /* 浅色模式：accent 半透明背景（如侧边栏选中 emerald-600/20）加深 */
+      html.light .bg-emerald-600\/20 { background-color: rgba(5, 150, 105, 0.12); }
+      html.light .bg-emerald-500\/15 { background-color: rgba(5, 150, 105, 0.10); }
+      html.light .bg-emerald-500\/20 { background-color: rgba(5, 150, 105, 0.12); }
+      html.light .bg-amber-500\/15 { background-color: rgba(217, 119, 6, 0.12); }
+      html.light .bg-red-500\/15 { background-color: rgba(220, 38, 38, 0.10); }
+      html.light .bg-rose-500\/15 { background-color: rgba(225, 29, 72, 0.10); }
     </style>
   </head>
   <body>
