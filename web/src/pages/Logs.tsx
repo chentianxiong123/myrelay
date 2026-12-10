@@ -156,7 +156,8 @@ export default function LogsPage() {
             className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="日志等级：只记录 ≥ 该级别（error < warn < info < debug）">
             <option value="error">仅错误 (5xx)</option>
             <option value="warn">错误+警告 (4xx/5xx)</option>
-            <option value="info">+成功 (2xx)</option>
+            <option value="info">+成功 (2xx) +系统事件</option>
+            <option value="debug">全部 +调试详情</option>
             <option value="debug">最全</option>
           </select>
         </div>

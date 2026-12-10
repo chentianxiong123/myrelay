@@ -97,6 +97,19 @@ export class Router {
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
     // 命名池 = 一个出口；「本机」= 直连（本机自身出口）。"__none__" 表示显式不走代理
     const name = resolved.instance.proxyPool;
+    // ECH 直连特殊处理：proxyPool=ech 时直接传 "ECH" 给 fetchVia
+    if (name === "ech") {
+      const inst: InstanceConfig = { ...resolved.instance, proxy: "ECH" };
+      const t0 = performance.now();
+      const result = await resolved.template.chat(resolved.model, body, headers, inst);
+      const ms = Math.round(performance.now() - t0);
+      if (!opts?.silent) {
+        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
+        if (result.status === 200) this.gateway.ok(resolved.instance.id);
+        else this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates);
+      }
+      return result;
+    }
     const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
     const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
     const poolUrl = usable?.proxyUrl ?? "";
@@ -122,6 +135,11 @@ export class Router {
     if (!resolved.template.embed) return { status: 400, body: null };
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
     const name = resolved.instance.proxyPool;
+    if (name === "ech") {
+      const inst: InstanceConfig = { ...resolved.instance, proxy: "ECH" };
+      const result = await resolved.template.embed(resolved.model, body, inst);
+      return result;
+    }
     const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
     const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
     const poolUrl = usable?.proxyUrl ?? "";
