@@ -11,7 +11,7 @@
  *
  * 实例来自同一模板的多个实现（如 opencodezen 的匿名直连 / ipv4 / ipv6）。
  */
-import type { InstanceConfig, StickyConfig } from "./config.ts";
+import { normalizeForMatch, type CooldownRule, type InstanceConfig, type StickyConfig } from "./config.ts";
 
 export type Strategy = "round-robin" | "sticky";
 
@@ -19,6 +19,10 @@ interface HealthState {
   /** 冷却到期时间戳；0 = 健康 */
   cooldownUntil: number;
   fails: number;
+  /** 被规则链永久隔离（action=ban）；只能人工解除 */
+  banned?: boolean;
+  /** 命中隔离的规则名（面板展示用） */
+  banRule?: string;
 }
 
 /** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳；failed=true 表示 pin 的实例刚故障，待迁移 */
@@ -44,6 +48,9 @@ export class Gateway {
     public quotaCooldownMs: number = 3600000,
     public cooldownStrategy: "fixed" | "linear" | "exponential" = "linear",
     public cooldownMaxMs: number = 1800000,
+    public cooldownRules: CooldownRule[] = [],
+    /** 命中永久隔离时回调（instanceId, 规则名）—— 由外部持久化到 config.json */
+    private onBan?: (instanceId: string, ruleName: string) => void,
   ) {
     this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
@@ -53,16 +60,23 @@ export class Gateway {
   /** 导出 sticky 快照（供热重载保留会话绑定） */
   get stickyMap(): Map<string, StickyEntry> { return this.sticky; }
 
-  /** 当前健康（未冷却）的实例 */
+  /** 当前健康（未冷却）的实例。被永久隔离的实例不参与路由。 */
   healthy(instances: InstanceConfig[]): InstanceConfig[] {
     const now = Date.now();
     const out = instances.filter(i => {
       if (i.enabled !== true) return false;
+      // 隔离状态两处都有：实例配置（持久化，重启仍在）+ 内存 health（本次运行命中）
+      if (i.banned) return false;
       const h = this.health.get(i.id);
+      if (h?.banned) return false;
       return !h || h.cooldownUntil <= now;
     });
     // 全部冷却时，放行全部（避免全挂）—— 这是网关兜底，不是模型健康管理
-    return out.length ? out : instances.filter(i => i.enabled === true);
+    // 被 ban 的实例永不放行：那是人工隔离决定，兜底也不该复活它
+    const usable = out.length
+      ? out
+      : instances.filter(i => i.enabled === true && !i.banned && !this.health.get(i.id)?.banned);
+    return usable;
   }
 
   /** 失败惩罚权重：0 次失败 = 1，N 次失败 = 1/(1+N)。失败越多 → 权重越低 → 越不调用 */
@@ -138,12 +152,24 @@ export class Gateway {
 
   /**
    * 实例失败 → 冷却；若它是当前会话黏性绑定的实例，把 pin 标记 failed。
-   * 支持两种退避策略：
-   *   linear      — base * (1 + N)
-   *   exponential — base * 2^N（封顶 cooldownMaxMs）
-   * per-template 覆盖：从 instances 里找该实例的模板配置，有 cooldownMs/quotaCooldownMs/cooldownStrategy 则覆盖全局。
+   *
+   * 决策顺序：
+   *   1. 规则链（cooldownRules）：按数组顺序，首个命中的规则决定动作
+   *      —— action=ban → 永久隔离；否则用规则的 cooldownMs / strategy
+   *   2. 无规则命中 → 默认退避：配额类错误(429/402/403)用 quotaCooldownMs，其余用 cooldownMs
+   *      fixed = base | linear = base*(1+N) | exponential = base*2^N（封顶 cooldownMaxMs）
+   * per-template 覆盖：模板有 cooldownMs/quotaCooldownMs/cooldownStrategy 时覆盖全局。
+   *
+   * @param errorText 上游错误文本（用于关键词匹配）；为空则只按状态码/次数匹配
    */
-  fail(session: string | undefined, instanceId: string, status?: number, instances?: InstanceConfig[], templates?: Record<string, any>): void {
+  fail(
+    session: string | undefined,
+    instanceId: string,
+    status?: number,
+    instances?: InstanceConfig[],
+    templates?: Record<string, any>,
+    errorText?: string,
+  ): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
     const isQuota = Gateway.isQuotaError(status);
@@ -159,7 +185,24 @@ export class Gateway {
         if (tpl.cooldownStrategy) strategy = tpl.cooldownStrategy;
       }
     }
+
+    // 规则链：首个命中即用
+    const rule = this.matchRule(status, errorText, h.fails);
     let cooldown: number;
+    if (rule) {
+      if (rule.action === "ban") {
+        h.banned = true;
+        h.banRule = rule.name ?? "ban";
+        h.cooldownUntil = Number.MAX_SAFE_INTEGER;
+        this.health.set(instanceId, h);
+        this.markPinFailed(session, instanceId);
+        this.onBan?.(instanceId, h.banRule);
+        return;
+      }
+      if (rule.cooldownMs !== undefined) base = rule.cooldownMs;
+      if (rule.strategy) strategy = rule.strategy;
+    }
+
     if (strategy === "fixed") {
       cooldown = base;
     } else if (strategy === "exponential") {
@@ -169,10 +212,40 @@ export class Gateway {
     }
     h.cooldownUntil = Date.now() + cooldown;
     this.health.set(instanceId, h);
-    if (session && this.sticky.get(session)?.instanceId === instanceId) {
-      const p = this.sticky.get(session)!;
-      this.sticky.set(session, { instanceId: p.instanceId, pinnedAt: p.pinnedAt, failed: true });
+    this.markPinFailed(session, instanceId);
+  }
+
+  /** 规则链匹配：按顺序找第一条命中的规则。条件之间为「与」关系。 */
+  private matchRule(status: number | undefined, errorText: string | undefined, fails: number): CooldownRule | undefined {
+    if (!this.cooldownRules.length) return undefined;
+    const text = normalizeForMatch(errorText ?? "");
+    for (const rule of this.cooldownRules) {
+      if (rule.status?.length && (status === undefined || !rule.status.includes(status))) continue;
+      // 两边都归一化：规则可能没经过 config 装载（测试里直接构造），分隔符写法要等价
+      if (rule.keywords?.length && !rule.keywords.some(k => text.includes(normalizeForMatch(k)))) continue;
+      if (rule.minFails !== undefined && fails < rule.minFails) continue;
+      return rule;
     }
+    return undefined;
+  }
+
+  /** 会话黏性绑定的实例失败 → 把 pin 标记 failed，触发重选 */
+  private markPinFailed(session: string | undefined, instanceId: string): void {
+    if (!session) return;
+    const p = this.sticky.get(session);
+    if (p?.instanceId !== instanceId) return;
+    this.sticky.set(session, { instanceId: p.instanceId, pinnedAt: p.pinnedAt, failed: true });
+  }
+
+  /** 人工解除某个实例的永久隔离（面板「解除隔离」用） */
+  unban(instanceId: string): void {
+    const h = this.health.get(instanceId);
+    if (!h) return;
+    h.banned = false;
+    h.banRule = undefined;
+    h.fails = 0;
+    h.cooldownUntil = 0;
+    this.health.set(instanceId, h);
   }
 
   /** 成功 → 实例恢复；失败惩罚衰减（每次成功减 1，不硬清零），保留一段较低权重 = 失败过的实例短暂降权 */
@@ -204,11 +277,18 @@ export class Gateway {
   }
 
   /** 查看状态（面板用） */
-  status(): { sticky: Record<string, string>; health: Record<string, { cooldownLeftMs: number; fails: number }> } {
+  status(): {
+    sticky: Record<string, string>;
+    health: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }>;
+  } {
     const now = Date.now();
-    const h: Record<string, { cooldownLeftMs: number; fails: number }> = {};
+    const h: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }> = {};
     for (const [id, s] of this.health) {
       h[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
+      if (s.banned) {
+        h[id].banned = true;
+        if (s.banRule) h[id].banRule = s.banRule;
+      }
     }
     const sticky: Record<string, string> = {};
     for (const [k, v] of this.sticky) sticky[k] = v.instanceId;

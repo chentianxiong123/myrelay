@@ -40,6 +40,51 @@ function makeTemplate(type: string, cfg: any): Template {
   throw new Error(`unknown template type: ${type}`);
 }
 
+/** 错误文本最多取这么多字节（关键词匹配够用，也避免把大 body 全读进内存） */
+const ERROR_TEXT_LIMIT = 2048;
+
+/**
+ * 从失败响应里取出错误文本（供冷却规则链按关键词匹配）。
+ * 用 tee() 分流：一路读文本，一路留在 result.body 里原样透传给客户端 —— 不丢数据。
+ * provider 层已填好 errorText（fetch 异常等无 body 的情况）时直接用。
+ */
+async function extractErrorText(result: ChatResult): Promise<string | undefined> {
+  if (result.errorText) return result.errorText;
+  if (!result.body) return undefined;
+  try {
+    const [probe, passthrough] = result.body.tee();
+    result.body = passthrough;
+    const reader = probe.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (size < ERROR_TEXT_LIMIT) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        size += value.byteLength;
+      }
+    }
+    await reader.cancel().catch(() => {});
+    const text = new TextDecoder().decode(concatBytes(chunks)).trim();
+    return text || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 拼接 Uint8Array 片段 */
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((n, c) => n + c.byteLength, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
 /**
  * 路由：模型 → 模板 → Gateway 选一个健康实例。
  * 网关自身只管 黏性 / 健康 / 选路，不管模型管理。
@@ -49,12 +94,12 @@ export class Router {
   readonly gateway: Gateway;
   readonly cfg: AppConfig;
 
-  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>) {
+  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void) {
     this.cfg = cfg;
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
-    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs);
+    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs, cfg.cooldownRules ?? [], onBan);
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */
@@ -112,7 +157,10 @@ export class Router {
       if (!opts?.silent) {
         logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, undefined, body);
         if (result.status === 200) this.gateway.ok(resolved.instance.id);
-        else this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates);
+        else {
+          const errText = await extractErrorText(result);
+          this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+        }
       }
       return result;
     }
@@ -131,7 +179,11 @@ export class Router {
     if (!opts?.silent) {
       logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
       if (result.status === 200) this.gateway.ok(resolved.instance.id);
-      else this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates);
+      else {
+        // 取错误文本供冷却规则链按关键词匹配（tee 分流，不影响原 body 透传）
+        const errText = await extractErrorText(result);
+        this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+      }
     }
     return result;
   }
@@ -160,7 +212,10 @@ export class Router {
     const ms = Math.round(performance.now() - t0);
     logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
-    else this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates);
+    else {
+      const errText = await extractErrorText(result);
+      this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+    }
     return result;
   }
 

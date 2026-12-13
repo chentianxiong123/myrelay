@@ -37,7 +37,7 @@ export class OpenAITemplate implements Template {
       const errMsg = String(e).slice(0, 300);
       logSystem("request_error", `instance=${instance.id} model=${model} proxy=${instance.proxy ?? "none"} error=${errMsg}`, "debug");
       record(502, this.type, errMsg, instance.id);
-      return { status: 502, body: null };
+      return { status: 502, body: null, errorText: errMsg };
     }
   }
 }

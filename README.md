@@ -57,11 +57,42 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 ## 配置（`config.json`）
 
-顶层：`bind`、`port`、`token`、`default`、`strategy`（`sticky`\|`round-robin`）、`cooldownMs`、`stats`、`panelLogin`、`panelPassword`、`autoCheckUpgrade`、`proxyPools`、`templates`、`instances`。
+顶层：`bind`、`port`、`token`、`default`、`strategy`（`sticky`\|`round-robin`）、`cooldownMs`、`quotaCooldownMs`、`cooldownStrategy`、`cooldownMaxMs`、`cooldownRules`、`stats`、`panelLogin`、`panelPassword`、`autoCheckUpgrade`、`proxyPools`、`templates`、`instances`。
 
 - `templates.<name>`：一种供应商的转发逻辑——`type`（协议实现）、`upstream`、`models`……
-- `instances[]`：模板的一次具体实现——`template`、`enabled`、`apiKeys[]`、`proxies[]`、`proxyPool?`、`proxy?`、`ipFamily?`（auto\|ipv4\|ipv6）、`strictProxy?`。
+- `instances[]`：模板的一次具体实现——`template`、`enabled`、`apiKeys[]`、`proxies[]`、`proxyPool?`、`proxy?`、`ipFamily?`（auto\|ipv4\|ipv6）、`strictProxy?`、`banned?`（被规则链永久隔离）。
 - `proxyPools.<name>`：`{ proxyUrl（代理连接串 或「本机」）, type（http\|socks5）, isActive, strictProxy, noProxy }`。
+
+### 冷却机制
+
+实例失败后进入冷却，期间不参与路由；冷却到期自动恢复，黏性会话自动迁移到别的实例。
+
+**默认退避**（没有规则命中时）：
+- 冷却基数：普通错误 `cooldownMs`（默认 30s）；配额类错误（429/402/403）`quotaCooldownMs`（默认 5min）
+- 退避策略 `cooldownStrategy`：`fixed`（固定基数）\| `linear`（基数 ×(1+失败数)，默认）\| `exponential`（基数 ×2^失败数，封顶 `cooldownMaxMs` 默认 30min）
+- 模板可用 `cooldownMs` / `quotaCooldownMs` / `cooldownStrategy` 覆盖全局
+
+**规则链 `cooldownRules`**：按数组顺序匹配，**首个命中即用**；一条规则内的条件是「与」关系：
+
+```json
+"cooldownRules": [
+  { "name": "无效密钥永久隔离", "status": [401, 403], "keywords": ["invalid_api_key"], "action": "ban" },
+  { "name": "额度耗尽长冷却", "keywords": ["insufficient balance"], "cooldownMs": 3600000, "strategy": "fixed" },
+  { "name": "限流固定冷却", "status": [429], "cooldownMs": 120000, "strategy": "fixed" },
+  { "name": "出口连续失败长冷却", "status": [502, 503], "minFails": 3, "cooldownMs": 600000, "strategy": "fixed" }
+]
+```
+
+| 字段 | 含义 |
+|---|---|
+| `status` | 命中这些 HTTP 状态码之一（不设 = 不看状态码） |
+| `keywords` | 错误文本包含其中任一子串（不设 = 不看文本；大小写不敏感） |
+| `minFails` | 连续失败次数达到该值才命中（不设 = 不看次数） |
+| `action: "ban"` | 永久隔离，不参与路由，需人工解除（面板「解除隔离」或 `POST /api/instance/unban`） |
+| `cooldownMs` | 命中后的冷却时长（不给则用全局/模板的） |
+| `strategy` | 命中后改用该退避策略 |
+
+错误文本来源：上游错误响应体（自动读取，不影响原样透传）与 fetch 异常信息（如 `ECONNRESET`）。永久隔离会写回 `config.json` 的实例 `banned` 字段，重启后仍然生效。
 
 > **面板优先**：面板能改的都从面板改；策略 / 冷却这类只在 config 里。`config.json` 与密钥绝不进 git（已 gitignore，历史也从未入库）。
 

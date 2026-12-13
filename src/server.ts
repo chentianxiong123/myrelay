@@ -1,7 +1,7 @@
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
@@ -15,8 +15,12 @@ import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./searc
 import { handleMcp, type McpTool } from "./mcp.ts";
 import { SEARCH_TOOL_CATALOG } from "./mcp-catalog.ts";
 
-export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./gateway.ts").StickyEntry>): Router {
-  return new Router(cfg, seedSticky);
+export function buildRouter(
+  cfg: AppConfig,
+  seedSticky?: Map<string, import("./gateway.ts").StickyEntry>,
+  onBan?: (instanceId: string, ruleName: string) => void,
+): Router {
+  return new Router(cfg, seedSticky, onBan);
 }
 
 function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
@@ -104,7 +108,28 @@ function sanitizePoolName(s: string): string {
  */
 export function createServer(cfg: AppConfig) {
   let liveCfg = cfg;
-  let router = buildRouter(liveCfg);
+
+  /**
+   * 命中永久隔离 → 写回 config.json（实例的 banned 标记）。
+   * 持久化的理由：隔离是「这个出口永久不能用」的判断，重启后不该又把它放回池里。
+   * 写文件用 try/catch 兜住：写失败也不能影响请求处理（内存态已隔离）。
+   */
+  const persistBan = (instanceId: string, ruleName: string): void => {
+    try {
+      const cfgPath = join(projectRoot(), "config.json");
+      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
+      if (!inst) return;
+      inst.banned = true;
+      inst.banRule = ruleName;
+      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      logSystem("instance_banned", `instance=${instanceId} rule=${ruleName}`, "warn");
+    } catch (e) {
+      logSystem("instance_ban_persist_failed", `instance=${instanceId} error=${String(e).slice(0, 120)}`, "error");
+    }
+  };
+
+  let router = buildRouter(liveCfg, undefined, persistBan);
 
   /** 本站密钥集合：只支持一个 token，去空去重 */
   const gatewayKeysOf = (c: AppConfig): string[] => {
@@ -144,7 +169,7 @@ export function createServer(cfg: AppConfig) {
     configureLogLevel(next.logLevel);
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;
-    router = buildRouter(next, seedSticky);
+    router = buildRouter(next, seedSticky, persistBan);
     gatewayKeys = gatewayKeysOf(next);
     return next;
   };
@@ -235,7 +260,7 @@ export function createServer(cfg: AppConfig) {
         return { status: 200, provider: providerId, query, results: out.results, totalResults: out.totalResults, answer: out.answer ?? null, via: inst.id };
       } catch (e) {
         lastErr = String(e).slice(0, 200);
-        router.gateway.fail(session, inst.id, undefined, liveCfg.instances, liveCfg.templates);
+        router.gateway.fail(session, inst.id, undefined, liveCfg.instances, liveCfg.templates, lastErr);
       }
     }
     return { status: 502, error: `search failed: ${lastErr}` };
@@ -427,6 +452,10 @@ export function createServer(cfg: AppConfig) {
               port: liveCfg.port,
               strategy: liveCfg.strategy,
               cooldownMs: liveCfg.cooldownMs,
+              quotaCooldownMs: liveCfg.quotaCooldownMs ?? 300000,
+              cooldownStrategy: liveCfg.cooldownStrategy,
+              cooldownMaxMs: liveCfg.cooldownMaxMs ?? 1800000,
+              cooldownRules: liveCfg.cooldownRules ?? [],
               sticky: liveCfg.sticky,
               stats: getStatsConfig(),
             },
@@ -624,8 +653,33 @@ export function createServer(cfg: AppConfig) {
           if (body.quotaCooldownMs !== undefined) { raw.quotaCooldownMs = +body.quotaCooldownMs; liveCfg = { ...liveCfg, quotaCooldownMs: +body.quotaCooldownMs }; }
           if (body.cooldownStrategy !== undefined) { raw.cooldownStrategy = body.cooldownStrategy; liveCfg = { ...liveCfg, cooldownStrategy: body.cooldownStrategy }; }
           if (body.cooldownMaxMs !== undefined) { raw.cooldownMaxMs = +body.cooldownMaxMs; liveCfg = { ...liveCfg, cooldownMaxMs: +body.cooldownMaxMs }; }
+          if (body.cooldownRules !== undefined) {
+            raw.cooldownRules = body.cooldownRules;
+            liveCfg = { ...liveCfg, cooldownRules: normalizeCooldownRules(body.cooldownRules) };
+          }
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           // 热更新网关
+          reloadRuntime();
+          return json(200, { ok: true });
+        } catch (e) {
+          return json(500, { error: String(e).slice(0, 120) });
+        }
+      }
+      if (req.method === "POST" && path === "/api/instance/unban") {
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const instanceId = String(body.instanceId ?? "").trim();
+        if (!instanceId) return json(400, { error: "instanceId required" });
+        try {
+          const cfgPath = join(projectRoot(), "config.json");
+          const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+          const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
+          if (!inst) return json(404, { error: "instance not found: " + instanceId });
+          inst.banned = false;
+          delete inst.banRule;
+          writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+          // 清内存态（reloadRuntime 会重建网关，隔离状态已从配置清除）
+          router.gateway.unban(instanceId);
           reloadRuntime();
           return json(200, { ok: true });
         } catch (e) {

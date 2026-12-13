@@ -5,6 +5,36 @@
   "default": "opencodezen",
   "strategy": "sticky",
   "cooldownMs": 30000,
+  "quotaCooldownMs": 300000,
+  "cooldownStrategy": "linear",
+  "cooldownMaxMs": 1800000,
+  "cooldownRules": [
+    {
+      "name": "无效密钥永久隔离",
+      "status": [401, 403],
+      "keywords": ["invalid_api_key", "unauthorized", "invalid token"],
+      "action": "ban"
+    },
+    {
+      "name": "额度耗尽长冷却",
+      "keywords": ["insufficient balance", "quota exceeded", "insufficient_quota"],
+      "cooldownMs": 3600000,
+      "strategy": "fixed"
+    },
+    {
+      "name": "限流短冷却",
+      "status": [429],
+      "cooldownMs": 120000,
+      "strategy": "fixed"
+    },
+    {
+      "name": "出口连续失败 → 长冷却",
+      "status": [502, 503],
+      "minFails": 3,
+      "cooldownMs": 600000,
+      "strategy": "fixed"
+    }
+  ],
   "sticky": {
     "ttlSeconds": 300,
     "maxEntries": 1000

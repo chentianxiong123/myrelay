@@ -27,6 +27,7 @@ export const api = {
   clearLogs: () => postJSON<{ cleared: string[] }>('/api/logs/clear', {}),
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
+  unbanInstance: (instanceId: string) => postJSON<{ ok: boolean }>('/api/instance/unban', { instanceId }),
   getSession: () => fetchJSON<{ loginEnabled: boolean; authed: boolean }>('/api/session'),
   login: (password: string) => postJSON<{ ok: boolean; error?: string }>('/api/login', { password }),
   logout: () => postJSON<{ ok: boolean }>('/api/logout', {}),
