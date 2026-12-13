@@ -82,13 +82,16 @@ export const api = {
   importProxyPool: (name: string, text: string, scheme?: string) =>
     postJSON<{ ok: boolean; name: string; created: number; total: number }>('/api/proxy-pool/import', { name, text, scheme }),
   syncMihomo: (cfg?: Record<string, any>) =>
-    postJSON<{ ok: boolean; created: number; updated: number; unchanged: number; total: number; mode: string; config?: Record<string, any> }>('/api/proxy-pool/sync-mihomo', cfg ?? {}),
+    postJSON<{ ok: boolean; created: number; updated: number; unchanged: number; total: number; mode: string; config?: Record<string, any>; error?: string }>('/api/proxy-pool/sync-mihomo', cfg ?? {}),
   getMihomoSync: () =>
     fetchJSON<{ mode: string; path: string; url: string; controller: string; secret: string; host: string; prefix: string; overwrite: boolean }>('/api/proxy-pool/sync-mihomo'),
   deleteProxyPool: (name: string) =>
     postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
   testProxyPool: (proxyUrl: string, type?: string) =>
     postJSON<{ ok: boolean; elapsedMs?: number; error?: string; ip?: string }>('/api/proxy-pool/test', { proxyUrl, type }),
+  /** 一键测全部池：只问通不通（后端 204 轻量探针，不拉 IP 回显） */
+  testAllPools: () =>
+    postJSON<{ ok: boolean; total: number; reachable: number; results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> }>('/api/proxy-pool/test-all', {}),
   /** 把某个池应用到所选模板的实例（UI 操作，代替逐实例改配置） */
   applyProxyPool: (pool: string, templates: string[]) =>
     postJSON<{ ok: boolean; pool: string; applied: number }>('/api/proxy-pool/apply', { pool, templates }),

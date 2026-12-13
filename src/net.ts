@@ -295,6 +295,9 @@ export async function fetchVia(
 }
 
 /** 测试一个代理是否可用（面板用） */
+/** 存活探测端点：与 mihomo health-check 同源，204 空响应。 */
+const HEALTH_ENDPOINT = "http://www.gstatic.com/generate_204";
+
 /** IP 回显端点（按顺序尝试，全部 HTTPS）。 */
 const ECHO_ENDPOINTS = [
   "https://www.cloudflare.com/cdn-cgi/trace",
@@ -389,6 +392,27 @@ export function parseProxyBatch(text: string, scheme = "http"): string[] {
     if (!seen.has(conn)) { seen.add(conn); out.push(conn); }
   }
   return out;
+}
+
+/**
+ * 轻量存活探测：只问「通不通」，不问「从哪出」。
+ * 用与 mihomo health-check 相同的 204 端点——响应零 body，批量测试不费流量。
+ */
+export async function probeAlive(
+  proxyUrl: string,
+): Promise<{ ok: boolean; latencyMs?: number; error?: string }> {
+  const raw = String(proxyUrl ?? "").trim();
+  const local = raw === "" || /^(本机|direct|local)$/i.test(raw);
+  const url = local ? "" : raw;
+  try {
+    const t0 = Date.now();
+    const resp = await fetchVia(HEALTH_ENDPOINT, { method: "GET" }, url);
+    const latencyMs = Date.now() - t0;
+    if (resp.status === 204 || resp.ok) return { ok: true, latencyMs };
+    return { ok: false, latencyMs, error: `status ${resp.status}` };
+  } catch (e) {
+    return { ok: false, error: String((e as Error).message ?? e).slice(0, 160) };
+  }
 }
 
 /** 测试一个代理：返回出口公网 IP，并直连对照，确认真走了代理没泄真实 IP。 */

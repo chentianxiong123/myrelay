@@ -12,7 +12,7 @@ export default function ProxiesPage() {
   const [pools, setPools] = useState<Record<string, Pool>>({})
   const [poolNames, setPoolNames] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
-  const [testRes, setTestRes] = useState<Record<string, { elapsedMs?: number; error?: string }>>({})
+  const [testRes, setTestRes] = useState<Record<string, { elapsedMs?: number; error?: string; ok?: boolean }>>({})
 
   // 新建/编辑弹窗
   const [showForm, setShowForm] = useState(false)
@@ -138,13 +138,8 @@ export default function ProxiesPage() {
     setBusy('sync')
     setMsg('')
     try {
-      const r = await fetch('/api/proxies/sync-mihomo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(syncCfg),
-      })
-      const d = await r.json()
-      setMsg(d.ok ? `同步完成：${d.created ?? 0} 个池` : d.error ?? '同步失败')
+      const d = await api.syncMihomo(syncCfg)
+      setMsg(d.ok ? `同步完成：${d.created} 个池` : d.error ?? '同步失败')
       if (d.ok) await loadPools()
     } catch (e: any) {
       setMsg(`同步失败：${e.message}`)
@@ -173,13 +168,38 @@ export default function ProxiesPage() {
   }
 
   const testPool = async (name: string) => {
+    const p = pools[name]
+    if (!p) {
+      setTestRes(t => ({ ...t, [name]: { error: '池不存在' } }))
+      return
+    }
     setBusy(name)
     try {
-      const r = await fetch(`/api/proxies/test?name=${encodeURIComponent(name)}`)
-      const d = await r.json()
+      const d = await api.testProxyPool(p.proxyUrl, p.type)
       setTestRes(t => ({ ...t, [name]: d }))
     } catch (e: any) {
       setTestRes(t => ({ ...t, [name]: { error: e.message } }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // 一键测全部：只问通不通（后端走 204 轻量探针，不拉 IP 回显，省流量）
+  const testAll = async () => {
+    setBusy('__all__')
+    setMsg('')
+    try {
+      const d = await api.testAllPools()
+      const next: Record<string, { elapsedMs?: number; error?: string; ok?: boolean }> = {}
+      for (const [n, r] of Object.entries(d.results ?? {})) {
+        next[n] = r.ok
+          ? { ok: true, elapsedMs: r.latencyMs }
+          : { ok: false, error: r.error ?? '不通' }
+      }
+      setTestRes(next)
+      setMsg(`测速完成：${d.reachable}/${d.total} 个池可达`)
+    } catch (e: unknown) {
+      setMsg(`测速失败：${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setBusy(null)
     }
@@ -194,6 +214,12 @@ export default function ProxiesPage() {
           subtitle={t('跨实例复用的代理集合')}
           actions={
             <>
+              <button
+                onClick={testAll}
+                disabled={busy !== null || !poolNames.length}
+                className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
+              >
+                <Zap className="h-3.5 w-3.5" />{busy === '__all__' ? t('测速中…') : t('一键测速')}</button>
               <button
                 onClick={() => setShowSettings(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
@@ -275,10 +301,12 @@ export default function ProxiesPage() {
                   </div>
                   {tr && (
                     <div className="px-4 pb-2 text-xs">
-                      {tr.error ? (
+                      {tr.ok === false ? (
+                        <span className="text-red-400">{t('不通')}{tr.error ? `：${tr.error}` : ''}</span>
+                      ) : tr.error ? (
                         <span className="text-red-400">{t('测试失败：')}{tr.error}</span>
                       ) : (
-                        <span className="text-emerald-400">{t('连接正常 ·')}{tr.elapsedMs}ms</span>
+                        <span className="text-emerald-400">{t('通 ·')}{tr.elapsedMs}ms</span>
                       )}
                     </div>
                   )}
