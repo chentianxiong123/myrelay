@@ -63,14 +63,13 @@ describe("监控（内存态计数，重启清零）", () => {
     expect(p2.status).toBe("error"); // >10% 即 error（cpa 规则）
   });
 
+  it("重启清零（内存态）", () => {
     record(200, "opencodezen");
     record(500, "opencodezen");
-    const before = getOverview();
     resetMonitor();            // 模拟进程重启（内存清零）
     expect(getOverview().total_requests).toBe(0);
-    expect(getOverview().total_requests).toBe(before.total_requests);
-    expect(getOverview().success_count).toBe(before.success_count);
-    expect(getOverview().error_count).toBe(before.error_count);
+    expect(getOverview().success_count).toBe(0);
+    expect(getOverview().error_count).toBe(0);
   });
 
   it("wipe 清零", () => {

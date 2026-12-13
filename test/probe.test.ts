@@ -43,7 +43,8 @@ describe("buildModelsUrl — 每个上游的路径规则", () => {
       tpl({ type: "cloudflare", upstream: "https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1" }),
       inst({ accountId: "acc123" }),
     );
-    expect(r.url).toBe("https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1/models");
+    // /ai/v1/models 是 POST 推理端点（GET 返回 405），模型目录只有 Workers AI 的 /ai/models/search
+    expect(r.url).toBe("https://api.cloudflare.com/client/v4/accounts/acc123/ai/models/search");
   });
 
   test("opencode 用 inference/openai/v1", () => {

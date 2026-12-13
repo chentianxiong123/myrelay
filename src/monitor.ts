@@ -139,15 +139,7 @@ export function record(status: number, provider: string, error?: string, instanc
   const cutoff = bk - statsConfig.blockCount * statsConfig.blockMs;
   for (const k of blocks.keys()) if (k < cutoff) blocks.delete(k);
 
-  if (failed) {
-    const errLevel = levelForStatus(status);
-    if (LEVEL_ORDER[errLevel] > LEVEL_ORDER[logLevel]) return; // 低于阈值：不落盘
-    try {
-      ensureDir();
-      const detail = logLevel === "debug" ? ` url=${url ?? ""} latency=${latencyMs}ms` : "";
-      appendFileSync(ERROR_LOG(), `${new Date().toISOString()} status=${status} provider=${provider} instance=${instanceId ?? "-"} error=${error ?? ""}${detail}\n`);
-    } catch { /* ignore */ }
-  }
+  // 纯内存计数：落盘由 logRequest() 负责（带 url/latency 等完整上下文）
 }
 
 const REQUEST_LOG = () => join(LOG_DIR(), "requests.log");
@@ -216,8 +208,6 @@ export function clearLogsBefore(beforeMs: number, kind?: "requests" | "system"):
   let kept = 0;
   let paths: string[] = [];
   if (kind === "requests") {
-    paths = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
-  } else if (kind === "requests") {
     paths = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
   } else if (kind === "system") {
     paths = [SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
