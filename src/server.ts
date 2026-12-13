@@ -857,39 +857,26 @@ export function createServer(cfg: AppConfig) {
         if (!targets.length) return json(200, { ok: true, total: 0, reachable: 0, results: {} });
         const pools = liveCfg.proxyPools ?? {};
         const results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean }> = {};
-        // 同一上游的实例必须串行：opencode.ai 这类上游会直接断连同 IP 的并发请求
-        // （实测并发 3 就出现 ECONNRESET，单测同一实例完全正常）。
-        // 按 upstream 分组，组内串行、组间并发 —— 既不超时，也不会被上游拒。
-        const groups = new Map<string, typeof targets>();
-        for (const inst of targets) {
-          const tpl = liveCfg.templates[inst.template];
-          const key = tpl?.upstream ?? "";
-          const arr = groups.get(key);
-          if (arr) arr.push(inst); else groups.set(key, [inst]);
-        }
+        // 手动点「一键测试」才跑。并发 4 路，但每个请求前随机等 200~1500ms，
+        // 避免所有请求同一时刻齐发把上游打挂。失败就是失败，不重试、不掩盖。
         const CONCURRENCY = 4;
-        const groupList = [...groups.values()];
+        const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
         let cursor = 0;
         const worker = async () => {
-          while (cursor < groupList.length) {
-            const group = groupList[cursor++];
-            for (const inst of group) {
-              const tpl = liveCfg.templates[inst.template];
-              if (!tpl) { results[inst.id] = { ok: false, url: "", error: `未知模板：${inst.template}` }; continue; }
-              // 出口：命名代理池优先，其次内联代理串，空 = 直连
-              const poolUrl = inst.proxyPool ? pools[inst.proxyPool]?.proxyUrl : undefined;
-              const proxyUrl = poolUrl || inst.proxies?.[0]?.trim() || undefined;
-              let r = await probeUpstream(tpl, inst, proxyUrl);
-              // 连接被重置属瞬时问题，重试一次
-              if (!r.ok && r.error && /ECONNRESET|socket connection was closed|fetch failed/i.test(r.error)) {
-                r = await probeUpstream(tpl, inst, proxyUrl);
-              }
-              // 批量只要「通不通 + 模型数」，不带完整模型清单（响应体小得多）
-              results[inst.id] = { ok: r.ok, url: r.url, count: r.count, error: r.error, status: r.status, unsupported: r.unsupported };
-            }
+          while (cursor < targets.length) {
+            const inst = targets[cursor++];
+            const tpl = liveCfg.templates[inst.template];
+            if (!tpl) { results[inst.id] = { ok: false, url: "", error: `未知模板：${inst.template}` }; continue; }
+            // 出口：命名代理池优先，其次内联代理串，空 = 直连
+            const poolUrl = inst.proxyPool ? pools[inst.proxyPool]?.proxyUrl : undefined;
+            const proxyUrl = poolUrl || inst.proxies?.[0]?.trim() || undefined;
+            await sleep(200 + Math.floor(Math.random() * 1300));
+            const r = await probeUpstream(tpl, inst, proxyUrl);
+            // 批量只要「通不通 + 模型数」，不带完整模型清单（响应体小得多）
+            results[inst.id] = { ok: r.ok, url: r.url, count: r.count, error: r.error, status: r.status, unsupported: r.unsupported };
           }
         };
-        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, groupList.length) }, worker));
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker));
         const reachable = targets.filter(i => results[i.id]?.ok).length;
         return json(200, { ok: true, total: targets.length, reachable, results });
       }
