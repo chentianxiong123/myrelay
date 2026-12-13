@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { useApp } from '@/ThemeProvider'
 import { Moon, Sun, Languages } from 'lucide-react'
 import { api } from '@/lib/api'
-import type { ConfigResponse } from '@/lib/types'
+import type { ConfigResponse, CooldownRule } from '@/lib/types'
 
 export default function SettingsPage() {
   const { t } = useApp()
@@ -40,6 +40,11 @@ export default function SettingsPage() {
   const [minutesDraft, setMinutesDraft] = useState('10')
   const currentStats = cfg?.settings?.stats
   const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
+  // 冷却规则链编辑器
+  const [ruleOpen, setRuleOpen] = useState(false)
+  const [ruleDraft, setRuleDraft] = useState<CooldownRule[]>([])
+  const [ruleBusy, setRuleBusy] = useState(false)
+  const [ruleMsg, setRuleMsg] = useState('')
 
   const load = async () => {
     try { const c = await api.getConfig(); setCfg(c); return c }
@@ -211,6 +216,64 @@ export default function SettingsPage() {
     } catch (e: any) { setMsg(`操作失败：${e.message}`) }
   }
 
+  // ---- 冷却规则链 ----
+
+  /** 打开编辑器：把当前规则深拷贝进草稿 */
+  const openRuleEditor = () => {
+    setRuleDraft((cfg?.settings?.cooldownRules ?? []).map(r => ({ ...r })))
+    setRuleMsg('')
+    setRuleOpen(true)
+  }
+
+  /** 新增一条空白规则 */
+  const addRule = () => {
+    setRuleDraft(d => [...d, { name: '', status: [], keywords: [], cooldownMs: 30000, strategy: 'fixed' }])
+  }
+
+  /** 删除一条规则 */
+  const removeRule = (idx: number) => {
+    setRuleDraft(d => d.filter((_, i) => i !== idx))
+  }
+
+  /** 更新某条规则的字段 */
+  const patchRule = (idx: number, patch: Partial<CooldownRule>) => {
+    setRuleDraft(d => d.map((r, i) => (i === idx ? { ...r, ...patch } : r)))
+  }
+
+  /**
+   * 状态码输入 → number[]。允许逗号/空格分隔；非法项忽略。
+   * 文本框存字符串更顺手，所以草稿里 status 用临时字符串字段表示。
+   */
+  const parseStatus = (raw: string): number[] =>
+    raw.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean).map(Number).filter(n => Number.isSafeInteger(n) && n >= 100 && n <= 599)
+
+  /** 关键词输入 → string[]（逗号分隔，去空白） */
+  const parseKeywords = (raw: string): string[] =>
+    raw.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+
+  /** 保存规则链 */
+  const saveRules = async () => {
+    // 校验：每条规则至少要有 status / keywords / minFails 之一，否则后端会丢弃
+    const bad = ruleDraft.findIndex(r =>
+      !(r.status?.length) && !(r.keywords?.length) && !r.minFails)
+    if (bad >= 0) {
+      setRuleMsg(`第 ${bad + 1} 条规则没有任何匹配条件（状态码/关键词/连续失败次数），请至少填一项`)
+      return
+    }
+    setRuleBusy(true)
+    setRuleMsg('')
+    try {
+      await api.saveCooldown({ cooldownRules: ruleDraft })
+      setRuleOpen(false)
+      setMsg(`冷却规则链已保存（${ruleDraft.length} 条规则）`)
+      await load()
+    } catch (e: any) {
+      setRuleMsg(`保存失败：${e.message}`)
+    } finally {
+      setRuleBusy(false)
+    }
+  }
+
 
 
   /** 模板初始化 / 恢复默认设置：先自动备份，再按 example 重置模板，保留带密钥/已启用的实例 */
@@ -303,6 +366,24 @@ export default function SettingsPage() {
               </div>
             </div>
             <button onClick={() => setStatsOpen(true)}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              <Settings className="w-4 h-4" />{t('打开')}</button>
+          </div>
+        </div>
+
+        {/* 冷却规则链 */}
+        <div className="border-t border-gray-800 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="text-sm font-semibold text-gray-300 mb-1 flex items-center gap-2">
+                <Activity className="w-4 h-4" />{t('冷却规则链')}<InfoHint text={t('按顺序匹配，首条命中即用。条件之间为「与」关系：状态码、错误关键词、连续失败次数都填才同时生效。可按错误码分流冷却时长，或把无效密钥等永久故障隔离。')} />
+              </div>
+              <div className="text-xs text-gray-500">
+                {t('当前')}{(cfg?.settings?.cooldownRules ?? []).length}{t('条规则')}
+                {(cfg?.settings?.cooldownRules ?? []).length > 0 && ` · ${(cfg?.settings?.cooldownRules ?? []).map(r => r.name || '未命名').join(' → ')}`}
+              </div>
+            </div>
+            <button onClick={openRuleEditor}
               className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
               <Settings className="w-4 h-4" />{t('打开')}</button>
           </div>
@@ -510,6 +591,98 @@ export default function SettingsPage() {
                 className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">{t('取消')}</button>
               <button onClick={saveStats}
                 className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded">{t('保存并应用')}</button>
+            </div>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* 冷却规则链编辑器 */}
+      <Dialog open={ruleOpen} onClose={() => setRuleOpen(false)} title={t('冷却规则链')} width="max-w-3xl">
+        <div className="space-y-4">
+          <div className="text-xs text-gray-500">
+            {t('按顺序匹配，首条命中即用。同一规则内的状态码、关键词、连续失败次数是「与」关系。')}
+          </div>
+
+          {ruleDraft.length === 0 && (
+            <div className="rounded border border-gray-700 bg-gray-800/40 px-3 py-6 text-center text-sm text-gray-500">
+              {t('暂无规则。没有规则时，失败按默认退避冷却（配额类错误用配额冷却时长）。')}
+            </div>
+          )}
+
+          {ruleDraft.map((r, idx) => (
+            <div key={idx} className="rounded border border-gray-700 bg-gray-800/40 p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <input value={r.name ?? ''} onChange={e => patchRule(idx, { name: e.target.value })}
+                  placeholder={t('规则名（如：无效密钥隔离）')}
+                  className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm" />
+                <button onClick={() => removeRule(idx)} title={t('删除')}
+                  className="rounded p-1.5 text-gray-500 hover:text-red-400 hover:bg-gray-800">
+                  <XCircle className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-xs text-gray-500">
+                  {t('状态码（逗号分隔，留空不看）')}
+                  <input defaultValue={(r.status ?? []).join(', ')}
+                    onBlur={e => patchRule(idx, { status: parseStatus(e.target.value) })}
+                    placeholder="429, 503"
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  {t('错误关键词（逗号分隔，留空不看）')}
+                  <input defaultValue={(r.keywords ?? []).join(', ')}
+                    onBlur={e => patchRule(idx, { keywords: parseKeywords(e.target.value) })}
+                    placeholder="invalid_api_key, insufficient balance"
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  {t('连续失败次数（留空不看）')}
+                  <input type="number" min="1" defaultValue={r.minFails ?? ''}
+                    onBlur={e => patchRule(idx, { minFails: e.target.value ? Number(e.target.value) : undefined })}
+                    placeholder="3"
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  {t('冷却时长（秒，留空用全局）')}
+                  <input type="number" min="0" defaultValue={r.cooldownMs !== undefined ? Math.round(r.cooldownMs / 1000) : ''}
+                    onBlur={e => patchRule(idx, { cooldownMs: e.target.value ? Number(e.target.value) * 1000 : undefined })}
+                    placeholder="30"
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  {t('退避策略')}
+                  <select value={r.strategy ?? ''} onChange={e => patchRule(idx, { strategy: (e.target.value || undefined) as CooldownRule['strategy'] })}
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100">
+                    <option value="">{t('沿用全局')}</option>
+                    <option value="fixed">fixed</option>
+                    <option value="linear">linear</option>
+                    <option value="exponential">exponential</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-gray-500 mt-5">
+                  <input type="checkbox" checked={r.action === 'ban'} onChange={e => patchRule(idx, { action: e.target.checked ? 'ban' : undefined })}
+                    className="rounded border-gray-700 bg-gray-800" />
+                  {t('永久隔离（需人工解除）')}
+                </label>
+              </div>
+            </div>
+          ))}
+
+          {ruleMsg && <div className="rounded bg-red-900/30 px-3 py-2 text-sm text-red-300">{ruleMsg}</div>}
+
+          <div className="flex items-center justify-between pt-2">
+            <button onClick={addRule}
+              className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded flex items-center gap-1">
+              <Plus className="w-4 h-4" />{t('新增规则')}
+            </button>
+            <div className="flex gap-2">
+              <button onClick={() => setRuleOpen(false)}
+                className="px-3 py-1.5 text-sm bg-gray-800 hover:bg-gray-700 rounded">{t('取消')}</button>
+              <button onClick={saveRules} disabled={ruleBusy}
+                className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-50">
+                {ruleBusy ? t('保存中…') : t('保存并应用')}
+              </button>
             </div>
           </div>
         </div>

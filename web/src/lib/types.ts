@@ -13,14 +13,33 @@ export interface SettingsStats {
   blockMs: number;
 }
 
+/** 冷却规则链的一条规则（后端 CooldownRule 的前端镜像） */
+export interface CooldownRule {
+  /** 规则名，只用于展示 */
+  name?: string;
+  /** 命中这些 HTTP 状态码之一（空 = 不看状态码） */
+  status?: number[];
+  /** 错误文本包含其中任一子串（空 = 不看文本） */
+  keywords?: string[];
+  /** 连续失败次数达到该值才命中 */
+  minFails?: number;
+  /** ban = 永久隔离（需人工解除） */
+  action?: 'ban';
+  /** 命中后的冷却时长（毫秒） */
+  cooldownMs?: number;
+  /** 命中后改用该退避策略 */
+  strategy?: 'fixed' | 'linear' | 'exponential';
+}
+
 export interface SettingsInfo {
   bind?: string;
   port?: number;
   strategy?: 'sticky' | 'round-robin';
   cooldownMs?: number;
   quotaCooldownMs?: number;
-  cooldownStrategy?: 'linear' | 'exponential';
+  cooldownStrategy?: 'fixed' | 'linear' | 'exponential';
   cooldownMaxMs?: number;
+  cooldownRules?: CooldownRule[];
   stats?: SettingsStats;
 }
 
@@ -105,7 +124,11 @@ export interface InstanceInfo {
   proxyPool?: string;
   /** 该实例禁用的模型（空 = 全部开放） */
   disabledModels?: string[];
-  health: { cooldownLeftMs: number; fails: number } | null;
+  /** 被冷却规则链永久隔离（不参与路由，需人工解除） */
+  banned?: boolean;
+  /** 触发隔离的规则名 */
+  banRule?: string;
+  health: { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string } | null;
   /** 实例级成功/失败计数（内存，重启不清零） */
   stats?: { success: number; failure: number; total: number; error_rate: number; status: 'healthy' | 'degraded' | 'error' | 'idle' };
 }

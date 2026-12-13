@@ -106,6 +106,13 @@ export interface InstanceConfig {
   /** 该实例禁用的模型（不对外提供）；空 = 全部开放。颗粒度是实例级，不是网关级 */
   disabledModels?: string[];
   /**
+   * 被冷却规则链永久隔离（action=ban 命中）。隔离期间不参与路由，
+   * 需在面板「解除隔离」或改本字段为 false 才恢复。
+   */
+  banned?: boolean;
+  /** 触发隔离的规则名（展示用） */
+  banRule?: string;
+  /**
    * 直连白名单（逗号分隔），命中则绕过代理直连。这是用户显式选择，不算泄 IP。
    * 支持 `*`、`.example.com`（含子域）、`example.com`（含子域）。
    */
@@ -174,6 +181,47 @@ export function normalizeStickyConfig(raw?: Partial<StickyConfig> | null): Stick
   };
 }
 
+/**
+ * 关键词匹配前的归一化：转小写，并把分隔符（下划线/连字符/空格）统一成空格。
+ * 上游错误文本的写法五花八门 —— `invalid_api_key`、`invalid api key`、`Invalid-API-Key`
+ * 都指同一件事。用户配一个关键词就都能命中，不必去猜上游的写法。
+ */
+export function normalizeForMatch(s: string): string {
+  return s.toLowerCase().replace(/[_\-\s]+/g, " ");
+}
+
+/**
+ * 冷却规则链：过滤掉无效条目，保留顺序（首个命中即用）。
+ * 至少要有 status / keywords / minFails 之一，否则规则无匹配条件 → 丢弃。
+ */
+export function normalizeCooldownRules(raw: unknown): CooldownRule[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CooldownRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const status = Array.isArray(r.status)
+      ? r.status.filter((s): s is number => Number.isSafeInteger(s) && s >= 100 && s <= 599)
+      : undefined;
+    const keywords = Array.isArray(r.keywords)
+      ? r.keywords.filter((k): k is string => typeof k === "string" && k.length > 0).map(k => normalizeForMatch(k))
+      : undefined;
+    const minFails = Number.isSafeInteger(r.minFails) && (r.minFails as number) > 0 ? (r.minFails as number) : undefined;
+    // 无任何匹配条件 → 无法触发，丢弃（避免误伤）
+    if (!status?.length && !keywords?.length && !minFails) continue;
+    const rule: CooldownRule = {};
+    if (typeof r.name === "string" && r.name) rule.name = r.name;
+    if (status?.length) rule.status = status;
+    if (keywords?.length) rule.keywords = keywords;
+    if (minFails) rule.minFails = minFails;
+    if (r.action === "ban") rule.action = "ban";
+    if (Number.isSafeInteger(r.cooldownMs) && (r.cooldownMs as number) >= 0) rule.cooldownMs = r.cooldownMs as number;
+    if (r.strategy === "fixed" || r.strategy === "linear" || r.strategy === "exponential") rule.strategy = r.strategy;
+    out.push(rule);
+  }
+  return out;
+}
+
 /** 命名代理池：跨实例复用的代理集合。 */
 export interface ProxyPoolConfig {
   /** 出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port），
@@ -206,6 +254,33 @@ export function normalizeLogLevel(v: unknown): LogLevel {
   return LOG_LEVELS.includes(v as LogLevel) ? (v as LogLevel) : "info";
 }
 
+/** 冷却退避策略 */
+export type CooldownStrategy = "fixed" | "linear" | "exponential";
+
+/**
+ * 一条冷却规则。匹配条件之间为「与」关系，规则之间按数组顺序「首个命中即用」。
+ * 例：
+ *   { name:"无效 key 隔离", status:[401], action:"ban" }
+ *   { name:"余额不足", keywords:["insufficient balance"], cooldownMs:3600000 }
+ *   { name:"出口被封", status:[502], minFails:3, cooldownMs:600000 }
+ */
+export interface CooldownRule {
+  /** 规则名，只用于日志/面板展示 */
+  name?: string;
+  /** 命中这些 HTTP 状态码之一（不设 = 不看状态码） */
+  status?: number[];
+  /** 错误文本包含其中任一子串（不设 = 不看文本） */
+  keywords?: string[];
+  /** 连续失败次数达到该值才命中（不设 = 不看次数） */
+  minFails?: number;
+  /** ban = 永久隔离（需人工解除）；不设则按 cooldownMs/strategy 冷却 */
+  action?: "ban";
+  /** 命中后的冷却时长（毫秒）；不设则用全局/模板的 cooldownMs */
+  cooldownMs?: number;
+  /** 命中后改用该退避策略 */
+  strategy?: CooldownStrategy;
+}
+
 export interface AppConfig {
   bind: string;
   port: number;
@@ -231,6 +306,18 @@ export interface AppConfig {
   cooldownStrategy?: "fixed" | "linear" | "exponential";
   /** 指数退避上限（毫秒），防止冷却无限膨胀。默认 30 分钟 */
   cooldownMaxMs?: number;
+  /**
+   * 冷却规则链：按数组顺序匹配，首个命中即用；全不命中走默认退避。
+   * 匹配条件（同一规则内为「与」关系）：
+   *   status   — 命中这些 HTTP 状态码之一（不设 = 不看状态码）
+   *   keywords — 错误文本包含其中任一子串（不设 = 不看文本）
+   *   minFails — 连续失败次数达到该值才命中（不设 = 不看次数）
+   * 动作：
+   *   action=ban     — 永久隔离，需人工解除
+   *   cooldownMs     — 命中后冷却该时长（不给则用全局 cooldownMs）
+   *   strategy       — 命中后改用该退避策略（fixed/linear/exponential）
+   */
+  cooldownRules?: CooldownRule[];
   /** 面板「测试模型」默认发送的话（手配） */
   testPrompt?: string;
   /** 黏性会话缓存（学 cpa：TTL + 容量上限，可配置） */
@@ -328,6 +415,7 @@ export function loadConfig(): AppConfig {
     quotaCooldownMs: raw.quotaCooldownMs ?? 300000,
     cooldownStrategy: ["fixed","linear","exponential"].includes(raw.cooldownStrategy) ? raw.cooldownStrategy : "linear",
     cooldownMaxMs: raw.cooldownMaxMs ?? 1800000,
+    cooldownRules: normalizeCooldownRules(raw.cooldownRules),
     testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),

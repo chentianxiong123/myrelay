@@ -4,6 +4,12 @@ export interface ChatResult {
   status: number;
   body: ReadableStream<Uint8Array> | null;
   headers?: Record<string, string>;
+  /**
+   * 失败时的错误文本（fetch 异常信息，或上游错误体的前若干字节）。
+   * 供冷却规则链按关键词匹配（invalid_api_key / insufficient balance 等）。
+   * 非流式错误响应通常 body 为流，此处由 router 分流读取，不影响原 body 透传。
+   */
+  errorText?: string;
 }
 
 /**

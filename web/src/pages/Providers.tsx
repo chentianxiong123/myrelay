@@ -1,7 +1,7 @@
 import { useApp } from '@/ThemeProvider'
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import {
-  AlertCircle, ArrowLeft, CheckCircle, ChevronRight, Layers, MoreHorizontal,
+  AlertCircle, ArrowLeft, Ban, CheckCircle, ChevronRight, Layers, MoreHorizontal,
   Clock, PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle, Zap,
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
@@ -171,6 +171,16 @@ function SearchBox({ value, onChange, placeholder }: {
 
 function StatusPill({ instance, template }: { instance: InstanceInfo; template: TemplateInfo | undefined }) {
   const { t } = useApp()
+  // 永久隔离优先于其它状态：被隔离的实例不参与路由，无论冷却/停用/统计如何
+  if (instance.banned || instance.health?.banned) {
+    const rule = instance.banRule ?? instance.health?.banRule
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2 py-0.5 text-[11px] text-red-300"
+        title={rule ? `${t('永久隔离')}：${rule}` : t('永久隔离')}>
+        <Ban className="h-3 w-3" />{t('已隔离')}{rule ? `· ${rule}` : ''}
+      </span>
+    )
+  }
   if (isInstanceCooling(instance)) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-400">
@@ -268,13 +278,14 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, probe }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
   onOpen: () => void
   onToggle: () => void
   onDelete: () => void
+  onUnban?: () => void
   probe?: { ok: boolean; count?: number; error?: string }
 }) {
   const { t } = useApp()
@@ -323,6 +334,10 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
           <div className="absolute right-0 top-9 z-20 w-36 rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl">
             <button onClick={e => { closeMenu(e); onOpen() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-300 hover:bg-gray-700">
               <Pencil className="h-3.5 w-3.5" />{t('编辑')}</button>
+            {onUnban && (
+              <button onClick={e => { closeMenu(e); onUnban() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-emerald-400 hover:bg-emerald-500/10">
+                <Ban className="h-3.5 w-3.5" />{t('解除隔离')}</button>
+            )}
             <button onClick={e => { closeMenu(e); onDelete() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-red-400 hover:bg-red-500/10">
               <Trash2 className="h-3.5 w-3.5" />{t('删除')}</button>
           </div>
@@ -487,6 +502,17 @@ export default function Providers() {
     }
   }
 
+  /** 解除永久隔离：清配置里的 banned 标记 + 内存态 */
+  const unbanInstance = async (instanceId: string) => {
+    try {
+      await api.unbanInstance(instanceId)
+      setMsg(`已解除隔离：${instanceId}`)
+      await load()
+    } catch (e: any) {
+      setMsg(`解除隔离失败：${e.message}`)
+    }
+  }
+
   const toggleInstance = async (instance: InstanceInfo, next: boolean) => {
     const previous = pendingToggle[instance.id] ?? instance.enabled === true
     setPendingToggle(current => ({ ...current, [instance.id]: next }))
@@ -636,6 +662,7 @@ export default function Providers() {
                 onOpen={() => open(instance)}
                 onToggle={() => toggleInstance(instance, instance.enabled !== true)}
                 onDelete={() => remove(instance)}
+                onUnban={instance.banned || instance.health?.banned ? () => unbanInstance(instance.id) : undefined}
                 probe={batchProbe?.[instance.id]}
               />
             ))}
