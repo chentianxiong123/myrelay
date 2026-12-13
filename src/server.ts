@@ -7,6 +7,7 @@ import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatu
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
+import { probeAlive } from "./net.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "./protocols/claude.ts";
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols/responses.ts";
 import { runProviderAction } from "./providers/actions.ts";
@@ -95,11 +96,13 @@ function sanitizePoolName(s: string): string {
   let out = "";
   for (const ch of s) {
     const code = ch.codePointAt(0)!;
-    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch === "_" || ch === "-") out += ch;
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch === "_" || ch === "-" || ch === " " || ch === "." || ch === "丨") out += ch;
     else if (code >= 0x2e80) out += ch;
     else out += "_";
   }
   out = out.replace(/^_+|_+$/g, "");
+  // 折叠连续空格，但保留单词间的单个空格——池名要和 mihomo listener 名逐字一致
+  out = out.replace(/ {2,}/g, " ");
   if (!out) out = "pool";
   if (out.length > 48) out = out.slice(0, 48);
   return out;
@@ -651,6 +654,22 @@ export function createServer(cfg: AppConfig) {
 
       // 池级操作（参考 9router 的 proxy-pool 模型）：save / import / delete / test。
       // 一个池 = 一条出口代理连接串。delete 时若被实例引用则 409 拒删（不静默回退）。
+      if (req.method === "POST" && path === "/api/proxy-pool/test-all") {
+        const cfgPath = join(projectRoot(), "config.json");
+        let raw: any;
+        try { raw = JSON.parse(readFileSync(cfgPath, "utf8")); } catch { return json(500, { error: "config unreadable" }); }
+        const pools: Record<string, { proxyUrl: string }> = raw.proxyPools ?? {};
+        const names = Object.keys(pools);
+        // 串行探测：避免 27 个池并发把出口带宽打满，也避免互相干扰测出不准的延迟
+        const results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> = {};
+        for (const n of names) {
+          const url = isLocalProxy(String(pools[n].proxyUrl ?? "")) ? "" : String(pools[n].proxyUrl ?? "").trim();
+          results[n] = await probeAlive(url);
+        }
+        const okCount = names.filter(n => results[n].ok).length;
+        return json(200, { ok: true, total: names.length, reachable: okCount, results });
+      }
+
       if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/import", "/api/proxy-pool/delete", "/api/proxy-pool/test"].includes(path)) {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
