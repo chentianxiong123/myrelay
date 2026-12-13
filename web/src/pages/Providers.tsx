@@ -2,7 +2,7 @@ import { useApp } from '@/ThemeProvider'
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import {
   AlertCircle, ArrowLeft, CheckCircle, ChevronRight, Layers, MoreHorizontal,
-  Clock, PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle,
+  Clock, PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle, Zap,
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import GrowthCenter from '@/components/GrowthCenter'
@@ -268,13 +268,14 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, probe }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
   onOpen: () => void
   onToggle: () => void
   onDelete: () => void
+  probe?: { ok: boolean; count?: number; error?: string }
 }) {
   const { t } = useApp()
   const stats = instance.stats
@@ -290,6 +291,16 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete }
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate text-sm font-medium text-gray-100">{instance.name || instance.id}</span>
             <StatusPill instance={instance} template={template} />
+            {probe && (
+              <span
+                title={probe.ok ? t('上游可达') : (probe.error || t('上游不可达'))}
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                  probe.ok ? 'bg-emerald-900/40 text-emerald-300' : 'bg-red-900/40 text-red-300'
+                }`}
+              >
+                {probe.ok ? `✓ ${probe.count ?? 0}` : '✗'}
+              </span>
+            )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
             <span className="max-w-40 truncate font-mono" title={getEgressLabel(instance)}>{getEgressLabel(instance)}</span>
@@ -365,6 +376,9 @@ export default function Providers() {
     }
   }
   const [modelMgr, setModelMgr] = useState<InstanceInfo | null>(null)
+  /** 批量探测结果：instanceId -> { ok, count?, error? } */
+  const [batchProbe, setBatchProbe] = useState<Record<string, { ok: boolean; count?: number; error?: string }> | null>(null)
+  const [batchBusy, setBatchBusy] = useState(false)
   const [adding, setAdding] = useState(false)
   const [addTemplate, setAddTemplate] = useState('')
   const [newDraft, setNewDraft] = useState<Record<string, any>>({ name: '', proxy: '', apiKey: '', enabled: false })
@@ -407,6 +421,26 @@ export default function Providers() {
     () => filterInstances(activeSummary?.instances ?? [], activeTemplateInfo, instanceQuery, instanceFilter),
     [activeSummary, activeTemplateInfo, instanceQuery, instanceFilter],
   )
+
+  /** 批量探测该模板下所有实例：一次点完，看哪些实例可用 */
+  const runBatchProbe = async () => {
+    const tplName = activeTemplateInfo?.name
+    if (!tplName) return
+    setBatchBusy(true)
+    try {
+      const d = await api.probeAllModels(tplName)
+      const next: Record<string, { ok: boolean; count?: number; error?: string }> = {}
+      for (const [id, r] of Object.entries(d.results ?? {})) {
+        next[id] = { ok: r.ok, count: r.count, error: r.error }
+      }
+      setBatchProbe(next)
+      setMsg(`批量测试完成：${d.reachable}/${d.total} 个实例可用`)
+    } catch (e: unknown) {
+      setMsg(`批量测试失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
 
   const openTemplate = (name: string) => {
     setActiveTemplate(name)
@@ -528,6 +562,12 @@ export default function Providers() {
                   disabled={!activeSummary.instances.length}
                   className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700 disabled:opacity-50">
                   <Radar className="h-4 w-4" />{t('模型清单')}</button>
+                <button
+                  onClick={runBatchProbe}
+                  disabled={batchBusy || !activeSummary.instances.length}
+                  className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700 disabled:opacity-50"
+                >
+                  <Zap className="h-4 w-4" />{batchBusy ? t('测试中…') : t('一键测试')}</button>
                 <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
                   <Plus className="h-4 w-4" />{t('实例')}</button>
                 <button onClick={() => {
@@ -596,6 +636,7 @@ export default function Providers() {
                 onOpen={() => open(instance)}
                 onToggle={() => toggleInstance(instance, instance.enabled !== true)}
                 onDelete={() => remove(instance)}
+                probe={batchProbe?.[instance.id]}
               />
             ))}
           </div>

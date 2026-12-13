@@ -231,13 +231,6 @@ export interface AppConfig {
   cooldownStrategy?: "fixed" | "linear" | "exponential";
   /** 指数退避上限（毫秒），防止冷却无限膨胀。默认 30 分钟 */
   cooldownMaxMs?: number;
-  /**
-   * 对外状态码改写（key=原始状态码字符串，value=对外状态码）。
-   * 网关记账/冷却/日志始终用原始状态码；只改写给客户端的响应码。
-   * 典型：{"429":503} —— 上游限流内部照记 429，对外报 503（瞬时网络问题，引导 agent 退避重试）。
-   * 空 = 不改写。
-   */
-  errorStatusMap?: Record<string, number>;
   /** 面板「测试模型」默认发送的话（手配） */
   testPrompt?: string;
   /** 黏性会话缓存（学 cpa：TTL + 容量上限，可配置） */
@@ -266,19 +259,6 @@ export function loadJson<T>(name: string, fallback: T): T {
 }
 
 /** 读 config.json，缺失字段用默认值兜底。 */
-/** 归一化对外状态码改写表：只接受 4xx/5xx → 4xx/5xx 整数，其它丢弃。 */
-export function normalizeErrorStatusMap(raw: unknown): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!raw || typeof raw !== "object") return out;
-  for (const [from, to] of Object.entries(raw as Record<string, unknown>)) {
-    const code = Number(from);
-    const target = Number(to);
-    if (!Number.isInteger(code) || code < 400 || code > 599) continue;
-    if (!Number.isInteger(target) || target < 400 || target > 599) continue;
-    out[String(code)] = target;
-  }
-  return out;
-}
 /**
  * 归一化代理池。一个池 = 一条出口代理连接串（参考 9router 的 proxy-pool 模型）。
  * 兼容旧格式 { proxies: string[], strategy } → 取第一条作为 proxyUrl。
@@ -348,7 +328,6 @@ export function loadConfig(): AppConfig {
     quotaCooldownMs: raw.quotaCooldownMs ?? 300000,
     cooldownStrategy: ["fixed","linear","exponential"].includes(raw.cooldownStrategy) ? raw.cooldownStrategy : "linear",
     cooldownMaxMs: raw.cooldownMaxMs ?? 1800000,
-    errorStatusMap: normalizeErrorStatusMap(raw.errorStatusMap),
     testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),

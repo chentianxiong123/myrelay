@@ -32,8 +32,8 @@ describe("request log", () => {
   });
 
   it("readLogTail 对不存在的文件友好返回空", () => {
-    const r = readLogTail("errors", 10);
-    expect(r.file).toBe("errors");
+    const r = readLogTail("requests", 10);
+    expect(r.file).toBe("requests");
     expect(Array.isArray(r.lines)).toBe(true);
     expect(r.lines.every(l => /status=/.test(l) || /error=/.test(l) || true)).toBe(true);
   });

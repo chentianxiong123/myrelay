@@ -51,6 +51,10 @@ export const api = {
   probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string; proxyUrl?: string }) =>
     postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean }>(
       '/api/models/probe', { instanceId, ...(creds ?? {}) }),
+  /** 批量探测某模板下所有实例（template 空 = 全部实例） */
+  probeAllModels: (template?: string) =>
+    postJSON<{ ok: boolean; total: number; reachable: number; results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean }> }>(
+      '/api/models/probe-all', { template: template ?? '' }),
   saveTemplateModels: (template: string, models: string[]) =>
     postJSON<{ ok: boolean; template: string; count: number; added?: number; removed?: number; note: string }>('/api/template/models', { template, models }),
   getTestPrompt: () => fetchJSON<{ prompt: string }>('/api/test-prompt'),

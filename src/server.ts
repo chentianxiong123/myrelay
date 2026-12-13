@@ -19,15 +19,6 @@ export function buildRouter(cfg: AppConfig, seedSticky?: Map<string, import("./g
   return new Router(cfg, seedSticky);
 }
 
-/**
- * 对外状态码改写：网关记账/冷却/日志始终用原始状态码，这里只改写给客户端的码。
- * 典型用途：429 → 503，提示下游是瞬时网络问题，引导 agent 退避重试而不是罢工。
- */
-export function publicStatus(status: number, map?: Record<string, number>): number {
-  if (!map) return status;
-  return map[String(status)] ?? status;
-}
-
 function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(obj), {
     status,
@@ -436,7 +427,6 @@ export function createServer(cfg: AppConfig) {
               port: liveCfg.port,
               strategy: liveCfg.strategy,
               cooldownMs: liveCfg.cooldownMs,
-              errorStatusMap: liveCfg.errorStatusMap ?? {},
               sticky: liveCfg.sticky,
               stats: getStatsConfig(),
             },
@@ -473,7 +463,7 @@ export function createServer(cfg: AppConfig) {
         }
         if (path === "/api/logs") {
           const fileParam = url.searchParams.get("file") || "requests";
-          const file = fileParam === "errors" ? "errors" : fileParam === "system" ? "system" : "requests";
+          const file: "requests" | "system" = fileParam === "system" ? "system" : "requests";
           const lines = Math.min(2000, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
           const startDate = url.searchParams.get("start");
           const endDate = url.searchParams.get("end");
@@ -858,6 +848,51 @@ export function createServer(cfg: AppConfig) {
         return json(200, await probeUpstream(tpl, probeInst, proxyUrl));
       }
 
+      if (req.method === "POST" && path === "/api/models/probe-all") {
+        // 批量探测模板下所有实例：串行执行，避免并发打满上游/出口带宽
+        let body: any;
+        try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+        const tplFilter = String(body.template ?? "").trim();
+        const targets = liveCfg.instances.filter(i => !tplFilter || i.template === tplFilter);
+        if (!targets.length) return json(200, { ok: true, total: 0, reachable: 0, results: {} });
+        const pools = liveCfg.proxyPools ?? {};
+        const results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean }> = {};
+        // 同一上游的实例必须串行：opencode.ai 这类上游会直接断连同 IP 的并发请求
+        // （实测并发 3 就出现 ECONNRESET，单测同一实例完全正常）。
+        // 按 upstream 分组，组内串行、组间并发 —— 既不超时，也不会被上游拒。
+        const groups = new Map<string, typeof targets>();
+        for (const inst of targets) {
+          const tpl = liveCfg.templates[inst.template];
+          const key = tpl?.upstream ?? "";
+          const arr = groups.get(key);
+          if (arr) arr.push(inst); else groups.set(key, [inst]);
+        }
+        const CONCURRENCY = 4;
+        const groupList = [...groups.values()];
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < groupList.length) {
+            const group = groupList[cursor++];
+            for (const inst of group) {
+              const tpl = liveCfg.templates[inst.template];
+              if (!tpl) { results[inst.id] = { ok: false, url: "", error: `未知模板：${inst.template}` }; continue; }
+              // 出口：命名代理池优先，其次内联代理串，空 = 直连
+              const poolUrl = inst.proxyPool ? pools[inst.proxyPool]?.proxyUrl : undefined;
+              const proxyUrl = poolUrl || inst.proxies?.[0]?.trim() || undefined;
+              let r = await probeUpstream(tpl, inst, proxyUrl);
+              // 连接被重置属瞬时问题，重试一次
+              if (!r.ok && r.error && /ECONNRESET|socket connection was closed|fetch failed/i.test(r.error)) {
+                r = await probeUpstream(tpl, inst, proxyUrl);
+              }
+              // 批量只要「通不通 + 模型数」，不带完整模型清单（响应体小得多）
+              results[inst.id] = { ok: r.ok, url: r.url, count: r.count, error: r.error, status: r.status, unsupported: r.unsupported };
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, groupList.length) }, worker));
+        const reachable = targets.filter(i => results[i.id]?.ok).length;
+        return json(200, { ok: true, total: targets.length, reachable, results });
+      }
       if (path === "/api/test-prompt" && req.method === "POST") {
         let body: any;
         try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
@@ -1356,7 +1391,7 @@ export function createServer(cfg: AppConfig) {
         } catch {
           /* ignore */
         }
-        const outStatus = publicStatus(result.status, liveCfg.errorStatusMap);
+        const outStatus = result.status;
         const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
         // 对外 503 等瞬时错误：给个 Retry-After，引导下游退避重试
         if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
@@ -1384,7 +1419,7 @@ export function createServer(cfg: AppConfig) {
         if (result.status !== 200 || !result.body) {
           let text = "";
           try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-          return claudeError(publicStatus(result.status, liveCfg.errorStatusMap), text || `upstream ${result.status}`);
+          return claudeError(result.status, text || `upstream ${result.status}`);
         }
 
         // 上游一律流式；客户端要非流式就聚合
@@ -1417,7 +1452,7 @@ export function createServer(cfg: AppConfig) {
         if (result.status !== 200 || !result.body) {
           let text = "";
           try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-          const outStatus = publicStatus(result.status, liveCfg.errorStatusMap);
+          const outStatus = result.status;
           const headers: Record<string, string> = { "content-type": "application/json" };
           if (outStatus === 503) headers["Retry-After"] = "30";
           return new Response(text || JSON.stringify({ error: { message: `upstream ${result.status}` } }), {
@@ -1450,7 +1485,7 @@ export function createServer(cfg: AppConfig) {
         }
         let text = "";
         try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-        const outStatus = publicStatus(result.status, liveCfg.errorStatusMap);
+        const outStatus = result.status;
         const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
         if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
         return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
