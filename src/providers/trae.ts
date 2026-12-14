@@ -106,7 +106,7 @@ export class TraeTemplate implements Template {
         }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
         const ms = Date.now() - t0;
         log(instance.id, model, realm, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
-        record(resp.status, this.type, resp.status === 4008 ? "quota_exceeded" : undefined, instance.id);
+        record(resp.status, instance.template, resp.status === 4008 ? "quota_exceeded" : undefined, instance.id);
         const out: Record<string, string> = {};
         const ct = resp.headers.get("content-type");
         if (ct) out["content-type"] = ct;
@@ -132,7 +132,7 @@ export class TraeTemplate implements Template {
       }
     }
     log(instance.id, model, "fetch-error", lastErr);
-    record(502, this.type, lastErr, instance.id);
+    record(502, instance.template, lastErr, instance.id);
     return { status: 502, body: null };
   }
 }

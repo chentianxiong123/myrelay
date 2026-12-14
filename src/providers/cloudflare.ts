@@ -44,10 +44,10 @@ export class CloudflareTemplate implements Template {
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
       if (ct) h["content-type"] = ct;
-      record(resp.status, this.type, undefined, instance.id);
+      record(resp.status, instance.template, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {
-      record(502, this.type, String(e).slice(0, 120), instance.id);
+      record(502, instance.template, String(e).slice(0, 120), instance.id);
       return { status: 502, body: null };
     }
   }

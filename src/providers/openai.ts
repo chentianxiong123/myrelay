@@ -31,12 +31,12 @@ export class OpenAITemplate implements Template {
       const h: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
       if (ct) h["content-type"] = ct;
-      record(resp.status, this.type, undefined, instance.id);
+      record(resp.status, instance.template, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {
       const errMsg = String(e).slice(0, 300);
       logSystem("request_error", `instance=${instance.id} model=${model} proxy=${instance.proxy ?? "none"} error=${errMsg}`, "debug");
-      record(502, this.type, errMsg, instance.id);
+      record(502, instance.template, errMsg, instance.id);
       return { status: 502, body: null, errorText: errMsg };
     }
   }
