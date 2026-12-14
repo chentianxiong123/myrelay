@@ -1,67 +1,87 @@
-import { describe, expect, it } from "bun:test";
-import { logRequest, logSystem, readLogTail, configureLogLevel } from "../src/monitor.ts";
+import { describe, expect, it, beforeEach, afterEach } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { projectRoot } from "../src/config.ts";
+import {
+  logRequest,
+  logSystem,
+  readLogTail,
+  readLogByDate,
+  configureLogLevel,
+  clearLogs,
+  clearLogsBefore,
+  setLogPath,
+} from "../src/monitor.ts";
 
-/** 读取 requests.log 的全部行数（测试用大 lines 拿全量） */
+/** 测试用的临时日志目录：绝不能碰生产 logs/ */
+const TMP_DIR = "logs/.test-tmp";
+const tmpPath = (): string => join(projectRoot(), TMP_DIR);
+
 const reqLines = (): string[] => readLogTail("requests", 100000).lines;
 const sysLines = (): string[] => readLogTail("system", 100000).lines;
 
 describe("日志等级阈值", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    writeFileSync(join(tmpPath(), "requests.log"), "");
+    writeFileSync(join(tmpPath(), "system.log"), "");
+  });
+  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+
   it("warn 等级：2xx 不落盘，4xx/5xx 落盘", () => {
     configureLogLevel("warn");
-    const before = reqLines().length;
     logRequest(200, "m-ok", "i", 1, "p");
     logRequest(429, "m-warn", "i", 2, "p");
     logRequest(500, "m-err", "i", 3, "p");
-    const added = reqLines().slice(before);
+    const added = reqLines();
     expect(added.length).toBe(2);
     expect(added.some(l => /status=429/.test(l))).toBe(true);
     expect(added.some(l => /status=500/.test(l))).toBe(true);
     expect(added.some(l => /status=200/.test(l))).toBe(false);
-    configureLogLevel("warn");
   });
 
   it("info 等级：2xx 也落盘", () => {
     configureLogLevel("info");
-    const before = reqLines().length;
     logRequest(200, "m-ok-info", "i", 1, "p");
-    const added = reqLines().slice(before);
+    const added = reqLines();
     expect(added.length).toBe(1);
     expect(added[0]).toMatch(/status=200/);
     expect(added[0]).toMatch(/level=info/);
-    configureLogLevel("warn");
   });
 
   it("error 等级：只有 5xx 落盘，4xx/2xx 都不落", () => {
     configureLogLevel("error");
-    const before = reqLines().length;
     logRequest(200, "m-ok-e", "i", 1, "p");
     logRequest(429, "m-warn-e", "i", 2, "p");
     logRequest(502, "m-err-e", "i", 3, "p");
-    const added = reqLines().slice(before);
+    const added = reqLines();
     expect(added.length).toBe(1);
     expect(added[0]).toMatch(/status=502/);
-    configureLogLevel("warn");
   });
 
   it("off 等级：什么都不落盘", () => {
     configureLogLevel("off");
-    const before = reqLines().length;
     logRequest(200, "m-off", "i", 1, "p");
     logRequest(500, "m-off2", "i", 2, "p");
-    expect(reqLines().length).toBe(before);
-    configureLogLevel("warn");
+    expect(reqLines().length).toBe(0);
   });
 });
 
 describe("readLogTail 按文件读取", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    writeFileSync(join(tmpPath(), "requests.log"), "");
+    writeFileSync(join(tmpPath(), "system.log"), "");
+  });
+  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+
   it("system 与 requests 读的是不同文件", () => {
     configureLogLevel("info");
     logSystem("test_marker_event", "marker-detail");
-    const sys = sysLines();
-    const req = reqLines();
-    expect(sys.some(l => l.includes("test_marker_event"))).toBe(true);
-    expect(req.some(l => l.includes("test_marker_event"))).toBe(false);
-    configureLogLevel("warn");
+    expect(sysLines().some(l => l.includes("test_marker_event"))).toBe(true);
+    expect(reqLines().some(l => l.includes("test_marker_event"))).toBe(false);
   });
 
   it("读 system 时不会带出请求日志的行", () => {
@@ -69,21 +89,26 @@ describe("readLogTail 按文件读取", () => {
     logRequest(200, "marker-model-only-in-requests", "i", 1, "p");
     expect(sysLines().some(l => l.includes("marker-model-only-in-requests"))).toBe(false);
     expect(reqLines().some(l => l.includes("marker-model-only-in-requests"))).toBe(true);
-    configureLogLevel("warn");
   });
 });
 
 describe("日志脱敏落盘", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    writeFileSync(join(tmpPath(), "requests.log"), "");
+    writeFileSync(join(tmpPath(), "system.log"), "");
+  });
+  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+
   it("错误文本里的密钥不会写进 requests.log", () => {
     configureLogLevel("warn");
     const secret = "sk-ZZtestZZsecretZZ0123456789";
-    const before = reqLines().length;
     logRequest(500, "m-secret", "i", 1, "p", undefined, `upstream said ${secret} nope`);
-    const added = reqLines().slice(before);
+    const added = reqLines();
     expect(added.length).toBe(1);
     expect(added[0]).not.toContain(secret);
     expect(added[0]).toContain("***");
-    configureLogLevel("warn");
   });
 
   it("系统日志里的密钥也不会写进 system.log", () => {
@@ -93,6 +118,103 @@ describe("日志脱敏落盘", () => {
     const added = sysLines().filter(l => l.includes("secret_marker"));
     expect(added.length).toBeGreaterThan(0);
     expect(added.some(l => l.includes(secret))).toBe(false);
-    configureLogLevel("warn");
+  });
+});
+
+describe("清空日志按类型隔离（面板清空按钮）", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    const ts = new Date(Date.now() - 60_000).toISOString();
+    writeFileSync(join(tmpPath(), "requests.log"),
+      `${ts} level=info status=200 provider=p instance=i model=REQ_MARKER_1 ms=1 session=-\n` +
+      `${ts} level=info status=200 provider=p instance=i model=REQ_MARKER_2 ms=1 session=-\n`);
+    writeFileSync(join(tmpPath(), "system.log"),
+      `${ts} [SYSTEM] SYS_MARKER_1 event\n` +
+      `${ts} [SYSTEM] SYS_MARKER_2 event\n`);
+  });
+  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); });
+
+  it("clearLogs('system') 只清系统日志，请求日志不受影响", () => {
+    const r = clearLogs("system");
+    expect(r.cleared.length).toBe(1);
+    expect(r.cleared[0]).toContain("system.log");
+    expect(sysLines().length).toBe(0);
+    expect(reqLines().length).toBe(2);
+  });
+
+  it("clearLogs('requests') 只清请求日志，系统日志不受影响", () => {
+    const r = clearLogs("requests");
+    expect(r.cleared.length).toBe(1);
+    expect(r.cleared[0]).toContain("requests.log");
+    expect(reqLines().length).toBe(0);
+    expect(sysLines().length).toBe(2);
+  });
+
+  it("clearLogsBefore(…, 'system') 只动系统日志", () => {
+    const r = clearLogsBefore(Date.now() + 60_000, "system");
+    expect(r.kept).toBe(0);
+    expect(r.cleared.length).toBeGreaterThan(0);
+    expect(sysLines().length).toBe(0);
+    expect(reqLines().length).toBe(2);
+  });
+
+  it("clearLogsBefore(…, 'requests') 只动请求日志", () => {
+    const r = clearLogsBefore(Date.now() + 60_000, "requests");
+    expect(r.kept).toBe(0);
+    expect(r.cleared.length).toBeGreaterThan(0);
+    expect(reqLines().length).toBe(0);
+    expect(sysLines().length).toBe(2);
+  });
+});
+
+describe("日志时间戳解析（按时间清空 / 日期筛选）", () => {
+  const iso = (ms: number): string => new Date(ms).toISOString();
+
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    const old = iso(Date.now() - 7200_000);
+    const recent = iso(Date.now() - 60_000);
+    writeFileSync(join(tmpPath(), "requests.log"),
+      `${old} level=info status=200 provider=p instance=i model=OLD_REQ ms=1 session=-\n` +
+      `${recent} level=info status=200 provider=p instance=i model=NEW_REQ ms=1 session=-\n`);
+    writeFileSync(join(tmpPath(), "system.log"),
+      `${old} [SYSTEM] OLD_SYS event\n` +
+      `${recent} [SYSTEM] NEW_SYS event\n`);
+  });
+  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); });
+
+  it("按时间清空：老的行真的被删掉，新的留下", () => {
+    const r = clearLogsBefore(Date.now() - 3600_000, "system");
+    expect(r.kept).toBe(1);
+    expect(r.cleared.length).toBeGreaterThan(0);
+    const sys = sysLines();
+    expect(sys.some(l => l.includes("OLD_SYS"))).toBe(false);
+    expect(sys.some(l => l.includes("NEW_SYS"))).toBe(true);
+  });
+
+  it("按时间清空不会误伤另一个文件", () => {
+    clearLogsBefore(Date.now() - 3600_000, "system");
+    const req = reqLines();
+    expect(req.some(l => l.includes("OLD_REQ"))).toBe(true);
+    expect(req.some(l => l.includes("NEW_REQ"))).toBe(true);
+  });
+
+  it("日期筛选：只返回区间内的行", () => {
+    const lines = readLogByDate("system", Date.now() - 3600_000, Date.now() + 60_000);
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain("NEW_SYS");
+  });
+
+  it("日期筛选：区间外返回空（旧代码永远返回空）", () => {
+    const lines = readLogByDate("system", Date.now() + 3600_000, Date.now() + 7200_000);
+    expect(lines.length).toBe(0);
+  });
+
+  it("日期筛选：请求日志同样按时间戳生效", () => {
+    const lines = readLogByDate("requests", Date.now() - 3600_000, Date.now() + 60_000);
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain("NEW_REQ");
   });
 });

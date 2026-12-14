@@ -558,7 +558,12 @@ export function createServer(cfg: AppConfig) {
       }
 
       if (req.method === "POST" && path === "/api/logs/clear") {
-        return json(200, clearLogs());
+        // kind 决定清哪个文件：以前不传 kind，固定清 requests.log，
+        // 面板选「系统日志」时点清空 → 请求日志被清、系统日志纹丝不动
+        let body: any;
+        try { body = await req.json(); } catch { body = {}; }
+        const kind = body?.kind === "system" ? "system" : body?.kind === "requests" ? "requests" : undefined;
+        return json(200, clearLogs(kind));
       }
       if (req.method === "POST" && path === "/api/logs/clear-before") {
         let body: any;
@@ -566,7 +571,9 @@ export function createServer(cfg: AppConfig) {
         const hours = Number(body.hours);
         if (!hours || hours <= 0) return json(400, { error: "hours must be positive number" });
         const beforeMs = Date.now() - hours * 3600000;
-        const result = clearLogsBefore(beforeMs);
+        // kind 必须透传：以前没传 → 走 else 分支把 requests + system 一起清了
+        const kind = body.kind === "system" ? "system" : body.kind === "requests" ? "requests" : undefined;
+        const result = clearLogsBefore(beforeMs, kind);
         return json(200, { ok: true, ...result });
       }
       if (req.method === "POST" && path === "/api/config/log-level") {
