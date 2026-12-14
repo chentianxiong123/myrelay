@@ -46,7 +46,8 @@ export default function LogsPage() {
   }
 
   const clearAll = async () => {
-    if (!confirm(`确定清空 logs/${'requests'}.log（含 .1 轮转备份）？\n此操作不可撤销。`)) return
+    const label = kind === 'system' ? '系统' : '请求'
+    if (!confirm(`确定清空 ${label}日志文件（含 .1 轮转备份）？\n此操作不可撤销。`)) return
     setBusy(true)
     setErr('')
     try {
@@ -57,7 +58,7 @@ export default function LogsPage() {
 
   const clearBefore = async (hours: number) => {
     const label = hours >= 24 ? `${hours / 24} 天` : `${hours} 小时`
-    const kindLabel = '请求'
+    const kindLabel = kind === 'system' ? '系统' : '请求'
     if (!confirm(`确定清空 ${kindLabel}日志中 ${label} 前的记录？此操作不可撤销。`)) return
     setBusy(true)
     setErr('')
@@ -93,7 +94,7 @@ export default function LogsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl">
       <PageHeader icon={FileText} title={t('日志')} subtitle={t('转发与错误')}
-        hint={t('requests.log 记录 API 调用。等级：off=关闭, error=仅错误, info=全部请求, debug=含请求体。超过 5MB 自动轮转。')} />
+        hint={t('请求日志逐条记录 API 调用；系统日志记录启动、配置变更、冷却与隔离事件。等级：off=关闭, error=仅5xx, warn=错误+4xx, info=全部请求, debug=含请求体。超过 5MB 自动轮转。')} />
 
       {err && <div className="mb-4 p-3 bg-rose-950/40 border border-rose-900/60 text-rose-200 rounded text-sm">{err}</div>}
 
@@ -146,12 +147,12 @@ export default function LogsPage() {
 
           <span className="ml-2">{t('日志等级：')}</span>
           <select value={level} onChange={e => changeLevel(e.target.value)}
-            className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs" title="日志等级：只记录 ≥ 该级别（error < warn < info < debug）">
+            className="rounded border border-gray-700 bg-gray-800 px-1 py-1 text-xs" title="日志等级：只记录 ≥ 该级别（error < warn < info < debug）">
             <option value="off">{t('关闭')}</option>
-            <option value="error">{t('仅错误')}</option>
-            <option value="info">{t('正常 (全部请求)')}</option>
-            <option value="debug">{t('调试 (含请求体)')}</option>
-            <option value="debug">{t('最全')}</option>
+            <option value="error">{t('仅错误（5xx）')}</option>
+            <option value="warn">{t('错误（5xx+4xx）')}</option>
+            <option value="info">{t('正常（全部请求）')}</option>
+            <option value="debug">{t('调试（含请求体）')}</option>
           </select>
         </div>
 
@@ -186,13 +187,13 @@ export default function LogsPage() {
       {/* 日志内容 */}
       <div className="rounded-lg border border-gray-800 bg-gray-950">
         <div className="flex items-center justify-between border-b border-gray-800 px-3 py-2">
-          <span className="font-mono text-xs text-gray-500">logs/{'requests'}.log</span>
+          <span className="font-mono text-xs text-gray-500">logs/{kind}.log</span>
           <span className="text-xs text-gray-600">{data?.lines.length ?? 0}{t('行')}</span>
         </div>
         <pre className="max-h-[65vh] overflow-auto p-3 font-mono text-xs leading-5 text-gray-300">
           {data && data.lines.length > 0
             ? data.lines.join('\n')
-            : <span className="text-gray-600">{t('（暂无')}{t('请求')}{t('日志）')}</span>}
+            : <span className="text-gray-600">{kind === 'system' ? t('（暂无系统日志）') : t('（暂无请求日志）')}</span>}
         </pre>
       </div>
 
