@@ -51,7 +51,7 @@ export default function LogsPage() {
     setBusy(true)
     setErr('')
     try {
-      await api.clearLogs()
+      await api.clearLogs(kind)
       await load()
     } catch (e: any) { setErr(`清空失败：${e.message}`) } finally { setBusy(false) }
   }

@@ -204,9 +204,16 @@ export function logRequest(status: number, model: string, instanceId: string, la
   } catch { /* 日志失败不影响转发 */ }
 }
 
-/** 清空日志文件（requests / errors 及其 .1 轮转备份）。返回被清空的文件（相对路径）。 */
-export function clearLogs(): { cleared: string[] } {
-  const files = [REQUEST_LOG(), REQUEST_LOG() + ".1"];
+/**
+ * 清空日志文件。kind 指定清哪个（requests / system）及其 .1 轮转备份；
+ * 不传 kind 则两个都清（保留旧行为，供内部/脚本调用）。
+ */
+export function clearLogs(kind?: "requests" | "system"): { cleared: string[] } {
+  const files = kind === "system"
+    ? [SYSTEM_LOG(), SYSTEM_LOG() + ".1"]
+    : kind === "requests"
+      ? [REQUEST_LOG(), REQUEST_LOG() + ".1"]
+      : [REQUEST_LOG(), REQUEST_LOG() + ".1", SYSTEM_LOG(), SYSTEM_LOG() + ".1"];
   const cleared: string[] = [];
   for (const f of files) {
     try {
@@ -217,6 +224,19 @@ export function clearLogs(): { cleared: string[] } {
 }
 
 /** 读日志尾部，供面板展示。file = requests | errors；返回最近 lines 行。 */
+/**
+ * 取行首的 ISO 时间戳（毫秒）。没有合法时间戳返回 NaN。
+ *
+ * 以前用 Date.parse(line.slice(0, 30))：ISO 时间戳只有 24 字符，切 30 会把
+ * 后面的内容（"[SYSTEM] xxx" / "level=info ..."）一起切进去，Date.parse 直接
+ * 返回 NaN —— 于是「按时间清空」一行都删不掉，日期筛选永远返回空。
+ */
+function lineTimestamp(line: string): number {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/.exec(line);
+  if (!m) return NaN;
+  return Date.parse(m[1]);
+}
+
 /** 按时间清空：删除指定时间之前的日志行，保留之后的。 */
 export function clearLogsBefore(beforeMs: number, kind?: "requests" | "system"): { cleared: string[]; kept: number } {
   const cleared: string[] = [];
@@ -233,7 +253,7 @@ export function clearLogsBefore(beforeMs: number, kind?: "requests" | "system"):
     if (!existsSync(p)) continue;
     const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
     const kept_lines = lines.filter(line => {
-      const ts = Date.parse(line.slice(0, 30));
+      const ts = lineTimestamp(line);
       if (isNaN(ts)) return true;
       return ts >= beforeMs;
     });
@@ -256,12 +276,12 @@ export function readLogByDate(kind: "requests" | "system", startMs: number, endM
     if (!existsSync(p)) continue;
     const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
     for (const line of lines) {
-      const ts = Date.parse(line.slice(0, 30));
+      const ts = lineTimestamp(line);
       if (!isNaN(ts) && ts >= startMs && ts <= endMs) all.push(line);
     }
   }
   // 新的在后（.log 追加），合并后按时间正序
-  return all.sort((a, b) => Date.parse(a.slice(0, 30)) - Date.parse(b.slice(0, 30)));
+  return all.sort((a, b) => lineTimestamp(a) - lineTimestamp(b));
 }
 
 

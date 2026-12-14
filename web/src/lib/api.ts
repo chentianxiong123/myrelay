@@ -24,7 +24,7 @@ export const api = {
   getProviderStats: () => fetchJSON<ProviderStat[]>('/api/stats/providers'),
   getLogs: (file: 'requests' | 'errors' | 'system', lines = 200, startDate?: string, endDate?: string) =>
     fetchJSON<{ file: string; lines: string[]; truncated: boolean; level: string }>(`/api/logs?file=${file}&lines=${lines}${startDate ? '&start=' + startDate : ''}${endDate ? '&end=' + endDate : ''}`),
-  clearLogs: () => postJSON<{ cleared: string[] }>('/api/logs/clear', {}),
+  clearLogs: (kind: 'requests' | 'system' = 'requests') => postJSON<{ cleared: string[] }>('/api/logs/clear', { kind }),
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
   unbanInstance: (instanceId: string) => postJSON<{ ok: boolean }>('/api/instance/unban', { instanceId }),
