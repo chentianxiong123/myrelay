@@ -76,6 +76,7 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 ```json
 "cooldownRules": [
+  { "name": "opencodezen 429 冻结24小时", "templates": ["opencodezen"], "status": [429], "cooldownMs": 86400000, "strategy": "fixed" },
   { "name": "无效密钥永久隔离", "status": [401, 403], "keywords": ["invalid_api_key"], "action": "ban" },
   { "name": "额度耗尽长冷却", "keywords": ["insufficient balance"], "cooldownMs": 3600000, "strategy": "fixed" },
   { "name": "限流固定冷却", "status": [429], "cooldownMs": 120000, "strategy": "fixed" },
@@ -85,6 +86,7 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 | 字段 | 含义 |
 |---|---|
+| `templates` | 只对这些模板名生效（不设 = 所有模板）——用来把某个供应商单独摘出来 |
 | `status` | 命中这些 HTTP 状态码之一（不设 = 不看状态码） |
 | `keywords` | 错误文本包含其中任一子串（不设 = 不看文本；大小写不敏感） |
 | `minFails` | 连续失败次数达到该值才命中（不设 = 不看次数） |
