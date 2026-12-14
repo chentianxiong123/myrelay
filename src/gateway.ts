@@ -187,7 +187,7 @@ export class Gateway {
     }
 
     // 规则链：首个命中即用
-    const rule = this.matchRule(status, errorText, h.fails);
+    const rule = this.matchRule(status, errorText, h.fails, inst?.template);
     let cooldown: number;
     if (rule) {
       if (rule.action === "ban") {
@@ -216,10 +216,17 @@ export class Gateway {
   }
 
   /** 规则链匹配：按顺序找第一条命中的规则。条件之间为「与」关系。 */
-  private matchRule(status: number | undefined, errorText: string | undefined, fails: number): CooldownRule | undefined {
+  private matchRule(
+    status: number | undefined,
+    errorText: string | undefined,
+    fails: number,
+    templateName?: string,
+  ): CooldownRule | undefined {
     if (!this.cooldownRules.length) return undefined;
     const text = normalizeForMatch(errorText ?? "");
     for (const rule of this.cooldownRules) {
+      // 模板限定：规则只对这些模板生效（不设 = 所有模板）
+      if (rule.templates?.length && (!templateName || !rule.templates.includes(templateName))) continue;
       if (rule.status?.length && (status === undefined || !rule.status.includes(status))) continue;
       // 两边都归一化：规则可能没经过 config 装载（测试里直接构造），分隔符写法要等价
       if (rule.keywords?.length && !rule.keywords.some(k => text.includes(normalizeForMatch(k)))) continue;

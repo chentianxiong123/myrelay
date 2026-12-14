@@ -207,13 +207,17 @@ export function normalizeCooldownRules(raw: unknown): CooldownRule[] {
       ? r.keywords.filter((k): k is string => typeof k === "string" && k.length > 0).map(k => normalizeForMatch(k))
       : undefined;
     const minFails = Number.isSafeInteger(r.minFails) && (r.minFails as number) > 0 ? (r.minFails as number) : undefined;
+    const templates = Array.isArray(r.templates)
+      ? r.templates.filter((t): t is string => typeof t === "string" && t.length > 0).map(t => t.trim()).filter(Boolean)
+      : undefined;
     // 无任何匹配条件 → 无法触发，丢弃（避免误伤）
-    if (!status?.length && !keywords?.length && !minFails) continue;
+    if (!status?.length && !keywords?.length && !minFails && !templates?.length) continue;
     const rule: CooldownRule = {};
     if (typeof r.name === "string" && r.name) rule.name = r.name;
     if (status?.length) rule.status = status;
     if (keywords?.length) rule.keywords = keywords;
     if (minFails) rule.minFails = minFails;
+    if (templates?.length) rule.templates = [...new Set(templates)];
     if (r.action === "ban") rule.action = "ban";
     if (Number.isSafeInteger(r.cooldownMs) && (r.cooldownMs as number) >= 0) rule.cooldownMs = r.cooldownMs as number;
     if (r.strategy === "fixed" || r.strategy === "linear" || r.strategy === "exponential") rule.strategy = r.strategy;
@@ -273,6 +277,8 @@ export interface CooldownRule {
   keywords?: string[];
   /** 连续失败次数达到该值才命中（不设 = 不看次数） */
   minFails?: number;
+  /** 只对这些模板生效（模板名，如 opencodezen）；不设 = 所有模板 */
+  templates?: string[];
   /** ban = 永久隔离（需人工解除）；不设则按 cooldownMs/strategy 冷却 */
   action?: "ban";
   /** 命中后的冷却时长（毫秒）；不设则用全局/模板的 cooldownMs */

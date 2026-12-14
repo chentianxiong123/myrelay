@@ -251,13 +251,17 @@ export default function SettingsPage() {
   const parseKeywords = (raw: string): string[] =>
     raw.split(/[,，]/).map(s => s.trim()).filter(Boolean)
 
+  /** 适用模板输入 → string[]（逗号分隔，去空白） */
+  const parseTemplates = (raw: string): string[] =>
+    raw.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+
   /** 保存规则链 */
   const saveRules = async () => {
-    // 校验：每条规则至少要有 status / keywords / minFails 之一，否则后端会丢弃
+    // 校验：每条规则至少要有 status / keywords / minFails / templates 之一，否则后端会丢弃
     const bad = ruleDraft.findIndex(r =>
-      !(r.status?.length) && !(r.keywords?.length) && !r.minFails)
+      !(r.status?.length) && !(r.keywords?.length) && !r.minFails && !(r.templates?.length))
     if (bad >= 0) {
-      setRuleMsg(`第 ${bad + 1} 条规则没有任何匹配条件（状态码/关键词/连续失败次数），请至少填一项`)
+      setRuleMsg(`第 ${bad + 1} 条规则没有任何匹配条件（状态码/关键词/连续失败次数/适用模板），请至少填一项`)
       return
     }
     setRuleBusy(true)
@@ -600,7 +604,7 @@ export default function SettingsPage() {
       <Dialog open={ruleOpen} onClose={() => setRuleOpen(false)} title={t('冷却规则链')} width="max-w-3xl">
         <div className="space-y-4">
           <div className="text-xs text-gray-500">
-            {t('按顺序匹配，首条命中即用。同一规则内的状态码、关键词、连续失败次数是「与」关系。')}
+            {t('按顺序匹配，首条命中即用。同一规则内的状态码、关键词、连续失败次数、适用模板是「与」关系。')}
           </div>
 
           {ruleDraft.length === 0 && (
@@ -627,6 +631,13 @@ export default function SettingsPage() {
                   <input defaultValue={(r.status ?? []).join(', ')}
                     onBlur={e => patchRule(idx, { status: parseStatus(e.target.value) })}
                     placeholder="429, 503"
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+                </label>
+                <label className="block text-xs text-gray-500">
+                  {t('适用模板（逗号分隔，留空=全部）')}
+                  <input defaultValue={(r.templates ?? []).join(', ')}
+                    onBlur={e => patchRule(idx, { templates: parseTemplates(e.target.value) })}
+                    placeholder="opencodezen"
                     className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
                 </label>
                 <label className="block text-xs text-gray-500">

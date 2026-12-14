@@ -229,4 +229,61 @@ describe("冷却规则装载校验", () => {
     ]);
     expect(out.map(r => r.name)).toEqual(["first", "second"]);
   });
+
+  it("templates 去空白去重后保留", () => {
+    const out = normalizeCooldownRules([{ name: "k", templates: [" opencodezen ", "agnes", "opencodezen"], status: [429] }]);
+    expect(out[0].templates).toEqual(["opencodezen", "agnes"]);
+  });
+
+  it("只填 templates 也算有效条件（该模板任何失败都命中）", () => {
+    const out = normalizeCooldownRules([{ name: "k", templates: ["agnes"], cooldownMs: 1000 }]);
+    expect(out.length).toBe(1);
+  });
+});
+
+describe("冷却规则链：模板限定", () => {
+  const mixed: InstanceConfig[] = [
+    { id: "a", template: "opencodezen", name: "a", enabled: true },
+    { id: "z", template: "agnes", name: "z", enabled: true },
+  ];
+
+  it("规则限定模板 → 只有该模板命中，其它模板走默认退避", () => {
+    const rules: CooldownRule[] = [
+      { name: "opencodezen 429 冻结24h", templates: ["opencodezen"], status: [429], cooldownMs: 86400000, strategy: "fixed" },
+    ];
+    const g = new Gateway("sticky", 30000, undefined, undefined, 300000, "linear", 1800000, rules);
+    g.fail("s", "a", 429, mixed, undefined, "rate limited");
+    expectCooldown(g, "a", 86400000);
+    // agnes 不在这条规则范围内 → 走默认配额退避
+    g.fail("s", "z", 429, mixed, undefined, "rate limited");
+    expectCooldown(g, "z", 600000);
+  });
+
+  it("模板限定 + 状态码：状态码不匹配则整条规则不命中", () => {
+    const rules: CooldownRule[] = [
+      { name: "opencodezen 429 冻结24h", templates: ["opencodezen"], status: [429], cooldownMs: 86400000, strategy: "fixed" },
+    ];
+    const g = new Gateway("sticky", 30000, undefined, undefined, 300000, "linear", 1800000, rules);
+    g.fail("s", "a", 500, mixed, undefined, "boom");
+    expectCooldown(g, "a", 60000);
+  });
+
+  it("模板限定但未传实例配置 → 规则不命中（无从判断模板）", () => {
+    const rules: CooldownRule[] = [
+      { name: "opencodezen 429 冻结24h", templates: ["opencodezen"], status: [429], cooldownMs: 86400000, strategy: "fixed" },
+    ];
+    const g = new Gateway("sticky", 30000, undefined, undefined, 300000, "linear", 1800000, rules);
+    g.fail("s", "a", 429);
+    expectCooldown(g, "a", 600000);
+  });
+
+  it("多条规则按顺序：模板限定的规则不挡其它模板的后续规则", () => {
+    const rules: CooldownRule[] = [
+      { name: "仅 opencodezen", templates: ["opencodezen"], status: [429], cooldownMs: 86400000, strategy: "fixed" },
+      { name: "通用限流", status: [429], cooldownMs: 120000, strategy: "fixed" },
+    ];
+    const g = new Gateway("sticky", 30000, undefined, undefined, 300000, "linear", 1800000, rules);
+    g.fail("s", "z", 429, mixed, undefined, "rate limited");
+    expectCooldown(g, "z", 120000);
+  });
 });

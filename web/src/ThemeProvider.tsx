@@ -107,6 +107,8 @@ const translations: Record<Language, Record<string, string>> = {
     '新增规则': 'Add rule',
     '暂无规则。没有规则时，失败按默认退避冷却（配额类错误用配额冷却时长）。': 'No rules yet. Without rules, failures use the default backoff (quota errors use the quota cooldown).',
     '按顺序匹配，首条命中即用。同一规则内的状态码、关键词、连续失败次数是「与」关系。': 'Matched in order; the first hit wins. Within one rule, status code, keywords and failure count are ANDed.',
+    '按顺序匹配，首条命中即用。同一规则内的状态码、关键词、连续失败次数、适用模板是「与」关系。': 'Matched in order; the first hit wins. Within one rule, status code, keywords, failure count and template scope are ANDed.',
+    '适用模板（逗号分隔，留空=全部）': 'Applies to templates (comma-separated, blank = all)',
     '按顺序匹配，首条命中即用。条件之间为「与」关系：状态码、错误关键词、连续失败次数都填才同时生效。可按错误码分流冷却时长，或把无效密钥等永久故障隔离。': 'Matched in order; the first hit wins. Conditions are ANDed: status code, error keywords and failure count must all match. Route different errors to different cooldowns, or permanently isolate permanent failures such as invalid keys.',
     '探测上游模型': 'Probe upstream models',
     '探测中…': 'Probing…',

@@ -23,6 +23,8 @@ export interface CooldownRule {
   keywords?: string[];
   /** 连续失败次数达到该值才命中 */
   minFails?: number;
+  /** 只对这些模板生效（空 = 所有模板） */
+  templates?: string[];
   /** ban = 永久隔离（需人工解除） */
   action?: 'ban';
   /** 命中后的冷却时长（毫秒） */
