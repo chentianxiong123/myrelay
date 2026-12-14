@@ -155,10 +155,11 @@ export class Router {
       }
       const ms = Math.round(performance.now() - t0);
       if (!opts?.silent) {
-        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, undefined, body);
+        // 失败时先取错误文本（tee 分流，不影响原 body 透传），日志与冷却规则链共用
+        const errText = result.status === 200 ? undefined : await extractErrorText(result);
+        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, body);
         if (result.status === 200) this.gateway.ok(resolved.instance.id);
         else {
-          const errText = await extractErrorText(result);
           this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
         }
       }
@@ -177,11 +178,11 @@ export class Router {
     const result = await resolved.template.chat(resolved.model, body, headers, inst);
     const ms = Math.round(performance.now() - t0);
     if (!opts?.silent) {
-      logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
+      // 失败时先取错误文本（tee 分流，不影响原 body 透传），日志与冷却规则链共用
+      const errText = result.status === 200 ? undefined : await extractErrorText(result);
+      logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText);
       if (result.status === 200) this.gateway.ok(resolved.instance.id);
       else {
-        // 取错误文本供冷却规则链按关键词匹配（tee 分流，不影响原 body 透传）
-        const errText = await extractErrorText(result);
         this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
       }
     }
@@ -210,10 +211,10 @@ export class Router {
     const t0 = performance.now();
     const result = await resolved.template.embed(resolved.model, body, inst);
     const ms = Math.round(performance.now() - t0);
-    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session);
+    const errText = result.status === 200 ? undefined : await extractErrorText(result);
+    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
     else {
-      const errText = await extractErrorText(result);
       this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
     }
     return result;

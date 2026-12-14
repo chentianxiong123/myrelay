@@ -56,6 +56,19 @@ let customLogPath: string | null = null;
 const LOG_DIR = () => customLogPath ? join(projectRoot(), customLogPath) : join(projectRoot(), "logs");
 const SYSTEM_LOG = () => join(LOG_DIR(), "system.log");
 
+/**
+ * 日志脱敏：抹掉常见形态的密钥。
+ * 上游错误文本 / 请求体里可能夹带 API key（ECH 失败时 curl 的命令行会带上
+ * -H authorization: Bearer <key>），日志一旦落盘就是明文泄漏。
+ */
+export function scrubSecrets(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/\b(sk|oc_sk|nvapi|key|token)[-_][A-Za-z0-9._-]{8,}/gi, "$1-***")
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1***")
+    .replace(/((?:api[-_]?key|apikey|authorization)\s*[:=]\s*)[A-Za-z0-9._~+/=-]{8,}/gi, "$1***");
+}
+
 /** 记录系统事件日志。level: info=关键事件, debug=详细事件。受日志等级阈值控制。 */
 export function logSystem(event: string, details?: string, level: LogLevel = "info"): void {
   if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
@@ -63,7 +76,7 @@ export function logSystem(event: string, details?: string, level: LogLevel = "in
     mkdirSync(LOG_DIR(), { recursive: true });
     const ts = new Date().toISOString();
     const tag = level === "debug" ? "DEBUG" : "SYSTEM";
-    const line = `${ts} [${tag}] ${event}${details ? " " + details : ""}\n`;
+    const line = `${ts} [${tag}] ${event}${details ? " " + scrubSecrets(details) : ""}\n`;
     appendFileSync(SYSTEM_LOG(), line);
   } catch {}
 }
@@ -164,12 +177,14 @@ function levelForStatus(status: number): LogLevel {
   return "info"; // 2xx/3xx 成功
 }
 
-/** 逐请求结构化日志：按日志等级阈值记录（默认 warn → 只记 4xx/5xx + 错误，成功不记）。
- *  失败细节另见 errors.log。 */
+/** 逐请求结构化日志：按日志等级阈值记录（默认 warn → 只记 4xx/5xx + 错误，成功不记）。 */
 export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string, error?: string, body?: any): void {
   if (logLevel === "off") return;
   const level = levelForStatus(status);
-  if (logLevel === "error" && level !== "error") return;
+  // 等级阈值：只写「等级 ≥ 阈值」的行。
+  // error=只记 5xx；warn=错误+4xx；info=再加成功(2xx)；debug=最全。
+  // 以前只判了 logLevel==="error"，导致 warn/info/debug 三档写出来完全一样。
+  if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
   try {
     ensureDir();
     try {
@@ -181,9 +196,9 @@ export function logRequest(status: number, model: string, instanceId: string, la
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
     let bodyDetail = "";
     if (logLevel === "debug" && body) {
-      try { bodyDetail = ` body=${JSON.stringify(body).slice(0, 500)}`; } catch {}
+      try { bodyDetail = ` body=${scrubSecrets(JSON.stringify(body).slice(0, 500))}`; } catch {}
     }
-    const errorDetail = error ? ` error=${error.slice(0, 200)}` : "";
+    const errorDetail = error ? ` error=${scrubSecrets(error.slice(0, 200))}` : "";
     appendFileSync(REQUEST_LOG(),
       `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}${errorDetail}${bodyDetail}\n`);
   } catch { /* 日志失败不影响转发 */ }
@@ -251,7 +266,8 @@ export function readLogByDate(kind: "requests" | "system", startMs: number, endM
 
 
 export function readLogTail(file: "requests" | "system", lines = 200): { file: string; lines: string[]; truncated: boolean } {
-  const p = REQUEST_LOG();
+  // 以前固定读 REQUEST_LOG()，导致面板切到「系统日志」仍显示请求日志
+  const p = file === "system" ? SYSTEM_LOG() : REQUEST_LOG();
   try {
     if (!existsSync(p)) return { file, lines: [], truncated: false };
     const text = readFileSync(p, "utf8");

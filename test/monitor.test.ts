@@ -8,7 +8,37 @@ import {
   configureStats,
   resetMonitor,
   wipeCounters,
+  scrubSecrets,
 } from "../src/monitor.ts";
+
+describe("日志脱敏（防止 API key 明文落盘）", () => {
+  it("抹掉 sk- 开头的密钥", () => {
+    const out = scrubSecrets("authorization: Bearer sk-x2DI2kDy4ZUIoSh989457F3Q8qIikJv3g6tnLWOvrtTJqvMQ");
+    expect(out).not.toContain("sk-x2DI2kDy4ZUIoSh989457F3Q8qIikJv3g6tnLWOvrtTJqvMQ");
+    expect(out).toContain("***");
+  });
+
+  it("抹掉 Bearer 后的令牌（不带前缀的形态）", () => {
+    const out = scrubSecrets("Bearer abcdefghijklmnopqrstuvwxyz");
+    expect(out).not.toContain("abcdefghijklmnopqrstuvwxyz");
+    expect(out).toContain("Bearer ***");
+  });
+
+  it("抹掉 api_key= / apiKey: 形态", () => {
+    expect(scrubSecrets("api_key=ABCDEFGHIJKLMNOP")).not.toContain("ABCDEFGHIJKLMNOP");
+    expect(scrubSecrets("apikey: ABCDEFGHIJKLMNOP")).not.toContain("ABCDEFGHIJKLMNOP");
+  });
+
+  it("抹掉 oc_sk_ / nvapi- 形态", () => {
+    expect(scrubSecrets("oc_sk_abcdefghijklmn")).not.toContain("oc_sk_abcdefghijklmn");
+    expect(scrubSecrets("nvapi-abcdefghijklmnop")).not.toContain("nvapi-abcdefghijklmnop");
+  });
+
+  it("普通文本不受影响", () => {
+    const msg = "rate limit exceeded, please retry";
+    expect(scrubSecrets(msg)).toBe(msg);
+  });
+});
 
 describe("监控（内存态计数，重启清零）", () => {
   beforeEach(() => resetMonitor());
