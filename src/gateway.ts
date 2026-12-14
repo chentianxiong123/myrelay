@@ -51,6 +51,8 @@ export class Gateway {
     public cooldownRules: CooldownRule[] = [],
     /** 命中永久隔离时回调（instanceId, 规则名）—— 由外部持久化到 config.json */
     private onBan?: (instanceId: string, ruleName: string) => void,
+    /** 进入冷却时回调（instanceId, 规则名, 冷却毫秒）—— 由外部写系统日志 */
+    private onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
   ) {
     this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
@@ -213,6 +215,8 @@ export class Gateway {
     h.cooldownUntil = Date.now() + cooldown;
     this.health.set(instanceId, h);
     this.markPinFailed(session, instanceId);
+    // 冷却事件进系统日志（规则链命中 / 默认退避），否则面板系统日志里看不到
+    this.onCooldown?.(instanceId, rule?.name ?? "默认退避", cooldown);
   }
 
   /** 规则链匹配：按顺序找第一条命中的规则。条件之间为「与」关系。 */

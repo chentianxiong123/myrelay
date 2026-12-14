@@ -94,12 +94,12 @@ export class Router {
   readonly gateway: Gateway;
   readonly cfg: AppConfig;
 
-  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void) {
+  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void, onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void) {
     this.cfg = cfg;
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
-    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs, cfg.cooldownRules ?? [], onBan);
+    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs, cfg.cooldownRules ?? [], onBan, onCooldown);
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */

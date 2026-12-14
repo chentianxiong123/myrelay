@@ -19,8 +19,9 @@ export function buildRouter(
   cfg: AppConfig,
   seedSticky?: Map<string, import("./gateway.ts").StickyEntry>,
   onBan?: (instanceId: string, ruleName: string) => void,
+  onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
 ): Router {
-  return new Router(cfg, seedSticky, onBan);
+  return new Router(cfg, seedSticky, onBan, onCooldown);
 }
 
 function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
@@ -133,7 +134,15 @@ export function createServer(cfg: AppConfig) {
     }
   };
 
-  let router = buildRouter(liveCfg, undefined, persistBan);
+  /** 冷却事件 → 系统日志：冷却规则链命中 / 默认退避，面板系统日志里能看到 */
+  const logCooldown = (instanceId: string, ruleName: string, cooldownMs: number): void => {
+    const secs = Math.round(cooldownMs / 1000);
+    const hours = Math.round(cooldownMs / 3600000);
+    const dur = hours >= 1 ? `${hours}小时` : `${secs}秒`;
+    logSystem("instance_cooldown", `instance=${instanceId} rule=${ruleName} duration=${dur}`, "info");
+  };
+
+  let router = buildRouter(liveCfg, undefined, persistBan, logCooldown);
 
   /** 本站密钥集合：只支持一个 token，去空去重 */
   const gatewayKeysOf = (c: AppConfig): string[] => {
@@ -173,8 +182,9 @@ export function createServer(cfg: AppConfig) {
     configureLogLevel(next.logLevel);
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;
-    router = buildRouter(next, seedSticky, persistBan);
+    router = buildRouter(next, seedSticky, persistBan, logCooldown);
     gatewayKeys = gatewayKeysOf(next);
+    logSystem("config_reload", `instances=${next.instances?.length ?? 0} templates=${Object.keys(next.templates ?? {}).length} rules=${next.cooldownRules?.length ?? 0}`, "info");
     return next;
   };
 
@@ -684,6 +694,7 @@ export function createServer(cfg: AppConfig) {
           writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
           // 清内存态（reloadRuntime 会重建网关，隔离状态已从配置清除）
           router.gateway.unban(instanceId);
+          logSystem("instance_unbanned", `instance=${instanceId}`, "info");
           reloadRuntime();
           return json(200, { ok: true });
         } catch (e) {
