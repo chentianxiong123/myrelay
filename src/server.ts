@@ -108,6 +108,10 @@ function sanitizePoolName(s: string): string {
  */
 export function createServer(cfg: AppConfig) {
   let liveCfg = cfg;
+  // 启动时就应用日志等级：以前只在热重载/面板保存时才调用，
+  // 导致启动瞬间及整个运行期都用模块默认值（warn），面板里的等级设置形同虚设。
+  configureLogLevel(cfg.logLevel);
+  configureStats(cfg.stats);
 
   /**
    * 命中永久隔离 → 写回 config.json（实例的 banned 标记）。

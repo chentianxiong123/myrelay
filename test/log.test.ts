@@ -1,40 +1,98 @@
 import { describe, expect, it } from "bun:test";
-import { logRequest, readLogTail, configureLogLevel } from "../src/monitor.ts";
+import { logRequest, logSystem, readLogTail, configureLogLevel } from "../src/monitor.ts";
 
-describe("request log", () => {
-  it("logRequest 追加一行结构化日志，readLogTail 能读回（info 等级记录成功）", () => {
-    configureLogLevel("info");
-    logRequest(200, "m1", "trae-1", 12, "trae");
-    const tail = readLogTail("requests", 5);
-    const last = tail.lines[tail.lines.length - 1];
-    expect(last).toMatch(/status=200/);
-    expect(last).toMatch(/level=info/);
-    expect(last).toMatch(/provider=trae/);
-    expect(last).toMatch(/instance=trae-1/);
-    expect(last).toMatch(/model=m1/);
-    expect(last).toMatch(/ms=12/);
-    configureLogLevel("warn");
-  });
+/** 读取 requests.log 的全部行数（测试用大 lines 拿全量） */
+const reqLines = (): string[] => readLogTail("requests", 100000).lines;
+const sysLines = (): string[] => readLogTail("system", 100000).lines;
 
-  it("warn 等级（默认）下成功请求不落盘，错误请求落盘", () => {
+describe("日志等级阈值", () => {
+  it("warn 等级：2xx 不落盘，4xx/5xx 落盘", () => {
     configureLogLevel("warn");
-    const before = readLogTail("requests", 5).lines.length;
-    logRequest(200, "m-ok", "i", 1, "p");       // info → 跳过
-    logRequest(500, "m-err", "i", 2, "p");      // error → 记录
-    logRequest(429, "m-warn", "i", 3, "p");     // warn → 记录
-    const after = readLogTail("requests", 5).lines;
-    // 断言新增了两条（500 + 429），且都没有 200
-    const added = after.slice(-2);
-    expect(added.some(l => /status=500/.test(l))).toBe(true);
+    const before = reqLines().length;
+    logRequest(200, "m-ok", "i", 1, "p");
+    logRequest(429, "m-warn", "i", 2, "p");
+    logRequest(500, "m-err", "i", 3, "p");
+    const added = reqLines().slice(before);
+    expect(added.length).toBe(2);
     expect(added.some(l => /status=429/.test(l))).toBe(true);
-    expect(added.every(l => !/status=200/.test(l))).toBe(true);
+    expect(added.some(l => /status=500/.test(l))).toBe(true);
+    expect(added.some(l => /status=200/.test(l))).toBe(false);
     configureLogLevel("warn");
   });
 
-  it("readLogTail 对不存在的文件友好返回空", () => {
-    const r = readLogTail("requests", 10);
-    expect(r.file).toBe("requests");
-    expect(Array.isArray(r.lines)).toBe(true);
-    expect(r.lines.every(l => /status=/.test(l) || /error=/.test(l) || true)).toBe(true);
+  it("info 等级：2xx 也落盘", () => {
+    configureLogLevel("info");
+    const before = reqLines().length;
+    logRequest(200, "m-ok-info", "i", 1, "p");
+    const added = reqLines().slice(before);
+    expect(added.length).toBe(1);
+    expect(added[0]).toMatch(/status=200/);
+    expect(added[0]).toMatch(/level=info/);
+    configureLogLevel("warn");
+  });
+
+  it("error 等级：只有 5xx 落盘，4xx/2xx 都不落", () => {
+    configureLogLevel("error");
+    const before = reqLines().length;
+    logRequest(200, "m-ok-e", "i", 1, "p");
+    logRequest(429, "m-warn-e", "i", 2, "p");
+    logRequest(502, "m-err-e", "i", 3, "p");
+    const added = reqLines().slice(before);
+    expect(added.length).toBe(1);
+    expect(added[0]).toMatch(/status=502/);
+    configureLogLevel("warn");
+  });
+
+  it("off 等级：什么都不落盘", () => {
+    configureLogLevel("off");
+    const before = reqLines().length;
+    logRequest(200, "m-off", "i", 1, "p");
+    logRequest(500, "m-off2", "i", 2, "p");
+    expect(reqLines().length).toBe(before);
+    configureLogLevel("warn");
+  });
+});
+
+describe("readLogTail 按文件读取", () => {
+  it("system 与 requests 读的是不同文件", () => {
+    configureLogLevel("info");
+    logSystem("test_marker_event", "marker-detail");
+    const sys = sysLines();
+    const req = reqLines();
+    expect(sys.some(l => l.includes("test_marker_event"))).toBe(true);
+    expect(req.some(l => l.includes("test_marker_event"))).toBe(false);
+    configureLogLevel("warn");
+  });
+
+  it("读 system 时不会带出请求日志的行", () => {
+    configureLogLevel("info");
+    logRequest(200, "marker-model-only-in-requests", "i", 1, "p");
+    expect(sysLines().some(l => l.includes("marker-model-only-in-requests"))).toBe(false);
+    expect(reqLines().some(l => l.includes("marker-model-only-in-requests"))).toBe(true);
+    configureLogLevel("warn");
+  });
+});
+
+describe("日志脱敏落盘", () => {
+  it("错误文本里的密钥不会写进 requests.log", () => {
+    configureLogLevel("warn");
+    const secret = "sk-ZZtestZZsecretZZ0123456789";
+    const before = reqLines().length;
+    logRequest(500, "m-secret", "i", 1, "p", undefined, `upstream said ${secret} nope`);
+    const added = reqLines().slice(before);
+    expect(added.length).toBe(1);
+    expect(added[0]).not.toContain(secret);
+    expect(added[0]).toContain("***");
+    configureLogLevel("warn");
+  });
+
+  it("系统日志里的密钥也不会写进 system.log", () => {
+    configureLogLevel("debug");
+    const secret = "sk-ZZtestZZsystemZZ0123456789";
+    logSystem("secret_marker", `key=${secret}`);
+    const added = sysLines().filter(l => l.includes("secret_marker"));
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.some(l => l.includes(secret))).toBe(false);
+    configureLogLevel("warn");
   });
 });

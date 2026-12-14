@@ -91,18 +91,25 @@ export async function echFetch(url: string, init: RequestInit): Promise<Response
   const method = (init.method || "GET").toUpperCase();
   const headers: string[] = [];
   let hasUA = false;
+  /** 鉴权头的值：execFile 失败时 err.message 含完整命令行，这里记下来用于抹掉密钥 */
+  const secretHeaderValues: string[] = [];
+  const pushHeader = (k: string, v: string): void => {
+    headers.push("-H", `${k}: ${v}`);
+    const lk = k.toLowerCase();
+    if (lk === "authorization" || lk === "x-api-key") secretHeaderValues.push(v);
+  };
   if (init.headers) {
     if (init.headers instanceof Headers) {
       init.headers.forEach((v, k) => {
         if (k.toLowerCase() === "host") return;
         if (k.toLowerCase() === "user-agent") hasUA = true;
-        headers.push("-H", `${k}: ${v}`);
+        pushHeader(k, v);
       });
     } else {
       for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
         if (k.toLowerCase() === "host") continue;
         if (k.toLowerCase() === "user-agent") hasUA = true;
-        headers.push("-H", `${k}: ${v}`);
+        pushHeader(k, v);
       }
     }
   }
@@ -123,7 +130,12 @@ export async function echFetch(url: string, init: RequestInit): Promise<Response
   return new Promise((resolve, reject) => {
     const child = execFile(ECH_CURL, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
       if (err && !stdout) {
-        reject(new Error(`ECH curl failed: ${err.message}`));
+        // err.message 含完整命令行（-H authorization: Bearer <key>），必须抹掉密钥
+        let msg = String(err.message ?? err);
+        for (const secret of secretHeaderValues) {
+          if (secret && secret.length >= 6) msg = msg.split(secret).join("***");
+        }
+        reject(new Error(`ECH curl failed: ${msg}`));
         return;
       }
       // curl -D - 把响应头写到 stdout，响应体跟在后面
