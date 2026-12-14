@@ -47,7 +47,7 @@ export class CodexTemplate implements Template {
       if (ct) out["content-type"] = ct;
 
       if (req.stream === true && resp.body) {
-        record(resp.status, this.type, undefined, instance.id);
+        record(resp.status, instance.template, undefined, instance.id);
         log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
         return { status: resp.status, body: responsesStreamToChat(resp.body, model), headers: out };
       }
@@ -55,7 +55,7 @@ export class CodexTemplate implements Template {
       const text = await resp.text();
       let res: Record<string, any> = {};
       try { res = JSON.parse(text); } catch { /* 保持空 */ }
-      record(resp.status, this.type, undefined, instance.id);
+      record(resp.status, instance.template, undefined, instance.id);
       log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
       return {
         status: resp.status,
@@ -70,7 +70,7 @@ export class CodexTemplate implements Template {
     } catch (e) {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "fetch-error", err);
-      record(502, this.type, err, instance.id);
+      record(502, instance.template, err, instance.id);
       return { status: 502, body: null };
     }
   }

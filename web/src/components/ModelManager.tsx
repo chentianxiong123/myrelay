@@ -73,7 +73,6 @@ export default function ModelManager({
   }
 
   const fetchModels = async () => {
-  const { t } = useApp()
     setLoading(true); setResult(null)
     try {
       const r = await api.probeModels(instance.id, {
@@ -85,12 +84,12 @@ export default function ModelManager({
       if (r.ok && r.models) {
         const probed: string[] = r.models
         setSelected(s => [...new Set([...s, ...probed])])
-        toast('success', `探测成功：找到 ${r.models.length} 个模型`)
+        toast('success', t('探测成功：找到') + ' ' + r.models.length + ' ' + t('个模型'))
       } else {
-        toast('error', `探测失败：${r.error || '未知错误'}`)
+        toast('error', t('探测失败：') + (r.error || t('未知错误')))
       }
     } catch (e: any) {
-      toast('error', `探测失败：${e.message}`)
+      toast('error', t('探测失败：') + e.message)
     }
     setLoading(false)
   }

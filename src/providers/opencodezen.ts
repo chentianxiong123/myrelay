@@ -83,7 +83,7 @@ export class OpencodeZenTemplate implements Template {
     } catch (e) {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "fetch-error", err);
-      record(502, this.type, err, instance.id);
+      record(502, instance.template, err, instance.id);
       return { status: 502, body: null, errorText: err };
     }
 
@@ -99,7 +99,7 @@ export class OpencodeZenTemplate implements Template {
     const renameView = new Map<string, string>();
     for (const wire of built.toolNames.keys()) renameView.set(wire, built.toolNames.resolve(wire));
 
-    record(resp.status, this.type, undefined, instance.id);
+    record(resp.status, instance.template, undefined, instance.id);
     return {
       status: resp.status,
       body: restoreResponseStream(resp.body, renameView),
@@ -133,12 +133,12 @@ export class OpencodeZenTemplate implements Template {
     } catch (e) {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "embed-fetch-error", err);
-      record(502, this.type, err, instance.id);
+      record(502, instance.template, err, instance.id);
       return { status: 502, body: null, errorText: err };
     }
     const ms = Date.now() - t0;
     log(instance.id, model, "embed-status", resp.status, `${(ms / 1000).toFixed(2)}s`, via ? `via=${via.slice(0, 32)}` : "direct");
-    record(resp.status, this.type, undefined, instance.id);
+    record(resp.status, instance.template, undefined, instance.id);
     const out: Record<string, string> = {};
     const ct = resp.headers.get("content-type");
     if (ct) out["content-type"] = ct;

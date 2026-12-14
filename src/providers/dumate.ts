@@ -87,16 +87,16 @@ export class DuMateTemplate implements Template {
       if (resp.status >= 400) {
         // 只有错误响应才读克隆体做判据匹配；2xx 流式响应绝不能碰，否则会被缓冲成整段返回
         const text = await readClone(resp);
-        record(resp.status, this.type, classifyError(resp.status, text), instance.id);
+        record(resp.status, instance.template, classifyError(resp.status, text), instance.id);
         if (resp.status === 402) return quota429(model);
         return { status: resp.status, body: resp.body, headers: out };
       }
-      record(resp.status, this.type, undefined, instance.id);
+      record(resp.status, instance.template, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: out };
     } catch (e) {
       const err = String(e).slice(0, 160);
       log(instance.id, model, "fetch-error", err);
-      record(502, this.type, err, instance.id);
+      record(502, instance.template, err, instance.id);
       return { status: 502, body: null };
     }
   }

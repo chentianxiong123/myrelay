@@ -111,6 +111,8 @@ const translations: Record<Language, Record<string, string>> = {
     '探测上游模型': 'Probe upstream models',
     '探测中…': 'Probing…',
     '探测失败：': 'Probe failed:',
+    '探测成功：找到': 'Probe succeeded: found',
+    '未知错误': 'unknown error',
     '提示：': 'Hint:',
     '收起教程': 'Collapse tutorial',
     '收起说明': 'Collapse description',

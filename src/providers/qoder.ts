@@ -131,7 +131,7 @@ export class QoderTemplate implements Template {
         }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
         const ms = Date.now() - t0;
         log(instance.id, model, "cosy", "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
-        record(resp.status, this.type, resp.status === 401 || resp.status === 403 ? "auth_expired" : undefined, instance.id);
+        record(resp.status, instance.template, resp.status === 401 || resp.status === 403 ? "auth_expired" : undefined, instance.id);
         const out: Record<string, string> = {};
         const ct = resp.headers.get("content-type");
         if (ct) out["content-type"] = ct;
@@ -146,7 +146,7 @@ export class QoderTemplate implements Template {
       }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       log(instance.id, model, "bearer", "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
-      record(resp.status, this.type, undefined, instance.id);
+      record(resp.status, instance.template, undefined, instance.id);
       const out: Record<string, string> = {};
       const ct = resp.headers.get("content-type");
       if (ct) out["content-type"] = ct;
@@ -154,7 +154,7 @@ export class QoderTemplate implements Template {
     } catch (e) {
       const err = String(e).slice(0, 160);
       log(instance.id, model, "fetch-error", err);
-      record(502, this.type, err, instance.id);
+      record(502, instance.template, err, instance.id);
       return { status: 502, body: null };
     }
   }

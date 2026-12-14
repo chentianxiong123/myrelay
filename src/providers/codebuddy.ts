@@ -149,15 +149,15 @@ export class CodeBuddyTemplate implements Template {
 
       if (resp.status >= 400) {
         const text = (await resp.clone().text().catch(() => "")).slice(0, 400);
-        record(resp.status, this.type, classify(resp.status, text), instance.id);
+        record(resp.status, instance.template, classify(resp.status, text), instance.id);
         return { status: resp.status, body: resp.body, headers: out };
       }
-      record(resp.status, this.type, undefined, instance.id);
+      record(resp.status, instance.template, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: out };
     } catch (e) {
       const err = String(e).slice(0, 160);
       log(instance.id, model, "fetch-error", err);
-      record(502, this.type, err, instance.id);
+      record(502, instance.template, err, instance.id);
       return { status: 502, body: null };
     }
   }
