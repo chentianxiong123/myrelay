@@ -135,4 +135,4 @@ export function wireBody(
   return { body: out, renameMap };
 }
 
-import { applyFingerprintTools, injectReasoningContent } from "./opencode.ts";
+import { applyFingerprintTools, injectReasoningContent } from "./fingerprint.ts";

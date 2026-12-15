@@ -3,6 +3,9 @@ import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("cursor");
 
 /**
  * Cursor 模板 —— **源码级**对接 Cursor 的匿名 Web 端点。
@@ -99,6 +102,3 @@ export class CursorTemplate implements Template {
   }
 }
 
-function log(...a: unknown[]): void {
-  console.log(`[${new Date().toISOString().slice(11, 19)}] [cursor]`, ...a);
-}

@@ -1,3 +1,5 @@
+import { handleV1 } from "./routes/v1.ts";
+import { json } from "./http.ts";
 import { Router } from "./router.ts";
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -24,12 +26,6 @@ export function buildRouter(
   return new Router(cfg, seedSticky, onBan, onCooldown);
 }
 
-function json(status: number, obj: unknown, headers?: Record<string, string>): Response {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: { "content-type": "application/json", ...(headers ?? {}) },
-  });
-}
 
 /**
  * 面板用的模型数：默认模板的模型会在 /v1/models 里出两份
@@ -368,10 +364,13 @@ export function createServer(cfg: AppConfig) {
         return new Response(readFileSync(file), { headers: { "content-type": mime[extname(file)] ?? "application/octet-stream" } });
       }
 
+      // ---- 对外协议端点（OpenAI / Claude / Codex / 嵌入 / 搜索）----
+      // 必须放在 GET 块之前：GET 块末尾是 catch-all 404，
+      // /v1/models 在里面会被提前打回。
+      const v1 = await handleV1(req, path, { router, runSearch });
+      if (v1) return v1;
+
       if (req.method === "GET") {
-        if (path.startsWith("/v1/models")) {
-          return json(200, { object: "list", data: router.modelList() });
-        }
         if (path === "/health" || path === "/__health") {
           return json(200, { status: "ok", templates: [...router.templates.keys()], instances: liveCfg.instances.length });
         }
@@ -1414,162 +1413,6 @@ export function createServer(cfg: AppConfig) {
         } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
       }
 
-      if (req.method === "POST" && (path === "/v1/chat/completions" || path === "/chat/completions")) {
-        let body: Record<string, any>;
-        try {
-          body = (await req.json()) as Record<string, any>;
-        } catch {
-          return json(400, { error: "invalid json" });
-        }
-
-        // 小写键的原始 header：客户端自带的 session id 要靠它识别
-        const rawHeaders: Record<string, string> = {};
-        req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-        const session =
-          rawHeaders["x-session-id"] ||
-          rawHeaders["x-opencode-session"] ||
-          rawHeaders["x-opencode-session-id"] ||
-          rawHeaders["x-session-affinity"] ||
-          (Array.isArray(body.messages)
-            ? (body.messages.find((x: any) => x?.role === "user")?.content as string) || ""
-            : "") ||
-          "default";
-
-        const resolved = router.pick(String(body.model ?? ""), String(session));
-        if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
-
-        const result = await router.chat(resolved, body, rawHeaders, String(session));
-
-        if (result.status === 200 && result.body) {
-          const headers: Record<string, string> = { ...(result.headers ?? {}) };
-          if (!headers["content-type"]) headers["content-type"] = "text/event-stream";
-          headers["cache-control"] = "no-cache";
-          return new Response(result.body, { status: 200, headers });
-        }
-
-        // 非 200：把上游的错误体透出来，别吞掉
-        let text = "";
-        try {
-          text = result.body ? await new Response(result.body).text() : "";
-        } catch {
-          /* ignore */
-        }
-        const outStatus = result.status;
-        const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
-        // 对外 503 等瞬时错误：给个 Retry-After，引导下游退避重试
-        if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
-        return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
-          status: outStatus, headers,
-        });
-      }
-
-      /* ── /v1/messages：Claude Messages API 对外 ── */
-      if (req.method === "POST" && (path === "/v1/messages" || path === "/messages")) {
-        let body: Record<string, any>;
-        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
-
-        const rawHeaders: Record<string, string> = {};
-        req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-        const session = rawHeaders["x-session-id"] || "claude-default";
-
-        const chat = claudeReqToChat(body);
-        const wantStream = body.stream === true;
-        const resolved = router.pick(String(chat.model ?? ""), session);
-        if (!resolved) return claudeError(404, `unknown model: ${chat.model}`);
-
-        const result = await router.chat(resolved, chat, rawHeaders, session);
-
-        if (result.status !== 200 || !result.body) {
-          let text = "";
-          try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-          return claudeError(result.status, text || `upstream ${result.status}`);
-        }
-
-        // 上游一律流式；客户端要非流式就聚合
-        if (!wantStream) {
-          const aggregated = await aggregateSSE(result.body);
-          return json(200, chatResToClaude(aggregated, String(chat.model)));
-        }
-        return new Response(chatStreamToClaude(result.body, String(chat.model)), {
-          status: 200,
-          headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
-        });
-      }
-
-      /* ── /v1/responses：OpenAI Responses API 对外 ── */
-      if (req.method === "POST" && (path === "/v1/responses" || path === "/responses")) {
-        let body: Record<string, any>;
-        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
-
-        const rawHeaders: Record<string, string> = {};
-        req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-        const session = rawHeaders["x-session-id"] || "responses-default";
-
-        const chat = responsesReqToChat(body);
-        const wantStream = body.stream === true;
-        const resolved = router.pick(String(chat.model ?? ""), session);
-        if (!resolved) return json(404, { error: { message: `unknown model: ${chat.model}`, type: "invalid_request_error" } });
-
-        const result = await router.chat(resolved, chat, rawHeaders, session);
-
-        if (result.status !== 200 || !result.body) {
-          let text = "";
-          try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-          const outStatus = result.status;
-          const headers: Record<string, string> = { "content-type": "application/json" };
-          if (outStatus === 503) headers["Retry-After"] = "30";
-          return new Response(text || JSON.stringify({ error: { message: `upstream ${result.status}` } }), {
-            status: outStatus, headers,
-          });
-        }
-
-        if (!wantStream) {
-          const aggregated = await aggregateSSE(result.body);
-          return json(200, chatResToResponses(aggregated, String(chat.model)));
-        }
-        return new Response(chatStreamToResponses(result.body, String(chat.model)), {
-          status: 200,
-          headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
-        });
-      }
-
-      /* ── /v1/embeddings：OpenAI 兼容嵌入 ── */
-      if (req.method === "POST" && (path === "/v1/embeddings" || path === "/embeddings")) {
-        let body: Record<string, any>;
-        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
-        const session = "embeddings";
-        const resolved = router.pick(String(body.model ?? ""), session);
-        if (!resolved) return json(404, { error: { message: `unknown model: ${body.model}`, type: "invalid_request_error" } });
-        const result = await router.embed(resolved, body, session);
-        if (result.status === 200 && result.body) {
-          const headers: Record<string, string> = { ...(result.headers ?? {}) };
-          if (!headers["content-type"]) headers["content-type"] = "application/json";
-          return new Response(result.body, { status: 200, headers });
-        }
-        let text = "";
-        try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
-        const outStatus = result.status;
-        const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
-        if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
-        return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
-          status: outStatus, headers,
-        });
-      }
-
-      /* ── /v1/search：聚合搜索端口（provider 即选供应商，实例多出时加权+故障转移） ── */
-      if (req.method === "POST" && (path === "/v1/search" || path === "/search")) {
-        let body: Record<string, any>;
-        try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
-        const providerId = String(body.provider ?? body.model ?? "").trim();
-        const query = String(body.query ?? "").trim();
-        if (!providerId) return json(400, { error: `missing provider（供应商 id：${Object.keys(SEARCH_PROVIDERS).join(" / ")}）` });
-        if (!query) return json(400, { error: "missing query" });
-        const maxResults = Math.max(1, Math.min(10, Number(body.max_results ?? 5) || 5));
-        const r = await runSearch(providerId, query, maxResults, body.search_type ? String(body.search_type) : undefined);
-        if (r.status !== 200) return json(r.status, { error: r.error });
-        return json(200, { provider: r.provider, query, results: r.results, totalResults: r.totalResults, answer: r.answer ?? null, via: r.via });
-      }
-
       /* ── /api/mcp：MCP 工具端点（search / embed） ── */
       if (req.method === "POST" && path === "/api/mcp") {
         return handleMcp(req, mcpTools());
@@ -1582,78 +1425,3 @@ export function createServer(cfg: AppConfig) {
   return server;
 }
 
-/** Claude 协议的错误体 */
-function claudeError(status: number, message: string): Response {
-  const type = status === 404 ? "not_found_error" : status === 401 ? "authentication_error" : "api_error";
-  return new Response(JSON.stringify({ type: "error", error: { type, message } }), {
-    status, headers: { "content-type": "application/json" },
-  });
-}
-
-/** 把 OpenAI SSE 流聚合成一个非流式 chat 响应对象 */
-async function aggregateSSE(stream: ReadableStream<Uint8Array>): Promise<any> {
-  const dec = new TextDecoder();
-  const reader = stream.getReader();
-
-  // 先读第一块判断：上游可能直接回非流式 JSON（当内部请求 stream:false 时）
-  let first = "";
-  const firstChunk = await reader.read();
-  const firstText = firstChunk.done ? "" : dec.decode(firstChunk.value, { stream: true });
-  const trimmed = firstText.trimStart();
-  if (trimmed && !trimmed.startsWith("data:") && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
-    // 非流式 JSON：把剩余读完直接解析
-    let all = firstText;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      all += dec.decode(value, { stream: true });
-    }
-    try { reader.releaseLock(); } catch {}
-    try { return JSON.parse(all); } catch { return { choices: [] }; }
-  }
-
-  let buf = firstText;
-  let content = "";
-  let finish: string | null = null;
-  const toolCalls: any[] = [];
-  let usage: any = null;
-  let id = `chatcmpl-${Date.now().toString(36)}`;
-  let model = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    const lines = buf.split("\n");
-    buf = lines.pop() ?? "";
-    for (const line of lines) {
-      const t = line.trim();
-      if (!t.startsWith("data:")) continue;
-      const data = t.slice(5).trim();
-      if (!data || data === "[DONE]") continue;
-      let ev: any;
-      try { ev = JSON.parse(data); } catch { continue; }
-      if (ev.id) id = ev.id;
-      if (ev.model) model = ev.model;
-      if (ev.usage) usage = ev.usage;
-      const ch = ev.choices?.[0];
-      if (!ch) continue;
-      if (ch.delta?.content) content += ch.delta.content;
-      for (const tc of ch.delta?.tool_calls ?? []) {
-        const idx = tc.index ?? 0;
-        if (!toolCalls[idx]) toolCalls[idx] = { id: tc.id, type: "function", function: { name: tc.function?.name ?? "", arguments: "" } };
-        if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
-      }
-      if (ch.finish_reason) finish = ch.finish_reason;
-    }
-  }
-
-  const message: any = { role: "assistant", content: content || null };
-  const calls = toolCalls.filter(Boolean);
-  if (calls.length) message.tool_calls = calls;
-  return {
-    id, object: "chat.completion", model, created: Math.floor(Date.now() / 1000),
-    choices: [{ index: 0, message, finish_reason: finish ?? "stop" }],
-    usage: usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-  };
-}

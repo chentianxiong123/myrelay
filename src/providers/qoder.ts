@@ -5,6 +5,9 @@ import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("qoder");
 
 /**
  * Qoder 模板 —— **源码级**对接 Qoder 原生协议（不是 OpenAI 兼容路径）。
@@ -160,6 +163,3 @@ export class QoderTemplate implements Template {
   }
 }
 
-function log(...a: unknown[]): void {
-  console.log(`[${new Date().toISOString().slice(11, 19)}] [qoder]`, ...a);
-}

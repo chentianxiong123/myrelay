@@ -2,12 +2,15 @@ import {
   buildChatBody,
   buildRequestHeaders,
   createIdentityFromSeed,
-} from "../opencode-cli/request.ts";
-import { restoreResponseStream } from "../opencode.ts";
+} from "../opencode/cli/request.ts";
+import { restoreResponseStream } from "../opencode/fingerprint.ts";
 import { netFetch } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("opencodezen");
 
 const DEFAULT_MODELS = [
   "big-pickle", "mimo-v2.6-flash-free", "deepseek-v4.1-flash-free",
@@ -146,6 +149,4 @@ export class OpencodeZenTemplate implements Template {
   }
 }
 
-function log(...a: unknown[]): void {
-  console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
-}
+

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { getRotatedModels, resetComboRotation, __testableState } from "../src/rotation.ts";
-import { wireBody, OVERRIDE, USER_REINFORCE } from "../src/wire.ts";
+import { wireBody, OVERRIDE, USER_REINFORCE } from "../src/opencode/wire.ts";
 import { readFileSync } from "node:fs";
 import {
   mintSession,
@@ -261,7 +261,7 @@ import {
   restoreToolNames,
   injectReasoningContent,
   FINGERPRINT_TOOL_NAMES,
-} from "../src/opencode.ts";
+} from "../src/opencode/fingerprint.ts";
 
 describe("opencode 补齐项", () => {
   it("UA 治理：合法透传，非法用固定值", () => {
@@ -337,7 +337,7 @@ describe("opencode 补齐项", () => {
   });
 });
 
-import { flattenConversation } from "../src/wire.ts";
+import { flattenConversation } from "../src/opencode/wire.ts";
 describe("wire: 多轮重整成单条 user", () => {
   it("保留 user/assistant/tool 全部角色与文本", () => {
     const s = flattenConversation([
@@ -365,8 +365,8 @@ describe("wire: 多轮重整成单条 user", () => {
   });
 });
 
-import { buildChatBody as cliBuildChatBody, buildRequestHeaders as cliBuildHeaders, createIdentityFromSeed as cliIdentity } from "../src/opencode-cli/request.ts";
-import { officialToolset } from "../src/opencode-cli/assets.ts";
+import { buildChatBody as cliBuildChatBody, buildRequestHeaders as cliBuildHeaders, createIdentityFromSeed as cliIdentity } from "../src/opencode/cli/request.ts";
+import { officialToolset } from "../src/opencode/cli/assets.ts";
 describe("opencode-cli 移植模块", () => {
   it("13 个官方工具集，每个 strict:false", () => {
     const tools = officialToolset();

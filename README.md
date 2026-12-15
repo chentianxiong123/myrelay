@@ -16,7 +16,7 @@
 | 优势 | 说明 |
 |---|---|
 | **源码级对接** | 每个上游在 `src/providers/<x>.ts` 原生实现协议。OpenAI 兼容上游走通用 `openai.ts`；Trae / Cursor / Codex / CodeBuddy / DuMate / Qoder / Cloudflare / OpenCodeZen 等各有专属实现。 |
-| **聚合免费额度** | 45 个模板、40+ 家免费验证过的上游，统一成 1 个 OpenAI 兼容入口。 |
+| **聚合免费额度** | 70 个模板、40+ 家免费验证过的上游，统一成 1 个 OpenAI 兼容入口。 |
 | **TLS 指纹天然正确** | 跑在 Bun 上，`fetch` 的 ClientHello 指纹就是上游认的 JA4 cipher hash，零 shim。免费层 429 的真相是指纹拒绝、不是额度耗尽（见 `poc/` 消融矩阵）。 |
 | **统一 API** | `/v1/chat/completions`（SSE 原样透传）+ `/v1/models`。 |
 | **模型路由 + 黏性轮换** | `provider/model` 解析；`sticky`（默认）同一会话固定实例避免身份漂移，`round-robin` 分散出口；实例失败自动冷却、到期恢复、黏性坏实例自动解绑。 |
@@ -24,7 +24,7 @@
 | **多出口 / IP 版本** | 每个实例可选出口；本机自身也抽象成一个出口（`本机`）。 |
 | **面板** | Web UI：概览 / 供应商 / 代理池 / 日志 / 设置。可配面板登录；密钥只存本机 `config.json`，不进仓库。 |
 | **升级检测开关** | 只**检测** GitHub 新 commit（`autoCheckUpgrade`），**绝不自动升级**。 |
-| **请求日志** | `logs/requests.log` 轮转（5MB 保留 `.1`），错误落 `logs/errors.log`；面板可视。 |
+| **请求日志** | `logs/requests.log` 轮转（5MB 保留 `.1`），系统事件落 `logs/system.log`；面板可视。 |
 | **零运行时依赖** | 只用 Bun（自带 fetch/TLS）；`bun install` 仅装 dev 依赖（TS 类型），秒级。 |
 
 ## 快速开始
@@ -38,6 +38,67 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 ```
 
 打开 `http://<主机>:8787/panel`：面板里「重置配置」→ 填各供应商密钥、启用实例、建代理池。
+
+## 目录结构
+
+```
+src/
+  index.ts              入口：加载配置 → 起服务 → 信号处理
+  server.ts             Bun.serve 路由（面板 API / 静态页 / 兜底 404）
+  routes/v1.ts          对外协议端点（OpenAI / Claude / Codex / 嵌入 / 搜索）
+  http.ts               json() 等 HTTP 小工具
+  router.ts             provider/model 解析 + 实例选择 + /v1/models
+  gateway.ts            实例健康、冷却、黏性池
+  config.ts             配置加载 + 类型 + 热重载
+  monitor.ts            请求/系统日志 + 统计桶
+  session.ts            5 级会话身份解析 + session 铸造
+  net.ts                fetch 封装 + 出口（代理池 / 直连）+ ECH
+  provider.ts           Provider 接口（接新 provider 只实现这个）
+  rotation.ts           按模型轮换（stickyLimit）
+  probe.ts              上游探活
+  mcp.ts / mcp-catalog.ts   MCP 工具端点 + 搜索工具目录
+  upgrade.ts / version.ts  升级检测（只检测，不自动升级）
+
+  providers/            上游实现（21 个文件）
+    openai.ts           通用 OpenAI 兼容
+    anthropic.ts        Anthropic 原生
+    opencodezen.ts      OpenCode Zen
+    codebuddy.ts        WorkBuddy / CodeBuddy
+    trae.ts             Trae IDE
+    codex.ts / qoder.ts / cursor.ts / dumate.ts / cloudflare.ts
+    log.ts              provider 统一日志（stdout）
+    actions.ts          模板动作（growth 等）
+    oauth*.ts           OAuth 流程（pkce / device / actions / defs）
+    *-growth.ts         额度增长任务
+
+  protocols/            协议转换（5 个文件）
+    claude.ts           Claude Messages ↔ OpenAI Chat
+    responses.ts        OpenAI Responses ↔ OpenAI Chat
+    cursor.ts / trae.ts / qoder.ts
+
+  opencode/             OpenCode Zen 相关
+    fingerprint.ts      UA / 工具名 / headers / 响应还原
+    wire.ts             免费层 body 构造（通行证 + 覆盖指令）
+    cli/                官方 CLI 指纹复刻（request / assets / identity / types）
+
+  search/               聚合搜索
+    index.ts / make.ts / types.ts
+    sources/            11 个搜索源（duckduckgo / bing / brave / tavily / exa …）
+
+  crypto/cosy.ts        签名算法
+
+web/                    面板前端（React + Vite）
+  src/pages/            概览 / 供应商 / 代理池 / 日志 / 设置 / 服务
+  dist/                 构建产物（已 gitignore，由 `bun run build` 生成）
+
+poc/                    Python 消融矩阵 —— 429 结论的证据基线
+tools/mock-proxy-chain/ 代理链本地模拟
+docs/                   实测记录（代理池、429 排查、黏性缓存、搜索端点……）
+test/                   17 个测试文件，238 个用例
+```
+
+> `docs/tls-cipher-list.md` 是参考件不是运行时代码 —— Bun 的 17 个 cipher 清单，
+> 留着是为了上游改了列表时能一眼对比。
 
 ## 使用
 
@@ -76,10 +137,9 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 ```json
 "cooldownRules": [
-  { "name": "opencodezen 429 冻结24小时", "templates": ["opencodezen"], "status": [429], "cooldownMs": 86400000, "strategy": "fixed" },
-  { "name": "无效密钥永久隔离", "status": [401, 403], "keywords": ["invalid_api_key"], "action": "ban" },
-  { "name": "额度耗尽长冷却", "keywords": ["insufficient balance"], "cooldownMs": 3600000, "strategy": "fixed" },
-  { "name": "限流固定冷却", "status": [429], "cooldownMs": 120000, "strategy": "fixed" },
+  { "name": "429 全部冻结24小时", "status": [429], "cooldownMs": 86400000, "strategy": "fixed" },
+  { "name": "无效密钥永久隔离", "status": [401, 403], "keywords": ["invalid api key", "invalid key", "unauthorized", "invalid token", "authentication failed"], "action": "ban" },
+  { "name": "额度耗尽长冷却", "keywords": ["insufficient balance", "quota exceeded", "insufficient quota", "exceeded your current quota"], "cooldownMs": 3600000, "strategy": "fixed" },
   { "name": "出口连续失败长冷却", "status": [502, 503], "minFails": 3, "cooldownMs": 600000, "strategy": "fixed" }
 ]
 ```
@@ -98,15 +158,38 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 > **面板优先**：面板能改的都从面板改；策略 / 冷却这类只在 config 里。`config.json` 与密钥绝不进 git（已 gitignore，历史也从未入库）。
 
-## 供应商模板（45 个）
+## 供应商模板（70 个）
 
-免费验证过（40）：trae、cursor、qoder、codebuddy、dumate、cloudflare、codex、opencodezen、groq、gemini、modelscope、zhipu、xfyun、siliconflow、openrouter、nvidia、mistral、qianfan、volcengine、dashscope、airforce、blockrun、electronhub、freeai、waterfall、gizmo、inferbase、kilo、router9、septor、agnes、bazaarlink、lucidity、dreamprompting、llmtr、logfare、plugsky、bluesminds、tokenharbor、tokenrouter。
+按实现方式分 8 类 —— `config.json` 里每个模板的 `type` 决定走哪套协议：
 
-（面板「供应商」页逐家配密钥 / 启用 / 出口。）
+| type | 数量 | 实现文件 | 说明 |
+|---|---|---|---|
+| `openai` | 61 | `src/providers/openai.ts` | OpenAI 兼容上游，统一走通用实现 |
+| `anthropic` | 3 | `src/providers/anthropic.ts` | Anthropic 原生协议（claude、claude-code 系） |
+| `opencodezen` | 1 | `src/providers/opencodezen.ts` | OpenCode Zen 免费层（含 27 个代理池实例） |
+| `codebuddy` | 1 | `src/providers/codebuddy.ts` | WorkBuddy / CodeBuddy（腾讯） |
+| `trae` | 1 | `src/providers/trae.ts` | Trae IDE 数据面（国内版 / 国际版） |
+| `codex` | 1 | `src/providers/codex.ts` | Codex |
+| `qoder` | 1 | `src/providers/qoder.ts` | Qoder |
+| `cloudflare` | 1 | `src/providers/cloudflare.ts` | Cloudflare Workers AI |
+
+模板名（面板「供应商」页逐家配密钥 / 启用 / 出口）：
+
+```
+opencodezen, cloudflare, codebuddy, qoder, openrouter, nvidia, groq, mistral,
+sambanova, dreamprompting, inferbase, logfare, waterfall, plugsky, gizmo, freeai,
+blockrun, septor, lucidity, simplellm, modelscope, zhipu, airforce, llmtr,
+electronhub, router9, gemini, agnes, bazaarlink, byteplus, kilo, kimchi, poolside,
+longcat, siliconflow, qianfan, volcengine, xfyun, alicode, alicode-intl,
+alims-intl, alitp-intl, baidu, nebius, dahl, featherless, chutes, tokenharbor,
+tokenrouter, venice, llm7, blackbox, bluesminds, atria, mistral-paid, groq-paid,
+sambanova-paid, cerebras, together, volcengine-ark, huggingface, v1m, minimax,
+minimax-cn, trae, nous, minimax-code, kimi, codex, claude
+```
 
 ## 端到端流程
 
-1. 客户端 → `myrelay /v1/chat/completions`（gateway 按 `token` 鉴权）。
+1. 客户端 → `myrelay /v1/chat/completions`（gateway 按 `token` 鉴权）→ `src/routes/v1.ts` 解析协议。
 2. `router` 解析 `provider/model` → 按策略选实例（黏性 / 轮换，冷却避开）。
 3. 实例 → 上游：`src/providers/<x>.ts` 实现协议 + 出口解析（命名池 / `本机` 直连 / 实例代理）。
 4. SSE 原样透传回客户端；请求写 `logs/requests.log`。
@@ -116,6 +199,7 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)**：Python PoC（证据基线）vs TS + Bun（生产）逐项对照，含 TLS 指纹结论。
 - **`poc/`**：消融矩阵，钉死「429 = 网关指纹拒绝，不是额度耗尽」。
 - **`docs/`**：代理池配置、会话黏性与缓存、429 排查等实测记录。
+- **`test/`**：17 个测试文件 / 238 个用例，`bun test test/`。
 
 ## 说明
 
