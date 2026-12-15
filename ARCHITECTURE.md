@@ -44,8 +44,9 @@
 |---|---|
 | `index.ts` | 入口，加载配置、起服务、信号处理 |
 | `config.ts` | 配置加载 + 类型 |
-| `server.ts` | `Bun.serve` 路由：面板 API / 静态页 / 兜底 404 |
+| `server.ts` | `Bun.serve` 路由：静态页 / 协议与面板分发 / 面板登录拦截 / 兜底 404 |
 | `routes/v1.ts` | 对外协议端点（OpenAI / Claude / Codex / 嵌入 / 搜索） |
+| `routes/panel.ts` | 面板 API 端点（`/api/*`），运行时状态经 `PanelDeps` 注入 |
 | `http.ts` | `json()` 等 HTTP 小工具 |
 | `router.ts` | `provider/model` 解析 + 实例选择 + `/v1/models` |
 | `gateway.ts` | 实例健康、冷却、黏性池 |
@@ -290,9 +291,16 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
    （生产侧已用 supervisor 托管 `myrelay`，见部署环境。）
 3. **`token` 为空** = 无鉴权，仅靠 LAN 隔离。
 4. 上游 cipher list 若变更，两版都得重新抓。
-5. **`server.ts` 里的面板 API 段（`/api/*`）尚未拆出** —— 对外协议端点已独立到
-   `routes/v1.ts`，但 `/api/*` 依赖大量闭包状态（`liveCfg` / `panelSessions` /
-   `reloadRuntime` / `runSearch` …），拆分收益不抵回归风险，暂留在 `server.ts`。
+5. ~~**`server.ts` 里的面板 API 段（`/api/*`）尚未拆出**~~ —— **已解决**。
+   `server.ts` 现在只留：静态页分发、`handleV1` 调用、`handlePanel` 调用、
+   `/health`、兜底 404。`/api/*` 全部在 `routes/panel.ts`（`handlePanel`），
+   `/v1/*` 全部在 `routes/v1.ts`（`handleV1`）。
+   面板运行时状态（`liveCfg` / `router` / `gatewayKeys` / `panelSessions` /
+   `reloadRuntime` …）通过 **`PanelDeps` 依赖注入**传入，且 `liveCfg` /
+   `router` / `gatewayKeys` 用的是 **getter 而非快照** —— 外部改
+   `config.json` 触发热重载后，面板读到的必须是新配置。
+   面板登录拦截（`/api/*` 统一鉴权 + 放行 `/api/login`、`/api/session`）
+   仍留在 `server.ts`，因为它必须在所有面板路由之前统一生效。
 
 ---
 
