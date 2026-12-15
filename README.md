@@ -44,8 +44,9 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 ```
 src/
   index.ts              入口：加载配置 → 起服务 → 信号处理
-  server.ts             Bun.serve 路由（面板 API / 静态页 / 兜底 404）
+  server.ts             Bun.serve 路由（静态页 / 协议与面板分发 / 兜底 404）
   routes/v1.ts          对外协议端点（OpenAI / Claude / Codex / 嵌入 / 搜索）
+  routes/panel.ts       面板 API 端点（/api/*，依赖注入拿运行时状态）
   http.ts               json() 等 HTTP 小工具
   router.ts             provider/model 解析 + 实例选择 + /v1/models
   gateway.ts            实例健康、冷却、黏性池
