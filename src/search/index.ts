@@ -3,17 +3,17 @@
  * 每家实现 SearchProvider（自己的请求 + normalizer），对外只暴露统一 SearchResult。
  */
 import type { SearchProvider } from "./types.ts";
-import { duckduckgo } from "./providers/duckduckgo.ts";
-import { bing } from "./providers/bing.ts";
-import { searxng } from "./providers/searxng.ts";
-import { brave } from "./providers/brave.ts";
-import { tavily } from "./providers/tavily.ts";
-import { exa } from "./providers/exa.ts";
-import { serper } from "./providers/serper.ts";
-import { googlePse } from "./providers/google-pse.ts";
-import { firecrawl } from "./providers/firecrawl.ts";
-import { diffbot } from "./providers/diffbot.ts";
-import { parallel } from "./providers/parallel.ts";
+import { duckduckgo } from "./sources/duckduckgo.ts";
+import { bing } from "./sources/bing.ts";
+import { searxng } from "./sources/searxng.ts";
+import { brave } from "./sources/brave.ts";
+import { tavily } from "./sources/tavily.ts";
+import { exa } from "./sources/exa.ts";
+import { serper } from "./sources/serper.ts";
+import { googlePse } from "./sources/google-pse.ts";
+import { firecrawl } from "./sources/firecrawl.ts";
+import { diffbot } from "./sources/diffbot.ts";
+import { parallel } from "./sources/parallel.ts";
 
 export const SEARCH_PROVIDERS: Record<string, SearchProvider> = {
   duckduckgo, bing, searxng,

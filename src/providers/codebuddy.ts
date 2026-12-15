@@ -3,6 +3,9 @@ import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("codebuddy");
 
 /** 参考常量（EchoPing07/Buddy-2API-Go internal/upstream/fingerprint.go） */
 const DEFAULT_IDE_VERSION = "2.109.2";
@@ -163,6 +166,3 @@ export class CodeBuddyTemplate implements Template {
   }
 }
 
-function log(...a: unknown[]): void {
-  console.log(`[${new Date().toISOString().slice(11, 19)}] [codebuddy]`, ...a);
-}

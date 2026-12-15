@@ -3,6 +3,9 @@ import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("trae");
 
 /**
  * Trae 模板 —— **源码级**对接 Trae IDE 数据面（不是指向外部网关）。
@@ -137,6 +140,3 @@ export class TraeTemplate implements Template {
   }
 }
 
-function log(...a: unknown[]): void {
-  console.log(`[${new Date().toISOString().slice(11, 19)}] [trae]`, ...a);
-}

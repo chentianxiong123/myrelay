@@ -2,6 +2,9 @@ import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("dumate");
 
 /**
  * 百度搭子 DuMate 模板 —— **源码级**对接。
@@ -137,6 +140,3 @@ function quota429(model: string): ChatResult {
   return { status: 429, body, headers: { "content-type": "application/json", "retry-after": String(retryAfter) } };
 }
 
-function log(...a: unknown[]): void {
-  console.log(`[${new Date().toISOString().slice(11, 19)}] [dumate]`, ...a);
-}

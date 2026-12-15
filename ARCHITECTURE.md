@@ -44,13 +44,29 @@
 |---|---|
 | `index.ts` | 入口，加载配置、起服务、信号处理 |
 | `config.ts` | 配置加载 + 类型 |
-| `server.ts` | `Bun.serve` 路由，SSE 原样透传 |
-| `router.ts` | `provider/model` 解析 + `/v1/models` |
+| `server.ts` | `Bun.serve` 路由：面板 API / 静态页 / 兜底 404 |
+| `routes/v1.ts` | 对外协议端点（OpenAI / Claude / Codex / 嵌入 / 搜索） |
+| `http.ts` | `json()` 等 HTTP 小工具 |
+| `router.ts` | `provider/model` 解析 + 实例选择 + `/v1/models` |
+| `gateway.ts` | 实例健康、冷却、黏性池 |
 | `provider.ts` | **Provider 接口**（接新 provider 只实现这个） |
-| `providers/zen.ts` | OpenCode 免费层实现 |
+| `providers/opencodezen.ts` | OpenCode Zen 免费层实现 |
 | `providers/openai.ts` | 通用 OpenAI 兼容上游 |
-| `session.ts` | session 铸造 + 按会话稳定复用 |
-| `cipher.ts` | Bun 17 cipher（对照 / Node 回退用） |
+| `opencode/fingerprint.ts` | UA / 工具名 / headers / 响应还原（对齐 9router 的 `opencode.js`） |
+| `opencode/wire.ts` | 免费层 body 构造：抓包 system prompt 当通行证 + 追加覆盖指令 |
+| `opencode/cli/` | 官方 CLI 指纹复刻（request / assets / identity / types） |
+| `session.ts` | session 铸造 + 5 级会话身份解析 |
+| `monitor.ts` | 请求/系统日志 + 统计桶 |
+| `net.ts` | fetch 封装 + 出口（代理池 / 直连）+ ECH |
+
+> **对照说明**：本节原写的 `providers/zen.ts` / `cipher.ts` / `wire.ts` / `opencode.ts`
+> 四个路径已随目录整理变更：
+> - `providers/zen.ts` → `providers/opencodezen.ts`（名字对齐上游产品名）
+> - `cipher.ts` → `docs/tls-cipher-list.md`（参考件，不是运行时代码）
+> - `wire.ts` → `opencode/wire.ts`
+> - `opencode.ts` → `opencode/fingerprint.ts`
+>
+> 逻辑未变，只是位置和名字变了。
 
 ---
 
@@ -184,7 +200,7 @@ assistant 文本），全落到 per-connection —— **实测 3 个不同会话
 ```
 rotation.ts       机制 A（模型轮换）
 session.ts        机制 B（5 级身份解析）+ translateSessionId 忠实记录
-providers/zen.ts  StableZenSessions：身份决定 KEY，mintSession 产生 VALUE
+providers/opencodezen.ts  StableZenSessions：身份决定 KEY，mintSession 产生 VALUE
                   identityKey：connectionId → auth 摘要 → "zen:default"
 ```
 
@@ -214,7 +230,7 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 9router 不注入 system 是因为它的下游（Claude Code / Codex）本来就发；
 裸 OpenAI 客户端没有，所以桥必须补。但补了会被模型当指令执行。
 
-**解法**（`wire.ts`）：保留抓包全文当通行证，**后面追加覆盖指令**，
+**解法**（`opencode/wire.ts`）：保留抓包全文当通行证，**后面追加覆盖指令**，
 让模型以最后一段为最终指令。首条 user 消息也追加强化。
 
 实测通过桥：
@@ -231,7 +247,7 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 
 ---
 
-## 六·七、对齐 9router 的补齐项（`opencode.ts`）
+## 六·七、对齐 9router 的补齐项（`opencode/fingerprint.ts`）
 
 照 `opencode.js` + `opencodeFingerprint.js` 补齐，逐项实测：
 
@@ -271,8 +287,32 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 
 1. ~~**system prompt 是标题生成器**~~ —— **已解决**（见下）。
 2. **`bridge.py` / `index.ts` 都没有开机自启**，重启即失效。
+   （生产侧已用 supervisor 托管 `myrelay`，见部署环境。）
 3. **`token` 为空** = 无鉴权，仅靠 LAN 隔离。
 4. 上游 cipher list 若变更，两版都得重新抓。
+5. **`server.ts` 里的面板 API 段（`/api/*`）尚未拆出** —— 对外协议端点已独立到
+   `routes/v1.ts`，但 `/api/*` 依赖大量闭包状态（`liveCfg` / `panelSessions` /
+   `reloadRuntime` / `runSearch` …），拆分收益不抵回归风险，暂留在 `server.ts`。
+
+---
+
+## 七·五、代码现状 vs 9router
+
+9router 是**参照物**，不是运行中的组件 —— 本仓库没有 9router 的代码，
+只有「对齐它时实测出的结论」。下表标注每条结论在**当前代码**里的落点：
+
+| 9router 的做法 | myrelay 现状 | 代码落点 |
+|---|---|---|
+| `combo.js` 按 combo 名全局计数轮换 | 已移植，函数级默认 `stickyLimit = 1`（不是 3） | `src/rotation.ts` |
+| `sessionManager.js` 4 级身份解析 | 补到 5 级（加「首条 user 消息哈希 ≥16」一级） | `src/session.ts` |
+| `identity` 确定性派生 `ses_` id | **不能照抄** —— 36bit 掩码在 `/inference/v1` 上必 429 | `src/session.ts` 的 `translateSessionId` |
+| `opencode.js` + `opencodeFingerprint.js` | 已移植，read/shell 工具**默认关**（抓包路径带 tools 会 429） | `src/opencode/fingerprint.ts` |
+| 上游 `/zen/v1/responses` | myrelay 走 `/inference/v1`（会话身份不同，不能混用端点结论） | `src/opencode/wire.ts` |
+| 不注入 system prompt | myrelay 必须注入（裸 OpenAI 客户端不发），但用「全文当通行证 + 追加覆盖」解耦 | `src/opencode/wire.ts` |
+| 无 model fingerprint 工具 | 有全套避让/还原，但配置默认 `fingerprint_tools: false` | `src/opencode/fingerprint.ts` |
+
+> **教训**：形状合法 ≠ 端点接受。9router 的 session 派生在它的端点上通，
+> 搬到 `/inference/v1` 就不通 —— 别脱离端点抄函数。
 
 ---
 
