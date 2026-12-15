@@ -199,6 +199,8 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)**：Python PoC（证据基线）vs TS + Bun（生产）逐项对照，含 TLS 指纹结论。
 - **`poc/`**：消融矩阵，钉死「429 = 网关指纹拒绝，不是额度耗尽」。
 - **`docs/`**：代理池配置、会话黏性与缓存、429 排查等实测记录。
+  其中 [成长中心签到机制与客户端伪装.md](./docs/成长中心签到机制与客户端伪装.md)
+  讲清了「签到为什么不需要 IDE、聊天为什么必须伪装 CLI」。
 - **`test/`**：17 个测试文件 / 238 个用例，`bun test test/`。
 
 ## 说明
