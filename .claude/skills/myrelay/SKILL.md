@@ -25,6 +25,12 @@ description: 运维 myrelay 服务。当需要查看 / 重启 / 备份 / 修改�
 | `config show` | 完整配置（密钥脱敏） |
 | `config path` | config.json 路径 |
 | `instances list` | 实例列表（id/模板/启用/出口） |
+| `instances add <tpl> <id>` / `instances remove <id>` | 加 / 删实例 |
+| `pools add <name> <type> <addr>` / `pools remove <name>` | 加 / 删代理池 |
+| `templates list` | 模板列表 |
+| `config validate` | 校验 config.json |
+| `stats` | 概览（走服务 API） |
+| `unban <id>` | 解除冷却 / 隔离（走服务 API） |
 | `instances enable\|disable <id>` | 启用 / 禁用实例 |
 | `pools list` | 代理池列表 |
 | `settings` | 全局设置查看 |

@@ -1,24 +1,21 @@
 #!/usr/bin/env bun
 /**
- * myrelay 运维 CLI —— 全功能配置可控。
+ * myrelay 运维 CLI —— 全功能配置可控，跟项目走（相对路径解析，不写死机器）。
  * 用法：bun run src/cli/index.ts <command> [args]
  *
- *   status                 服务状态（supervisor + /health + 版本）
- *   health                 健康检查
- *   start | stop | restart 服务控制（优先 supervisor）
- *   logs <type> [n]        查看日志（system/requests/errors/runtime）
- *   config get <key>       读配置（点路径，如 port、instances.0.id）
- *   config set <key> <val> 写配置（JSON 值；服务热重载生效）
- *   config show            完整配置（密钥脱敏）
- *   config path            config.json 路径
- *   instances list         实例列表（id/模板/启用/出口）
- *   instances enable <id>  启用实例
- *   instances disable <id> 禁用实例
- *   pools list             代理池列表
- *   settings               显示全局设置
- *   settings set <k> <v>   改全局设置（等价 config set <k> <v>）
- *   backup                 备份 config.json + logs 到 backup/
- *   version                版本 + git hash
+ *   status / health / start|stop|restart / version
+ *   logs <type> [n]
+ *   config get <key> | config set <key> <val> | config show | config path | config validate
+ *   instances list | instances add <tpl> <id> [--enable] | instances enable|disable <id> | instances remove <id>
+ *   pools list | pools add <name> <type> <addr> | pools remove <name>
+ *   templates list
+ *   settings | settings set <k> <v>
+ *   stats                  概览（走服务 /api/stats/summary，自动登录）
+ *   unban <id>             解除冷却/隔离（走服务 /api/instance/unban）
+ *   backup
+ *
+ * 配置一致性：直接读写 config.json（服务实际读的同一份），写盘后服务按请求热重载。
+ * 登录：CLI 本地文件系统操作免登录；走 HTTP 的管理操作自动带 panelLogin/panelPassword 登录。
  */
 import { readConfigFile, updateConfigFile, configPath } from "../config.ts";
 import { spawnSync } from "node:child_process";
@@ -66,37 +63,57 @@ function mask(v: unknown): unknown {
   return v;
 }
 
+/** 走服务 HTTP API；panelLogin 开启时自动带凭证登录（本地 config 有，合法） */
+async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const cfg = readConfigFile() as Record<string, unknown> | null;
+  const base = `http://127.0.0.1:${cfg?.port ?? 8787}`;
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (cfg?.panelLogin && cfg?.panelPassword) {
+    const lr = await fetch(`${base}/api/login`, {
+      method: "POST", headers,
+      body: JSON.stringify({ username: cfg.panelLogin, password: cfg.panelPassword }),
+    });
+    const hdrs = lr.headers as unknown as { getSetCookie?: () => string[] };
+    const cookies = hdrs.getSetCookie?.() ?? [];
+    if (cookies.length) headers.cookie = cookies.map((c) => c.split(";")[0]).join("; ");
+  }
+  const r = await fetch(`${base}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(`${method} ${path} -> ${r.status}`);
+  return r.json() as T;
+}
+
 function usage() {
   console.log(`myrelay CLI ${readVersion()}
 
 用法：bun run src/cli/index.ts <command> [args]
 
-  status                  服务状态（supervisor + /health + 版本）
-  health                  健康检查
-  start | stop | restart  服务控制（优先 supervisor）
-  logs <type> [n]         查看日志（system/requests/errors/runtime）
-  config get <key>        读配置（点路径）
-  config set <key> <val>  写配置（JSON 值，服务热重载生效）
-  config show             完整配置（密钥脱敏）
-  config path             config.json 路径
-  instances list          实例列表
-  instances enable <id>   启用实例
-  instances disable <id>  禁用实例
-  pools list              代理池列表
-  settings                显示全局设置
-  settings set <k> <v>    改全局设置（热重载生效）
-  backup                  备份 config.json + logs
-  version                 版本 + git hash`);
+  status / health / start | stop | restart / version
+  logs <type> [n]                 日志（system/requests/errors/runtime）
+  config get <key>                读配置（点路径）
+  config set <key> <val>          写配置（JSON 值，热重载生效）
+  config show                     完整配置（密钥脱敏）
+  config path                     config.json 路径
+  config validate                 校验 config.json
+  instances list                  实例列表
+  instances add <tpl> <id> [--enable]  加实例
+  instances enable|disable <id>   启用/禁用实例
+  instances remove <id>           删实例
+  pools list                      代理池列表
+  pools add <name> <type> <addr>  加池（type: http/socks5/本机）
+  pools remove <name>             删池
+  templates list                  模板列表
+  settings / settings set <k> <v> 全局设置查看/修改
+  stats                           概览（走服务 API）
+  unban <id>                      解除冷却/隔离（走服务 API）
+  backup                          备份 config.json + logs
+`);
 }
 
 /* ── 子命令 ── */
 
 function cmdStatus() {
-  if (hasSupervisor()) {
-    console.log("service: " + sh(["supervisorctl", "status", "myrelay"]).stdout.trim());
-  } else {
-    console.log("service: supervisor 未管理（用 scripts/start.sh 或直接 bun 跑）");
-  }
+  if (hasSupervisor()) console.log("service: " + sh(["supervisorctl", "status", "myrelay"]).stdout.trim());
+  else console.log("service: supervisor 未管理（用 scripts/start.sh 或直接 bun 跑）");
   const r = sh(["curl", "-sf", "--max-time", "5", `http://127.0.0.1:${port()}/health`]);
   console.log("health:  " + (r.status === 0 ? "OK" : "FAIL"));
   console.log("version: " + readVersion());
@@ -142,51 +159,101 @@ async function cmdConfig(args: string[]) {
       o[ks[ks.length - 1]] = parsed;
       return raw;
     });
-    console.log(`已写 ${key} = ${JSON.stringify(parsed)}（服务热重载生效）`);
+    console.log(`已写 ${key} = ${JSON.stringify(parsed)}（热重载生效）`);
     return;
   }
   if (sub === "show") { console.log(JSON.stringify(mask(readConfigFile()), null, 2)); return; }
   if (sub === "path") { console.log(configPath()); return; }
-  console.error("用法：config get <key> | config set <key> <val> | config show | config path");
+  if (sub === "validate") {
+    try {
+      const cfg = readConfigFile();
+      const errs: string[] = [];
+      if (!cfg?.port) errs.push("缺 port");
+      if (!Array.isArray(cfg?.instances)) errs.push("instances 非数组");
+      if (!cfg?.templates || typeof cfg.templates !== "object") errs.push("templates 缺失");
+      if (errs.length) { console.error("校验失败：" + errs.join("、")); process.exit(1); }
+      console.log(`OK：port=${cfg.port} 实例=${cfg.instances.length} 模板=${Object.keys(cfg.templates).length} 池=${Object.keys(cfg.proxyPools ?? {}).length}`);
+    } catch (e) { console.error("config.json 解析失败：" + (e as Error).message); process.exit(1); }
+    return;
+  }
+  console.error("用法：config get|set|show|path|validate");
   process.exit(1);
 }
 
 async function cmdInstances(args: string[]) {
-  const [sub, id] = args;
+  const [sub, a, b, c] = args;
+  const insts = () => (readConfigFile()?.instances ?? []) as Array<Record<string, unknown>>;
   if (sub === "list") {
-    const insts = (readConfigFile()?.instances ?? []) as Array<Record<string, unknown>>;
     console.log("id\ttemplate\tenabled\tproxies\tname");
-    for (const i of insts) {
-      console.log([i.id, i.template, i.enabled ? "on" : "off", ((i.proxies as string[]) ?? []).join(",") || "-", i.name ?? ""].join("\t"));
-    }
+    for (const i of insts()) console.log([i.id, i.template, i.enabled ? "on" : "off", ((i.proxies as string[]) ?? []).join(",") || "-", i.name ?? ""].join("\t"));
     return;
   }
-  if ((sub === "enable" || sub === "disable") && id) {
+  if ((sub === "enable" || sub === "disable") && a) {
     const val = sub === "enable";
-    let found = false;
     await updateConfigFile((raw) => {
-      const arr = (raw.instances ?? []) as Array<Record<string, unknown>>;
-      const t = arr.find((x) => x.id === id);
-      if (!t) throw new Error("实例不存在: " + id);
-      found = true;
+      const t = (raw.instances ?? []).find((x: Record<string, unknown>) => x.id === a);
+      if (!t) throw new Error("实例不存在: " + a);
       t.enabled = val;
       return raw;
     });
-    if (found) console.log(`实例 ${id} 已${val ? "启用" : "禁用"}（热重载生效）`);
+    console.log(`实例 ${a} 已${val ? "启用" : "禁用"}（热重载生效）`);
     return;
   }
-  console.error("用法：instances list | instances enable <id> | instances disable <id>");
+  if (sub === "add" && a && b) {
+    const tpls = readConfigFile()?.templates ?? {};
+    if (!(a in tpls)) { console.error("模板不存在: " + a + "（先看 templates list）"); process.exit(1); }
+    const enable = args.includes("--enable");
+    await updateConfigFile((raw) => {
+      (raw.instances ??= []).push({ id: b, template: a, name: b, enabled: enable, apiKeys: [], proxies: [] });
+      return raw;
+    });
+    console.log(`实例 ${b} 已加（模板 ${a}${enable ? "，启用" : "，禁用"}），热重载生效`);
+    return;
+  }
+  if (sub === "remove" && a) {
+    await updateConfigFile((raw) => {
+      raw.instances = (raw.instances ?? []).filter((x: Record<string, unknown>) => x.id !== a);
+      return raw;
+    });
+    console.log(`实例 ${a} 已删（热重载生效）`);
+    return;
+  }
+  console.error("用法：instances list | add <tpl> <id> [--enable] | enable|disable <id> | remove <id>");
   process.exit(1);
 }
 
-function cmdPools(args: string[]) {
-  if (args[0] !== "list") { console.error("用法：pools list"); process.exit(1); }
-  const pools = (readConfigFile()?.proxyPools ?? {}) as Record<string, Record<string, unknown>>;
-  if (Object.keys(pools).length === 0) { console.log("（无代理池）"); return; }
-  console.log("name\ttype\taddress");
-  for (const [name, p] of Object.entries(pools)) {
-    console.log([name, p?.type ?? "", p?.address ?? p?.addr ?? ""].join("\t"));
+async function cmdPools(args: string[]) {
+  const [sub, name, type, addr] = args;
+  const pools = () => (readConfigFile()?.proxyPools ?? {}) as Record<string, Record<string, unknown>>;
+  if (sub === "list") {
+    const p = pools();
+    if (Object.keys(p).length === 0) { console.log("（无代理池）"); return; }
+    console.log("name\ttype\taddress");
+    for (const [n, v] of Object.entries(p)) console.log([n, v?.type ?? "", v?.address ?? v?.addr ?? ""].join("\t"));
+    return;
   }
+  if (sub === "add" && name && type && addr) {
+    await updateConfigFile((raw) => { (raw.proxyPools ??= {})[name] = { type, address: addr }; return raw; });
+    console.log(`池 ${name} 已加（${type} ${addr}），热重载生效`);
+    return;
+  }
+  if (sub === "remove" && name) {
+    await updateConfigFile((raw) => {
+      if (!(raw.proxyPools ?? {})[name]) throw new Error("池不存在: " + name);
+      delete (raw.proxyPools as Record<string, unknown>)[name];
+      return raw;
+    });
+    console.log(`池 ${name} 已删（热重载生效）`);
+    return;
+  }
+  console.error("用法：pools list | add <name> <type> <addr> | remove <name>");
+  process.exit(1);
+}
+
+function cmdTemplates() {
+  const t = (readConfigFile()?.templates ?? {}) as Record<string, Record<string, unknown>>;
+  console.log("template\ttype");
+  for (const [name, v] of Object.entries(t)) console.log(`${name}\t${v?.type ?? ""}`);
 }
 
 async function cmdSettings(args: string[]) {
@@ -206,6 +273,17 @@ async function cmdSettings(args: string[]) {
     const shown = /token|panelPassword|password|secret/i.test(k) && v ? "***" : v;
     console.log(`${k} = ${JSON.stringify(shown)}`);
   }
+}
+
+async function cmdStats() {
+  const s = await api<unknown>("/api/stats/summary");
+  console.log(JSON.stringify(s, null, 2));
+}
+
+async function cmdUnban(id: string) {
+  if (!id) { console.error("用法：unban <id>"); process.exit(1); }
+  const r = await api<unknown>("/api/instance/unban", "POST", { instanceId: id });
+  console.log("unban " + id + ": " + JSON.stringify(r));
 }
 
 function cmdBackup() {
@@ -228,8 +306,11 @@ switch (cmd) {
   case "logs": cmdLogs(rest[0] ?? "system", Number(rest[1] ?? 100)); break;
   case "config": await cmdConfig(rest); break;
   case "instances": await cmdInstances(rest); break;
-  case "pools": cmdPools(rest); break;
+  case "pools": await cmdPools(rest); break;
+  case "templates": cmdTemplates(); break;
   case "settings": await cmdSettings(rest); break;
+  case "stats": await cmdStats(); break;
+  case "unban": await cmdUnban(rest[0] ?? ""); break;
   case "backup": cmdBackup(); break;
   case "version": console.log(readVersion()); break;
   default: usage(); if (cmd) process.exit(1);
