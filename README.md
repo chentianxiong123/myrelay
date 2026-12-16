@@ -1,4 +1,9 @@
 # myrelay
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT">
+  <img src="https://img.shields.io/badge/version-0.1.0-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/runtime-Bun-000.svg" alt="Bun">
+</p>
 
 **自托管 OpenAI 兼容中转：把几十家 AI 的免费额度聚合成一个端点。**
 
@@ -43,7 +48,7 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 ## 部署与运维
 
 - **[部署讲解](./docs/DEPLOYMENT.md)**：安装 → 配置 `config.json` → 构建前端 → supervisor 守护 → 升级 / 备份 / 排障。
-- **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`（未实测，仅供参考）。
+- **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`，含镜像构建与卷挂载说明。
 - **`scripts/` 运维脚本**（全部 `bash`，可执行）：
 
 | 脚本 | 作用 |

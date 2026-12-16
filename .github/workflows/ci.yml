@@ -1,0 +1,23 @@
+name: CI
+
+# 仅手动触发：push / PR 不会自动运行。
+# 需要跑时：GitHub → Actions → CI → Run workflow。
+on:
+  workflow_dispatch:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: 安装依赖
+        run: bun install
+      - name: 类型检查
+        run: bun run typecheck
+      - name: 测试
+        run: bun run test
+      - name: 构建前端
+        run: bun run build:web
