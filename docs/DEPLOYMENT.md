@@ -74,6 +74,20 @@ supervisorctl start myrelay
 ./scripts/start.sh
 ```
 
+## 5·5 CLI 运维
+
+`bun run myrelay <cmd>`（等价 `bun run src/cli/index.ts <cmd>`）提供一套运维命令：
+
+| 命令 | 作用 |
+|---|---|
+| `status` | 服务状态 + 健康 + 版本 |
+| `health` | 健康检查 |
+| `logs <type> [n]` | 查看日志（system / requests / errors / runtime） |
+| `config get <key>` | 读配置（点路径） |
+| `config set <key> <val>` | 写配置（重启生效） |
+| `backup` | 备份 config.json + logs 到 `backup/` |
+| `restart` | 重启服务 |
+
 ## 6. 验证
 
 ```bash
