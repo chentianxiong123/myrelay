@@ -8,7 +8,7 @@
  */
 import { resolve4, resolve6 } from "node:dns/promises";
 import { execFile } from "node:child_process";
-import { isEchProxy } from "./config.ts";
+import { isEchProxy, readConfigFile } from "./config.ts";
 
 const OPENCODE_CIPHER_LIST = [
   "TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256",
@@ -84,10 +84,16 @@ export async function netFetch(
 
 
 /** ECH 直连请求：通过 curl-ech（DoH + ECH）发送 HTTP 请求。 */
-const ECH_CURL = process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech";
-const ECH_DOH = process.env.ECH_DOH_URL ?? "https://edge.1molchuan.top/linuxdo";
+function echCfg(): { curl: string; doh: string } {
+  const cfg = readConfigFile() as { ech?: { curlPath?: string; dohUrl?: string } } | null;
+  return {
+    curl: cfg?.ech?.curlPath ?? process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech",
+    doh: cfg?.ech?.dohUrl ?? process.env.ECH_DOH_URL ?? "https://edge.1molchuan.top/linuxdo",
+  };
+}
 
 export async function echFetch(url: string, init: RequestInit): Promise<Response> {
+  const { curl: echCurl, doh: echDoh } = echCfg();
   const method = (init.method || "GET").toUpperCase();
   const headers: string[] = [];
   let hasUA = false;
@@ -118,7 +124,7 @@ export async function echFetch(url: string, init: RequestInit): Promise<Response
 
   const args = [
     "--ech", "hard",
-    "--doh-url", ECH_DOH,
+    "--doh-url", echDoh,
     "--max-time", "30",
     "-s", "-D", "-",   // silent + dump headers to stdout
     ...headers,
@@ -128,7 +134,7 @@ export async function echFetch(url: string, init: RequestInit): Promise<Response
   args.push(url);
 
   return new Promise((resolve, reject) => {
-    const child = execFile(ECH_CURL, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
+    const child = execFile(echCurl, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
       if (err && !stdout) {
         // err.message 含完整命令行（-H authorization: Bearer <key>），必须抹掉密钥
         let msg = String(err.message ?? err);

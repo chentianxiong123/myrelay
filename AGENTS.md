@@ -28,7 +28,7 @@
 - `src/protocols/` 协议转换（Claude/Responses/Cursor/Trae/Qoder ↔ OpenAI Chat）
 - `src/opencode/`、`src/search/`、`src/crypto/`：OpenCode Zen 指纹 / 聚合搜索 / 签名
 - `web/` 前端（React + Vite），页面 `web/src/pages/`
-- `test/` 测试；`docs/` 当前有效说明；`docs/internal/` 历史记录（**不再维护，以代码为准**）
+- `test/` 测试；`docs/` 当前有效说明；`docs/internal/` 历史记录（**不再维护，以代码为准**）。ECH 直连出口见 `docs/ECH.md`
 - `poc/` 429 消融实验证据基线；`tools/mock-proxy-chain/` 本地代理链模拟
 
 ## 约定

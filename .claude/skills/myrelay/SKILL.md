@@ -56,3 +56,4 @@ description: 运维 myrelay 服务。当需要查看 / 重启 / 备份 / 修改�
 - 改 config 后**重启才生效**（`bun run myrelay restart`）。
 - 面板 `/panel`；登录用 `panelLogin` / `panelPassword`。
 - 日志：`logs/system.log`（系统）、`logs/requests.log`（请求）。
+- ECH 出口：实例出口 `ech` 走 curl-ech（见 `docs/ECH.md`）；参数 `config.ech`。
