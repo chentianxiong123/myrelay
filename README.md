@@ -39,6 +39,24 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 
 打开 `http://<主机>:8787/panel`：面板里「重置配置」→ 填各供应商密钥、启用实例、建代理池。
 
+
+## 部署与运维
+
+- **[部署讲解](./docs/DEPLOYMENT.md)**：安装 → 配置 `config.json` → 构建前端 → supervisor 守护 → 升级 / 备份 / 排障。
+- **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`（未实测，仅供参考）。
+- **`scripts/` 运维脚本**（全部 `bash`，可执行）：
+
+| 脚本 | 作用 |
+|---|---|
+| `setup.sh` | 首次安装：装依赖 + 生成 `config.json` |
+| `start.sh` / `stop.sh` / `restart.sh` | 启停（优先 supervisor，否则后台 bun） |
+| `build.sh` | 构建 `web/dist` + 后端类型检查 |
+| `deploy.sh` | `git pull` + 装依赖 + 构建 + 重启 |
+| `backup.sh` | 备份 `config.json` + 日志到 `backup/`（保留 10 份） |
+| `healthcheck.sh` | `GET /health` 探活 |
+| `logs.sh` | 查看 `logs/` 日志 |
+
+`package.json` 暴露了同名快捷命令：`bun run start / build / test / typecheck / deploy / backup / health / logs`。
 ## 目录结构
 
 ```
@@ -97,6 +115,11 @@ tools/mock-proxy-chain/ 代理链本地模拟
 docs/                   对外文档（代理池配置、搜索供应商、黏性缓存、签到机制……）
   docs/internal/       历史实测与决策记录 —— 保留作证据，不再维护
 test/                   17 个测试文件，238 个用例
+scripts/                 运维脚本（start/stop/restart/build/deploy/backup/healthcheck/logs）
+Dockerfile / docker-compose.yml / .dockerignore   容器化（见 docs/DEPLOYMENT_DOCKER.md）
+ARCHITECTURE.md          结构对照：Python PoC vs TS + Bun
+config.example.json      配置模板（config.json 含密钥，绝不入库）
+package.json             依赖 + npm/bun 快捷脚本
 ```
 
 > `docs/tls-cipher-list.md` 是参考件不是运行时代码 —— Bun 的 17 个 cipher 清单，
@@ -207,6 +230,8 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 - **`docs/internal/`**：历史实测与决策记录（429 排查全链路、搜索端点五方案取舍、
   代理出口架构）。**保留作证据，不再维护** —— 里面的数量、版本等时效性断言
   可能已过期，一律以代码为准。
+- **`scripts/`**：运维脚本（部署 / 备份 / 健康检查 / 日志），见[部署讲解](./docs/DEPLOYMENT.md)。
+- **`docs/DEPLOYMENT.md` / `docs/DEPLOYMENT_DOCKER.md`**：部署与容器化说明。
 - **`test/`**：17 个测试文件 / 238 个用例，`bun test test/`。
 
 ## 说明

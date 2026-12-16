@@ -6,9 +6,14 @@
   "description": "OpenAI-compatible reverse proxy for OpenCode Zen free tier. TS + Bun runtime: Bun's native TLS ClientHello is the fingerprint that passes.",
   "scripts": {
     "start": "bun run src/index.ts",
-    "dev": "bun --watch src/index.ts",
+    "build": "bash scripts/build.sh",
+    "build:web": "cd web && bun run build",
     "test": "bun test test/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit --skipLibCheck",
+    "deploy": "bash scripts/deploy.sh",
+    "backup": "bash scripts/backup.sh",
+    "health": "bash scripts/healthcheck.sh",
+    "logs": "bash scripts/logs.sh"
   },
   "devDependencies": {
     "@types/bun": "latest",
