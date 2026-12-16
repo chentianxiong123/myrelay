@@ -383,7 +383,6 @@ export function createServer(cfg: AppConfig) {
       // ---- 面板 API（/api/*）----
       const panel = await handlePanel(req, path, url, {
         cfg: () => liveCfg,
-        setCfg: (next: AppConfig) => { liveCfg = next; },
         router: () => router,
         gatewayKeys: () => gatewayKeys,
         reloadRuntime,
