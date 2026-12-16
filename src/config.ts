@@ -382,6 +382,39 @@ export function readConfigFile(): any {
 }
 
 /**
+ * config.json 的串行化「读-改-写」。
+ *
+ * 面板的每个写接口都是「读 config.json → 改几个字段 → 写回」。两个请求同时进来时，
+ * 各自读到同一份旧内容、各自改、各自写 —— 后写的把先写的整个覆盖掉，先写的改动
+ * **静默丢失**（界面上表现为「我明明改了，怎么没生效」）。
+ *
+ * 这里把整段排成一条 promise 链：前一个写完，下一个才开始读。每次写看到的都是
+ * 上一个写完之后的最新内容，改动不会互相覆盖。
+ *
+ * @param mutate 同步函数：收到 raw（config.json 原文），就地改它。
+ *                返回值会透传给调用方（用于把算出来的结果带出来）。
+ * @returns       mutate 的返回值（没返回则 undefined）
+ *
+ * 注意：mutate 必须是同步的 —— 链条靠 then 串起来，mutator 里 await 会占住锁，
+ * 期间别的请求排队，且它看到的 raw 可能已经过期。
+ */
+let configWriteChain: Promise<unknown> = Promise.resolve();
+
+export async function updateConfigFile(mutate: (raw: any) => any, path?: string): Promise<any> {
+  const run = configWriteChain.then(() => {
+    const raw = path ? JSON.parse(readFileSync(path, "utf8")) : readConfigFile();
+    const result = mutate(raw);
+    // mutate 返回 Response = 「校验没过，中止」——不写盘，把 Response 透传给调用方。
+    // 这样 handler 里原来的 `return json(404, ...)` 能原样保留在 mutate 回调里。
+    if (!(result instanceof Response)) writeConfigFile(raw, path);
+    return result;
+  });
+  // 链条本身不能被一次失败打断 —— 否则后续所有写都会跟着 reject。
+  configWriteChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/**
  * 原子写 config.json（或指定的其它 json 文件）。
  *
  * 直接 writeFileSync 会先把目标文件截断，再写内容 —— 中途进程被杀或磁盘写满，
@@ -441,6 +474,45 @@ export function normalizeProxyPools(raw: any): Record<string, ProxyPoolConfig> {
   return out;
 }
 
+/**
+ * 旧格式 config 的 `providers` → 新格式的 `templates` + `instances`。
+ *
+ * 旧格式里 providers 是 `{ [模板名]: { upstream, api_key, proxy, enabled, models } }`，
+ * 新格式拆成 templates（供应商定义）+ instances（具体出口与凭据）。
+ * 转换规则：
+ *   - 模板名 zen / opencodezen → type=opencodezen，其余 → type=openai
+ *   - upstream 兼容两种写法：upstream ?? base_url
+ *   - 每个旧 provider 生成一个实例：id = `${name}-default`，api_key → apiKey
+ *
+ * @param raw                 config.json 原文
+ * @param templates           目标模板集（会被就地写入旧 provider 的模板）
+ * @param instances           目标实例集（可能被追加旧 provider 的实例）
+ * @param addProviderInstances 旧 provider 是否要生成实例。
+ *        loadConfig 传 false（已有实例时不重复加）；resetConfigFromExample 传 true
+ *        （要把带密钥的旧实例保留下来）。
+ */
+export function convertLegacyProviders(
+  raw: any,
+  templates: Record<string, any>,
+  instances: any[],
+  addProviderInstances: boolean,
+): void {
+  for (const [name, p] of Object.entries<any>(raw.providers ?? {})) {
+    templates[name] = {
+      type: name === "zen" || name === "opencodezen" ? "opencodezen" : "openai",
+      upstream: p.upstream ?? p.base_url,
+      user_agent: p.user_agent,
+      models: p.models,
+    };
+    if (addProviderInstances) {
+      instances.push({
+        id: `${name}-default`, template: name, name,
+        enabled: p.enabled === true, proxy: p.proxy, apiKey: p.api_key,
+      });
+    }
+  }
+}
+
 export function loadConfig(): AppConfig {
   const raw = loadJson<any>("config.json", {});
 
@@ -448,20 +520,8 @@ export function loadConfig(): AppConfig {
   let templates: Record<string, TemplateConfig> = raw.templates ?? {};
   let instances: InstanceConfig[] = raw.instances ?? [];
   if (!templates || Object.keys(templates).length === 0) {
-    for (const [name, p] of Object.entries<any>(raw.providers ?? {})) {
-      templates[name] = {
-        type: name === "zen" || name === "opencodezen" ? "opencodezen" : "openai",
-        upstream: p.upstream ?? p.base_url,
-        user_agent: p.user_agent,
-        models: p.models,
-      };
-      if (instances.length === 0) {
-        instances.push({
-          id: `${name}-default`, template: name, name, enabled: p.enabled === true,
-          proxy: p.proxy, apiKey: p.api_key,
-        });
-      }
-    }
+    // 旧格式 providers → 模板 + 实例。已有实例时不再生成旧 provider 的实例（避免重复）。
+    convertLegacyProviders(raw, templates, instances, instances.length === 0);
   }
 
   const defaultName = raw.default ?? Object.keys(templates)[0] ?? "";
@@ -515,16 +575,7 @@ export function resetConfigFromExample(raw: any, example: any): {
   // 旧格式 providers → 模板 + 实例（用于记回带密钥的）
   const oldTemplates: Record<string, any> = {};
   const oldInstances: any[] = Array.isArray(raw.instances) ? [...raw.instances] : [];
-  for (const [name, p] of Object.entries<any>(raw.providers ?? {})) {
-    const t = {
-      type: name === "zen" || name === "opencodezen" ? "opencodezen" : "openai",
-      upstream: p.upstream ?? p.base_url,
-      user_agent: p.user_agent,
-      models: p.models,
-    };
-    oldTemplates[name] = t;
-    oldInstances.push({ id: `${name}-default`, template: name, name, enabled: p.enabled === true, proxy: p.proxy, apiKey: p.api_key });
-  }
+  convertLegacyProviders(raw, oldTemplates, oldInstances, true);
 
   const newTemplates: Record<string, any> = {};
   for (const [name, t] of Object.entries<any>(example.templates ?? {})) newTemplates[name] = structuredClone(t);

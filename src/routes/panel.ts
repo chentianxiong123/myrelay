@@ -21,7 +21,7 @@
 
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath } from "../config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig, configureMonitor } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
@@ -385,9 +385,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     const level = normalizeLogLevel(body.level);
     try {
-      const raw = readConfigFile();
-      raw.logLevel = level;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.logLevel = level;
+        return { raw };
+      });
       configureLogLevel(level);
       deps.setCfg({ ...deps.cfg(), logLevel: level });
       return json(200, { ok: true, level });
@@ -413,10 +414,11 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     if (!bind) return json(400, { error: "bind cannot be empty" });
     if (port < 1 || port > 65535) return json(400, { error: "port must be 1-65535" });
     try {
-      const raw = readConfigFile();
-      raw.bind = bind;
-      raw.port = port;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.bind = bind;
+        raw.port = port;
+        return { raw };
+      });
       return json(200, { ok: true, bind, port, note: "重启服务后生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -438,9 +440,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const newPath = String(body.path || "logs").trim();
     if (!newPath) return json(400, { error: "path cannot be empty" });
     try {
-      const raw = readConfigFile();
-      raw.logPath = newPath;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.logPath = newPath;
+        return { raw };
+      });
       setLogPath(newPath);
       return json(200, { ok: true, path: newPath });
     } catch (e) {
@@ -454,13 +457,15 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const tplName = String(body.template ?? "").trim();
     if (!tplName) return json(400, { error: "template name required" });
     try {
-      const raw = readConfigFile();
-      raw.templates = raw.templates ?? {};
-      if (!raw.templates[tplName]) return json(404, { error: "template not found: " + tplName });
-      if (body.cooldownMs !== undefined) raw.templates[tplName].cooldownMs = +body.cooldownMs;
-      if (body.quotaCooldownMs !== undefined) raw.templates[tplName].quotaCooldownMs = +body.quotaCooldownMs;
-      if (body.cooldownStrategy !== undefined) raw.templates[tplName].cooldownStrategy = body.cooldownStrategy;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.templates = raw.templates ?? {};
+        if (!raw.templates[tplName]) return json(404, { error: "template not found: " + tplName });
+        if (body.cooldownMs !== undefined) raw.templates[tplName].cooldownMs = +body.cooldownMs;
+        if (body.quotaCooldownMs !== undefined) raw.templates[tplName].quotaCooldownMs = +body.quotaCooldownMs;
+        if (body.cooldownStrategy !== undefined) raw.templates[tplName].cooldownStrategy = body.cooldownStrategy;
+        return { raw };
+      });
+      if (res instanceof Response) return res;
       deps.reloadRuntime();
       return json(200, { ok: true });
     } catch (e) {
@@ -472,17 +477,16 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      if (body.cooldownMs !== undefined) { raw.cooldownMs = +body.cooldownMs; deps.setCfg({ ...deps.cfg(), cooldownMs: +body.cooldownMs }); }
-      if (body.quotaCooldownMs !== undefined) { raw.quotaCooldownMs = +body.quotaCooldownMs; deps.setCfg({ ...deps.cfg(), quotaCooldownMs: +body.quotaCooldownMs }); }
-      if (body.cooldownStrategy !== undefined) { raw.cooldownStrategy = body.cooldownStrategy; deps.setCfg({ ...deps.cfg(), cooldownStrategy: body.cooldownStrategy }); }
-      if (body.cooldownMaxMs !== undefined) { raw.cooldownMaxMs = +body.cooldownMaxMs; deps.setCfg({ ...deps.cfg(), cooldownMaxMs: +body.cooldownMaxMs }); }
-      if (body.cooldownRules !== undefined) {
-        raw.cooldownRules = body.cooldownRules;
-        deps.setCfg({ ...deps.cfg(), cooldownRules: normalizeCooldownRules(body.cooldownRules) });
-      }
-      writeConfigFile(raw);
-      // 热更新网关
+      const res = await updateConfigFile((raw: any) => {
+        if (body.cooldownMs !== undefined) raw.cooldownMs = +body.cooldownMs;
+        if (body.quotaCooldownMs !== undefined) raw.quotaCooldownMs = +body.quotaCooldownMs;
+        if (body.cooldownStrategy !== undefined) raw.cooldownStrategy = body.cooldownStrategy;
+        if (body.cooldownMaxMs !== undefined) raw.cooldownMaxMs = +body.cooldownMaxMs;
+        if (body.cooldownRules !== undefined) raw.cooldownRules = normalizeCooldownRules(body.cooldownRules);
+        return { raw };
+      });
+      // 热更新网关：reloadRuntime 内部会 loadConfig() 重新读盘并替换 liveCfg，
+      // 所以这里**不要**再 setCfg —— 那会被随后的 reload 覆盖掉，纯属白做。
       deps.reloadRuntime();
       return json(200, { ok: true });
     } catch (e) {
@@ -496,12 +500,14 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const instanceId = String(body.instanceId ?? "").trim();
     if (!instanceId) return json(400, { error: "instanceId required" });
     try {
-      const raw = readConfigFile();
-      const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
-      if (!inst) return json(404, { error: "instance not found: " + instanceId });
-      inst.banned = false;
-      delete inst.banRule;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
+        if (!inst) return json(404, { error: "instance not found: " + instanceId });
+        inst.banned = false;
+        delete inst.banRule;
+        return { raw };
+      });
+      if (res instanceof Response) return res;
       // 清内存态（reloadRuntime 会重建网关，隔离状态已从配置清除）
       deps.router().gateway.unban(instanceId);
       logSystem("instance_unbanned", `instance=${instanceId}`, "info");
@@ -612,21 +618,23 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      raw.proxyPools = raw.proxyPools ?? {};
-      const pool = String(body.pool ?? "").trim();
-      if (!pool || !raw.proxyPools[pool]) return json(400, { error: "pool not found" });
-      const wanted = new Set(
+      const res = await updateConfigFile((raw: any) => {
+        raw.proxyPools = raw.proxyPools ?? {};
+        const pool = String(body.pool ?? "").trim();
+        if (!pool || !raw.proxyPools[pool]) return json(400, { error: "pool not found" });
+        const wanted = new Set(
         (Array.isArray(body.templates) ? body.templates : []).map((t: any) => String(t).trim()).filter(Boolean),
-      );
-      const instances = Array.isArray(raw.instances) ? raw.instances : [];
-      let applied = 0;
-      for (const inst of instances) {
+        );
+        const instances = Array.isArray(raw.instances) ? raw.instances : [];
+        let applied = 0;
+        for (const inst of instances) {
         if (wanted.has(String(inst?.template ?? ""))) { inst.proxyPool = pool; applied++; }
-      }
-      writeConfigFile(raw);
+        }
+        return { raw, pool, applied };
+      });
+      if (res instanceof Response) return res;
       deps.reloadRuntime();
-      return json(200, { ok: true, pool, applied });
+      return json(200, { ok: true, pool: res.pool, applied: res.applied });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }
 
@@ -770,11 +778,12 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     if (typeof body.prompt !== "string") return json(400, { error: "prompt must be a string" });
     try {
-      const raw = readConfigFile();
-      raw.testPrompt = body.prompt;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.testPrompt = body.prompt;
+        return { raw };
+      });
       deps.reloadRuntime();
-      return json(200, { ok: true, prompt: raw.testPrompt, note: "已热重载生效" });
+      return json(200, { ok: true, prompt: res.raw.testPrompt, note: "已热重载生效" });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }
 
@@ -847,9 +856,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const action = String(body.action ?? "set");
-      if (action === "generate") {
+      const res = await updateConfigFile((raw: any) => {
+        const action = String(body.action ?? "set");
+        if (action === "generate") {
         // 生成 sk-myrelay-<32 hex>
         const key = `sk-myrelay-${[...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("")}`;
         raw.token = key;
@@ -857,22 +866,24 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         writeConfigFile(raw);
         deps.reloadRuntime();
         return json(200, { ok: true, token: key, note: "已热重载生效" });
-      }
-      if (action === "clear") {
+        }
+        if (action === "clear") {
         raw.token = "";
         delete raw.tokens;
         writeConfigFile(raw);
         deps.reloadRuntime();
         return json(200, { ok: true, token: "", note: "已关闭鉴权，已热重载生效" });
-      }
-      // set：只接受一个 token；本站密钥永远只有一个
-      if (body.tokens !== undefined) return json(400, { error: "本站只支持一个密钥，请只传 token" });
-      const token = String(body.token ?? "").trim();
-      raw.token = token;
-      delete raw.tokens;
-      writeConfigFile(raw);
+        }
+        // set：只接受一个 token；本站密钥永远只有一个
+        if (body.tokens !== undefined) return json(400, { error: "本站只支持一个密钥，请只传 token" });
+        const token = String(body.token ?? "").trim();
+        raw.token = token;
+        delete raw.tokens;
+        return { raw, token };
+      });
+      if (res instanceof Response) return res;
       deps.reloadRuntime();
-      return json(200, { ok: true, token, note: "已热重载生效" });
+      return json(200, { ok: true, token: res.token, note: "已热重载生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -906,18 +917,20 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const enabled = body.enabled === true;
-      if (enabled) {
+      const res = await updateConfigFile((raw: any) => {
+        const enabled = body.enabled === true;
+        if (enabled) {
         const pwd = String(body.password ?? "");
         if (!pwd && !raw.panelPassword) return json(400, { error: "开启登录需先设置密码" });
         if (pwd) raw.panelPassword = pwd;
-      }
-      raw.panelLogin = enabled;
-      writeConfigFile(raw);
+        }
+        raw.panelLogin = enabled;
+        return { raw, enabled };
+      });
+      if (res instanceof Response) return res;
       deps.reloadRuntime();
       deps.panelSessions().clear(); // 改密码/开关后强制重登
-      return json(200, { ok: true, enabled, note: "已热重载生效" });
+      return json(200, { ok: true, enabled: res.enabled, note: "已热重载生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -929,11 +942,12 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      raw.autoCheckUpgrade = body.enabled === true;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.autoCheckUpgrade = body.enabled === true;
+        return { raw };
+      });
       deps.reloadRuntime();
-      return json(200, { ok: true, enabled: raw.autoCheckUpgrade, note: "已热重载生效" });
+      return json(200, { ok: true, enabled: res.raw.autoCheckUpgrade, note: "已热重载生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -949,9 +963,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       blockMinutes: body.blockMinutes,
     });
     try {
-      const raw = readConfigFile();
-      raw.stats = stats;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.stats = stats;
+        return { raw };
+      });
       // 走 setCfg 换掉整个配置对象，而不是就地改 deps.cfg() 返回的那个对象 ——
       // 后者绕过了替换语义（其它持有者还握着旧对象），且与本文件其它改配置的接口不一致。
       deps.setCfg({ ...deps.cfg(), stats: { ...stats } });
@@ -971,9 +986,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       errorRateThreshold: body.errorRateThreshold,
     });
     try {
-      const raw = readConfigFile();
-      raw.monitor = monitor;
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        raw.monitor = monitor;
+        return { raw };
+      });
       deps.setCfg({ ...deps.cfg(), monitor: { ...monitor } });
       configureMonitor(monitor);
       return json(200, { ok: true, monitor, note: "已写入 config.json 并立即生效" });
@@ -1015,26 +1031,28 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const name = String(body.template ?? "");
-      if (!name) return json(400, { error: "missing template" });
-      const enabled = !!body.enabled;
-      const insts: any[] = raw.instances ?? [];
-      let n = 0;
-      for (const i of insts) {
+      const res = await updateConfigFile((raw: any) => {
+        const name = String(body.template ?? "");
+        if (!name) return json(400, { error: "missing template" });
+        const enabled = !!body.enabled;
+        const insts: any[] = raw.instances ?? [];
+        let n = 0;
+        for (const i of insts) {
         if (i.template === name) { i.enabled = enabled; n++; }
-      }
-      // 旧格式 providers（无 instances）：改 providers 里的 enabled
-      if (n === 0 && raw.providers && raw.providers[name]) {
+        }
+        // 旧格式 providers（无 instances）：改 providers 里的 enabled
+        if (n === 0 && raw.providers && raw.providers[name]) {
         raw.providers[name].enabled = enabled;
         n = 1;
-      }
-      writeConfigFile(raw);
+        }
+        return { raw, name, enabled, n };
+      });
+      if (res instanceof Response) return res;
       // 同步内存：开关立即生效，不用为了开一个供应商重启服务
       for (const live of deps.cfg().instances) {
-        if (live.template === name) live.enabled = enabled;
+        if (live.template === res.name) live.enabled = res.enabled;
       }
-      return json(200, { ok: true, template: name, enabled, instances: n, note: enabled ? "已启用并立即生效" : "已停用并立即生效" });
+      return json(200, { ok: true, template: res.name, enabled: res.enabled, instances: res.n, note: res.enabled ? "已启用并立即生效" : "已停用并立即生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -1046,50 +1064,52 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const id = String(body.id ?? "");
-      const found = findInstanceTarget(raw, id);
-      if (!found) return json(404, { error: `unknown instance: ${id}` });
-      const { target, isLegacy } = found;
-      if (body.name !== undefined) target.name = String(body.name).trim();
-      if (body.proxy !== undefined) target.proxy = String(body.proxy);
-      if (body.proxyPool !== undefined) target.proxyPool = String(body.proxyPool).trim();
-      if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
-      if (body.ipFamily !== undefined) {
+      const res = await updateConfigFile((raw: any) => {
+        const id = String(body.id ?? "");
+        const found = findInstanceTarget(raw, id);
+        if (!found) return json(404, { error: `unknown instance: ${id}` });
+        const { target, isLegacy } = found;
+        if (body.name !== undefined) target.name = String(body.name).trim();
+        if (body.proxy !== undefined) target.proxy = String(body.proxy);
+        if (body.proxyPool !== undefined) target.proxyPool = String(body.proxyPool).trim();
+        if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
+        if (body.ipFamily !== undefined) {
         const v = String(body.ipFamily);
         target.ipFamily = v === "ipv4" || v === "ipv6" ? v : "auto";
-      }
-      if (body.apiKey !== undefined) {
+        }
+        if (body.apiKey !== undefined) {
         // 传空串 = 清空密钥（用户明确留空）
         if (isLegacy) target.api_key = String(body.apiKey); else target.apiKey = String(body.apiKey);
-      }
-      if (body.enabled !== undefined) target.enabled = !!body.enabled;
-      // 模板声明的任意额外凭据字段（realm/cosy/deviceId/cookie/ cx/instances...）都允许写；
-      // boolean 按布尔存，list 拆数组，其余按字符串存（避免 "false" 变成真值）。
-      // 搜索供应商是合成模板（raw.templates 里没有），字段定义从源码注册表取。
-      const searchTplUpdate = SEARCH_PROVIDERS[target.template];
-      const tplFields = raw.templates?.[target.template]?.fields
+        }
+        if (body.enabled !== undefined) target.enabled = !!body.enabled;
+        // 模板声明的任意额外凭据字段（realm/cosy/deviceId/cookie/ cx/instances...）都允许写；
+        // boolean 按布尔存，list 拆数组，其余按字符串存（避免 "false" 变成真值）。
+        // 搜索供应商是合成模板（raw.templates 里没有），字段定义从源码注册表取。
+        const searchTplUpdate = SEARCH_PROVIDERS[target.template];
+        const tplFields = raw.templates?.[target.template]?.fields
         ?? (searchTplUpdate ? [
-          ...(!searchTplUpdate || !searchTplUpdate.noAuth || searchTplUpdate.optionalKey ? [{ key: "apiKey", type: "password" }] : []),
-          ...(searchTplUpdate.id === "google-pse" ? [{ key: "cx", type: "text" }] : []),
-          ...(searchTplUpdate.id === "searxng" ? [{ key: "instances", type: "list" }] : []),
+        ...(!searchTplUpdate || !searchTplUpdate.noAuth || searchTplUpdate.optionalKey ? [{ key: "apiKey", type: "password" }] : []),
+        ...(searchTplUpdate.id === "google-pse" ? [{ key: "cx", type: "text" }] : []),
+        ...(searchTplUpdate.id === "searxng" ? [{ key: "instances", type: "list" }] : []),
         ] : []);
-      for (const field of tplFields) {
+        for (const field of tplFields) {
         if (field.key === "apiKey" || body[field.key] === undefined) continue;
         const v = body[field.key];
         target[field.key] = field.type === "boolean" ? v === true
-          : field.type === "list" ? String(v).split(/[\n,]/).map(s => s.trim()).filter(Boolean)
-          : String(v);
-      }
-      if (body.disabledModels !== undefined) {
+        : field.type === "list" ? String(v).split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+        : String(v);
+        }
+        if (body.disabledModels !== undefined) {
         target.disabledModels = Array.isArray(body.disabledModels)
-          ? body.disabledModels.map((m: any) => String(m)).filter(Boolean)
-          : [];
-      }
-      writeConfigFile(raw);
+        ? body.disabledModels.map((m: any) => String(m)).filter(Boolean)
+        : [];
+        }
+        return { raw, id, target };
+      });
+      if (res instanceof Response) return res;
       // 同步内存里的配置，否则 /api/config 仍返回旧值
-      const live = deps.cfg().instances.find(i => i.id === id);
-      if (live) Object.assign(live, target);
+      const live = deps.cfg().instances.find(i => i.id === res.id);
+      if (live) Object.assign(live, res.target);
       return json(200, { ok: true, note: "已生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -1132,41 +1152,43 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const template = String(body.template ?? Object.keys(raw.templates ?? {})[0] ?? "");
-      // 内置工具模板（MCP 工具实例）：不写进 config.templates（不参与模型路由），只作为实例来源。
-      // 搜索供应商同理：合成模板，实例按 template=供应商 id 挂载。
-      const BUILTIN_TOOL_TEMPLATES: Record<string, { type: string; models: string[]; fields: any[] }> = {
+      const res = await updateConfigFile((raw: any) => {
+        const template = String(body.template ?? Object.keys(raw.templates ?? {})[0] ?? "");
+        // 内置工具模板（MCP 工具实例）：不写进 config.templates（不参与模型路由），只作为实例来源。
+        // 搜索供应商同理：合成模板，实例按 template=供应商 id 挂载。
+        const BUILTIN_TOOL_TEMPLATES: Record<string, { type: string; models: string[]; fields: any[] }> = {
         websearch: { type: "websearch", models: [], fields: [] },
-      };
-      const searchTpl = SEARCH_PROVIDERS[template];
-      const tpl = raw.templates?.[template] ?? BUILTIN_TOOL_TEMPLATES[template]
+        };
+        const searchTpl = SEARCH_PROVIDERS[template];
+        const tpl = raw.templates?.[template] ?? BUILTIN_TOOL_TEMPLATES[template]
         ?? (searchTpl ? { type: "search", models: [], fields: [] } : undefined);
-      if (!tpl) return json(400, { error: `unknown template: ${template}` });
-      const id = String(body.id ?? `${template}-${Date.now().toString(36)}`).trim();
-      if ((raw.instances ?? []).some((i: any) => i.id === id)) return json(400, { error: `duplicate id: ${id}` });
-      raw.instances = raw.instances ?? [];
-      const instance: Record<string, any> = {
+        if (!tpl) return json(400, { error: `unknown template: ${template}` });
+        const id = String(body.id ?? `${template}-${Date.now().toString(36)}`).trim();
+        if ((raw.instances ?? []).some((i: any) => i.id === id)) return json(400, { error: `duplicate id: ${id}` });
+        raw.instances = raw.instances ?? [];
+        const instance: Record<string, any> = {
         id, template, name: String(body.name ?? id),
         enabled: body.enabled === true,
         proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
         proxyPool: String(body.proxyPool ?? "").trim(),
         ipFamily: body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto",
-      };
-      // 模板声明的额外凭据字段（realm/cosy/deviceId/ cx/instances...）在添加时一并保存；
-      // boolean 按布尔存，list 按逗号/换行拆数组，其余按字符串存。
-      for (const field of [...(tpl.fields ?? []), ...(searchTpl?.id === "google-pse" ? [{ key: "cx", type: "text" }] : []), ...(searchTpl?.id === "searxng" ? [{ key: "instances", type: "list" }] : [])]) {
+        };
+        // 模板声明的额外凭据字段（realm/cosy/deviceId/ cx/instances...）在添加时一并保存；
+        // boolean 按布尔存，list 按逗号/换行拆数组，其余按字符串存。
+        for (const field of [...(tpl.fields ?? []), ...(searchTpl?.id === "google-pse" ? [{ key: "cx", type: "text" }] : []), ...(searchTpl?.id === "searxng" ? [{ key: "instances", type: "list" }] : [])]) {
         if (field.key === "apiKey" || body[field.key] === undefined) continue;
         const v = body[field.key];
         instance[field.key] = field.type === "boolean" ? v === true
-          : field.type === "list" ? String(v).split(/[\n,]/).map(s => s.trim()).filter(Boolean)
-          : String(v);
-      }
-      raw.instances.push(instance);
-      writeConfigFile(raw);
+        : field.type === "list" ? String(v).split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+        : String(v);
+        }
+        raw.instances.push(instance);
+        return { raw, id };
+      });
+      if (res instanceof Response) return res;
       deps.reloadRuntime();
     logSystem("instance_add", `instance=${body.name ?? body.id ?? "unknown"}`);
-      return json(200, { ok: true, id, note: "已热重载生效" });
+      return json(200, { ok: true, id: res.id, note: "已热重载生效" });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }
 
@@ -1175,12 +1197,14 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const id = String(body.id ?? "");
-      const before = (raw.instances ?? []).length;
-      raw.instances = (raw.instances ?? []).filter((i: any) => i.id !== id);
-      if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
-      writeConfigFile(raw);
+      const res = await updateConfigFile((raw: any) => {
+        const id = String(body.id ?? "");
+        const before = (raw.instances ?? []).length;
+        raw.instances = (raw.instances ?? []).filter((i: any) => i.id !== id);
+        if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
+        return { raw };
+      });
+      if (res instanceof Response) return res;
       deps.reloadRuntime();
     logSystem("instance_delete", `instance=${body.id ?? "unknown"}`);
       return json(200, { ok: true, note: "已热重载生效" });
@@ -1200,31 +1224,32 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     if (!models) return json(400, { error: "models must be an array" });
     if (models.length === 0) return json(400, { error: "至少保留一个模型，否则该模板不提供任何模型" });
     try {
-      const raw = readConfigFile();
-      const tpl = raw.templates?.[tplName];
-      if (!tpl) return json(404, { error: `unknown template: ${tplName}` });
-      const beforeModels: string[] = Array.isArray(tpl.models)
+      const res = await updateConfigFile((raw: any) => {
+        const tpl = raw.templates?.[tplName];
+        if (!tpl) return json(404, { error: `unknown template: ${tplName}` });
+        const beforeModels: string[] = Array.isArray(tpl.models)
         ? [...new Set<string>(tpl.models.filter((m: any) => typeof m === "string" && m.trim()).map((m: string) => m.trim()))]
         : [];
-      const before = new Set(beforeModels);
-      tpl.models = models.sort();
-      // 模板模型被移除后，实例上残留的 disabledModels 同名项清掉，避免留下垃圾配置
-      const kept = new Set<string>(tpl.models);
-      for (const inst of raw.instances ?? []) {
+        const before = new Set(beforeModels);
+        tpl.models = models.sort();
+        // 模板模型被移除后，实例上残留的 disabledModels 同名项清掉，避免留下垃圾配置
+        const kept = new Set<string>(tpl.models);
+        for (const inst of raw.instances ?? []) {
         if (inst.template !== tplName || !Array.isArray(inst.disabledModels)) continue;
         inst.disabledModels = inst.disabledModels.filter((m: any) => kept.has(m));
-      }
-      writeConfigFile(raw);
-      // 同步内存里的配置，否则 /api/config 仍返回旧值
-      const live = deps.cfg().templates[tplName];
-      if (live) live.models = [...tpl.models];
+        }
+        return { raw, tpl, before, kept, beforeModels };
+      });
+      if (res instanceof Response) return res;
+      // reloadRuntime 内部会 loadConfig() 重新读盘并整体替换 liveCfg，
+      // 所以这里**不要**再就地改 deps.cfg() 里的对象 —— 那个旧对象马上就被丢弃了。
       deps.reloadRuntime();
       return json(200, {
         ok: true,
         template: tplName,
-        count: tpl.models.length,
-        added: models.filter((m: string) => !before.has(m)).length,
-        removed: beforeModels.filter((m: string) => !kept.has(m)).length,
+        count: res.tpl.models.length,
+        added: models.filter((m: string) => !res.before.has(m)).length,
+        removed: res.beforeModels.filter((m: string) => !res.kept.has(m)).length,
         note: "已热重载生效",
       });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
@@ -1236,16 +1261,18 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const raw = readConfigFile();
-      const iid = String(body.instanceId ?? "");
-      const modelId = String(body.modelId ?? "");
-      const inst = (raw.instances ?? []).find((i: any) => i.id === iid);
-      if (!inst) return json(404, { error: `unknown instance: ${iid}` });
-      const disabled = new Set<string>(Array.isArray(inst.disabledModels) ? inst.disabledModels : []);
-      if (body.enabled === false) disabled.add(modelId); else disabled.delete(modelId);
-      inst.disabledModels = [...disabled];
-      writeConfigFile(raw);
-      return json(200, { ok: true, disabledModels: inst.disabledModels });
+      const res = await updateConfigFile((raw: any) => {
+        const iid = String(body.instanceId ?? "");
+        const modelId = String(body.modelId ?? "");
+        const inst = (raw.instances ?? []).find((i: any) => i.id === iid);
+        if (!inst) return json(404, { error: `unknown instance: ${iid}` });
+        const disabled = new Set<string>(Array.isArray(inst.disabledModels) ? inst.disabledModels : []);
+        if (body.enabled === false) disabled.add(modelId); else disabled.delete(modelId);
+        inst.disabledModels = [...disabled];
+        return { raw, disabledModels: [...disabled] };
+      });
+      if (res instanceof Response) return res;
+      return json(200, { ok: true, disabledModels: res.disabledModels });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }
 
