@@ -9,7 +9,9 @@
 
 `429 FreeUsageLimitError` 是**误导性报错**。名字像额度耗尽，实际是**网关指纹拒绝**。
 
-判定依据（`poc/README.md`）：同一出口 IP 下，官方 `opencode run` 一直 200，
+判定依据（[`poc/README.md`](./poc/README.md) 的消融结论，结论已固化到
+`src/opencode/wire.ts` 与 `docs/internal/opencode-429-指纹与UA排查.md`）：
+同一出口 IP 下，官方 `opencode run` 一直 200，
 而 Node / Python / curl_cffi 默认 Chrome 指纹全部 429。
 → 不是额度，是 TLS ClientHello 不匹配。
 
@@ -34,7 +36,8 @@
 | `bench.py` | 并发实测：GIL 在 `curl.perform()` 期间释放，10/10 全 200 |
 | `cf.py` / `min_bun.js` | Cloudflare / 其他尝试 |
 
-**结论来源**：`poc/README.md` 的消融矩阵。
+**结论来源**：[`poc/README.md`](./poc/README.md)，完整排查链路见
+`docs/internal/OPENCODE-429-排查记录.md`。
 
 ---
 
@@ -289,7 +292,10 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 1. ~~**system prompt 是标题生成器**~~ —— **已解决**（见下）。
 2. **`bridge.py` / `index.ts` 都没有开机自启**，重启即失效。
    （生产侧已用 supervisor 托管 `myrelay`，见部署环境。）
-3. **`token` 为空** = 无鉴权，仅靠 LAN 隔离。
+3. ~~**`token` 为空** = 无鉴权，仅靠 LAN 隔离。~~ —— **已不成立**：
+   现行 `config.json` 的 `token` 已有值，网关鉴权是**启用**的
+   （未带 token 的 `/v1/models` 返回 401）。但 `token` 是**单一静态值**，
+   不区分调用方；没有多租户、没有按 token 的配额或限流。
 4. 上游 cipher list 若变更，两版都得重新抓。
 5. ~~**`server.ts` 里的面板 API 段（`/api/*`）尚未拆出**~~ —— **已解决**。
    `server.ts` 现在只留：静态页分发、`handleV1` 调用、`handlePanel` 调用、
@@ -301,6 +307,13 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
    `config.json` 触发热重载后，面板读到的必须是新配置。
    面板登录拦截（`/api/*` 统一鉴权 + 放行 `/api/login`、`/api/session`）
    仍留在 `server.ts`，因为它必须在所有面板路由之前统一生效。
+6. **`Bun.serve` 的 `idleTimeout` 已放宽到 120 秒**（不是限制，是已处理的配置）——
+   不配的话 Bun 默认约 20 秒就切断「无字节活动」的请求，打印
+   `Bun.serve() timed out a request after 10 seconds`（文案写 10s，实测约
+   20.5s 才断）。推理型上游首字节延迟或思考停顿容易超这个阈值，SSE 流式会被腰斩。
+   注意这是**空闲**上限、不是请求总时长上限 —— 长流式请求不受影响。
+   本地对照实测：默认配置 20.5s 被断；配 120 后 159s 仍在，
+   warning 消失（被切断的是客户端自己的超时，不是服务端）。
 
 ---
 
@@ -327,8 +340,9 @@ value 用 digest 派生会被端点拒，只能用真实时间戳铸造。
 ## 八、为什么 Python 版值得留下
 
 TS 版能跑，**是因为有人先证明了那条路能通**。
-`poc/` 的 37 行矩阵是这份结论的唯一出处：
+[`poc/`](./poc/) 的消融脚本是这份结论的推导过程：
 UA 能不能替代 TLS 栈？system prompt 是否必要？
 cipher list 换顺序还能不能过？——都是靠它钉死的。
 
 TS 版是结论，`poc/` 是推导过程。两者都在，仓库才站得住。
+（排查全程见 `docs/internal/OPENCODE-429-排查记录.md`。）

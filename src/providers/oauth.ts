@@ -286,8 +286,3 @@ export function cancelOAuth(handle: string): void {
     pending.delete(handle);
   }
 }
-
-/** 清掉所有过期流程（定时器不常驻，由 start/poll 时顺带清扫） */
-export function sweepOAuth(): void {
-  sweep();
-}

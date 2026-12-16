@@ -25,10 +25,6 @@ export function getSearchProvider(id: string): SearchProvider | undefined {
   return SEARCH_PROVIDERS[id];
 }
 
-export function isSearchProvider(id: string): boolean {
-  return id in SEARCH_PROVIDERS;
-}
-
 /** 面板/ Models 用：全量供应商清单 */
 export function searchProviderList(): SearchProvider[] {
   return Object.values(SEARCH_PROVIDERS);
