@@ -21,3 +21,6 @@ web/node_modules/
 logs/
 config.json.bak-*
 .commit
+backup/
+# 脚本备份产物
+*.tgz
