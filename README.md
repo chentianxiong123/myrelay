@@ -62,7 +62,7 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 | `logs.sh` | 查看 `logs/` 日志 |
 
 `package.json` 暴露了同名快捷命令
-- **`bun run myrelay` 运维 CLI**：`status` / `health` / `logs` / `config get|set` / `backup` / `restart` / `version`。：`bun run start / build / test / typecheck / deploy / backup / health / logs`。
+- **`bun run myrelay` 运维 CLI（全功能）**：`status` / `health` / `logs` / `config get|set|show|path` / `instances` / `pools` / `settings` / `backup` / `restart` / `version`。：`bun run start / build / test / typecheck / deploy / backup / health / logs`。
 ## 目录结构
 
 ```
