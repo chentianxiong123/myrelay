@@ -19,9 +19,9 @@
  * 面板登录校验不在这里 —— server.ts 在所有 /api/* 之前统一拦截。
  */
 
-import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig } from "../config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath } from "../config.ts";
 import type { AppConfig } from "../config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig, configureMonitor } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
@@ -297,7 +297,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
 
   if (path === "/api/proxy-pool/sync-mihomo") {
     try {
-      const raw = JSON.parse(readFileSync(join(projectRoot(), "config.json"), "utf8"));
+      const raw = readConfigFile();
       const s = raw["mihomoSync"] ?? {};
       return json(200, { mode: s.mode ?? "file", path: s.path ?? "/etc/mihomo/config.yaml", url: s.url ?? "", controller: s.controller ?? "", secret: s.secret ? "******" : "", host: s.host ?? "127.0.0.1", prefix: s.prefix ?? "", overwrite: s.overwrite === true });
     } catch { return json(200, { mode: "file", path: "/etc/mihomo/config.yaml", url: "", controller: "", secret: "", host: "127.0.0.1", prefix: "", overwrite: false }); }
@@ -385,10 +385,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     const level = normalizeLogLevel(body.level);
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.logLevel = level;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       configureLogLevel(level);
       deps.setCfg({ ...deps.cfg(), logLevel: level });
       return json(200, { ok: true, level });
@@ -399,8 +398,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
 
   if (req.method === "GET" && path === "/api/config/bind") {
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       return json(200, { ok: true, bind: raw.bind || "0.0.0.0", port: raw.port || 8787 });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -415,11 +413,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     if (!bind) return json(400, { error: "bind cannot be empty" });
     if (port < 1 || port > 65535) return json(400, { error: "port must be 1-65535" });
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.bind = bind;
       raw.port = port;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       return json(200, { ok: true, bind, port, note: "重启服务后生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -428,8 +425,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
 
   if (req.method === "GET" && path === "/api/config/log-path") {
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       return json(200, { ok: true, path: raw.logPath || "logs" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -442,10 +438,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const newPath = String(body.path || "logs").trim();
     if (!newPath) return json(400, { error: "path cannot be empty" });
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.logPath = newPath;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       setLogPath(newPath);
       return json(200, { ok: true, path: newPath });
     } catch (e) {
@@ -459,14 +454,13 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const tplName = String(body.template ?? "").trim();
     if (!tplName) return json(400, { error: "template name required" });
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.templates = raw.templates ?? {};
       if (!raw.templates[tplName]) return json(404, { error: "template not found: " + tplName });
       if (body.cooldownMs !== undefined) raw.templates[tplName].cooldownMs = +body.cooldownMs;
       if (body.quotaCooldownMs !== undefined) raw.templates[tplName].quotaCooldownMs = +body.quotaCooldownMs;
       if (body.cooldownStrategy !== undefined) raw.templates[tplName].cooldownStrategy = body.cooldownStrategy;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true });
     } catch (e) {
@@ -478,8 +472,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       if (body.cooldownMs !== undefined) { raw.cooldownMs = +body.cooldownMs; deps.setCfg({ ...deps.cfg(), cooldownMs: +body.cooldownMs }); }
       if (body.quotaCooldownMs !== undefined) { raw.quotaCooldownMs = +body.quotaCooldownMs; deps.setCfg({ ...deps.cfg(), quotaCooldownMs: +body.quotaCooldownMs }); }
       if (body.cooldownStrategy !== undefined) { raw.cooldownStrategy = body.cooldownStrategy; deps.setCfg({ ...deps.cfg(), cooldownStrategy: body.cooldownStrategy }); }
@@ -488,7 +481,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         raw.cooldownRules = body.cooldownRules;
         deps.setCfg({ ...deps.cfg(), cooldownRules: normalizeCooldownRules(body.cooldownRules) });
       }
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       // 热更新网关
       deps.reloadRuntime();
       return json(200, { ok: true });
@@ -503,13 +496,12 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const instanceId = String(body.instanceId ?? "").trim();
     if (!instanceId) return json(400, { error: "instanceId required" });
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
       if (!inst) return json(404, { error: "instance not found: " + instanceId });
       inst.banned = false;
       delete inst.banRule;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       // 清内存态（reloadRuntime 会重建网关，隔离状态已从配置清除）
       deps.router().gateway.unban(instanceId);
       logSystem("instance_unbanned", `instance=${instanceId}`, "info");
@@ -534,9 +526,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   // 池级操作（参考 9router 的 proxy-pool 模型）：save / import / delete / test。
   // 一个池 = 一条出口代理连接串。delete 时若被实例引用则 409 拒删（不静默回退）。
   if (req.method === "POST" && path === "/api/proxy-pool/test-all") {
-    const cfgPath = join(projectRoot(), "config.json");
     let raw: any;
-    try { raw = JSON.parse(readFileSync(cfgPath, "utf8")); } catch { return json(500, { error: "config unreadable" }); }
+    try { raw = readConfigFile(); } catch { return json(500, { error: "config unreadable" }); }
     const pools: Record<string, { proxyUrl: string }> = raw.proxyPools ?? {};
     const names = Object.keys(pools);
     // 串行探测：避免 27 个池并发把出口带宽打满，也避免互相干扰测出不准的延迟
@@ -553,7 +544,6 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/import", "/api/proxy-pool/delete", "/api/proxy-pool/test"].includes(path)) {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
 
     // 测试：走该代理探测出口，返回延迟（「本机」= 直连探针）
     if (path === "/api/proxy-pool/test") {
@@ -565,7 +555,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     }
 
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.proxyPools = raw.proxyPools ?? {};
       const name = String(body.name ?? "").trim();
       if (!name) return json(400, { error: "pool name required" });
@@ -606,11 +596,11 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           };
           created++;
         });
-        writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+        writeConfigFile(raw);
         deps.reloadRuntime();
         return json(200, { ok: true, name, created, total: lines.length });
       }
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true, name });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
@@ -621,9 +611,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && path === "/api/proxy-pool/apply") {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.proxyPools = raw.proxyPools ?? {};
       const pool = String(body.pool ?? "").trim();
       if (!pool || !raw.proxyPools[pool]) return json(400, { error: "pool not found" });
@@ -635,7 +624,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       for (const inst of instances) {
         if (wanted.has(String(inst?.template ?? ""))) { inst.proxyPool = pool; applied++; }
       }
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true, pool, applied });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
@@ -656,10 +645,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     logSystem("mihomo_sync", `mode=${body.mode ?? "unknown"}`);
-    const cfgPath = join(projectRoot(), "config.json");
     const SYNC_KEY = "mihomoSync";
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const saved = raw[SYNC_KEY] ?? {};
       const pick = (k: string, d: string) => {
         const v = body[k];
@@ -717,7 +705,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       }
 
       raw[SYNC_KEY] = syncCfg;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true, created, updated, unchanged, total: listeners.length, pools: Object.keys(raw.proxyPools).length, mode: syncCfg.mode });
     } catch (e) { return json(500, { error: String(e).slice(0, 160) }); }
@@ -782,10 +770,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     if (typeof body.prompt !== "string") return json(400, { error: "prompt must be a string" });
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.testPrompt = body.prompt;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true, prompt: raw.testPrompt, note: "已热重载生效" });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
@@ -859,23 +846,22 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     // 设置/生成本站密钥。body: { action: "generate" | "set" | "clear", token?: string }
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const action = String(body.action ?? "set");
       if (action === "generate") {
         // 生成 sk-myrelay-<32 hex>
         const key = `sk-myrelay-${[...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("")}`;
         raw.token = key;
         delete raw.tokens;
-        writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+        writeConfigFile(raw);
         deps.reloadRuntime();
         return json(200, { ok: true, token: key, note: "已热重载生效" });
       }
       if (action === "clear") {
         raw.token = "";
         delete raw.tokens;
-        writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+        writeConfigFile(raw);
         deps.reloadRuntime();
         return json(200, { ok: true, token: "", note: "已关闭鉴权，已热重载生效" });
       }
@@ -884,7 +870,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       const token = String(body.token ?? "").trim();
       raw.token = token;
       delete raw.tokens;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true, token, note: "已热重载生效" });
     } catch (e) {
@@ -919,9 +905,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && path === "/api/panel-auth") {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const enabled = body.enabled === true;
       if (enabled) {
         const pwd = String(body.password ?? "");
@@ -929,7 +914,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         if (pwd) raw.panelPassword = pwd;
       }
       raw.panelLogin = enabled;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       deps.panelSessions().clear(); // 改密码/开关后强制重登
       return json(200, { ok: true, enabled, note: "已热重载生效" });
@@ -943,11 +928,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && path === "/api/upgrade-check-toggle") {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.autoCheckUpgrade = body.enabled === true;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
       return json(200, { ok: true, enabled: raw.autoCheckUpgrade, note: "已热重载生效" });
     } catch (e) {
@@ -964,11 +948,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       blockCount: body.blockCount,
       blockMinutes: body.blockMinutes,
     });
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.stats = stats;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       // 走 setCfg 换掉整个配置对象，而不是就地改 deps.cfg() 返回的那个对象 ——
       // 后者绕过了替换语义（其它持有者还握着旧对象），且与本文件其它改配置的接口不一致。
       deps.setCfg({ ...deps.cfg(), stats: { ...stats } });
@@ -987,11 +970,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const monitor = normalizeMonitorConfig({
       errorRateThreshold: body.errorRateThreshold,
     });
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       raw.monitor = monitor;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.setCfg({ ...deps.cfg(), monitor: { ...monitor } });
       configureMonitor(monitor);
       return json(200, { ok: true, monitor, note: "已写入 config.json 并立即生效" });
@@ -1032,9 +1014,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     // 按供应商（模板）整体开关：启停该模板下的所有实例
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const name = String(body.template ?? "");
       if (!name) return json(400, { error: "missing template" });
       const enabled = !!body.enabled;
@@ -1048,7 +1029,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         raw.providers[name].enabled = enabled;
         n = 1;
       }
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       // 同步内存：开关立即生效，不用为了开一个供应商重启服务
       for (const live of deps.cfg().instances) {
         if (live.template === name) live.enabled = enabled;
@@ -1064,9 +1045,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     // 更新某个实例的 proxy / apiKey / enabled（写 config.json，需重启生效）
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const id = String(body.id ?? "");
       const found = findInstanceTarget(raw, id);
       if (!found) return json(404, { error: `unknown instance: ${id}` });
@@ -1106,7 +1086,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           ? body.disabledModels.map((m: any) => String(m)).filter(Boolean)
           : [];
       }
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       // 同步内存里的配置，否则 /api/config 仍返回旧值
       const live = deps.cfg().instances.find(i => i.id === id);
       if (live) Object.assign(live, target);
@@ -1120,14 +1100,13 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && path === "/api/config/reset") {
     // 模板初始化 / 恢复默认设置：先把当前 config.json 备份成 .bak-<时间戳>，
     // 再按 config.example.json 重置模板，保留带真实密钥或已启用的实例。
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const example = JSON.parse(readFileSync(join(projectRoot(), "config.example.json"), "utf8"));
-      const bak = `${cfgPath}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-      writeFileSync(bak, JSON.stringify(raw, null, 2));
+      const bak = `${configPath()}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      writeConfigFile(raw, bak); // 备份也原子写：写到一半崩了不会留下半截备份
       const { config, preserved, dropped, templates } = resetConfigFromExample(raw, example);
-      writeFileSync(cfgPath, JSON.stringify(config, null, 2));
+      writeConfigFile(config);
       deps.reloadRuntime();
       return json(200, { ok: true, backup: bak, templates, preserved, dropped });
     } catch (e) {
@@ -1152,9 +1131,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && path === "/api/instance/add") {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const template = String(body.template ?? Object.keys(raw.templates ?? {})[0] ?? "");
       // 内置工具模板（MCP 工具实例）：不写进 config.templates（不参与模型路由），只作为实例来源。
       // 搜索供应商同理：合成模板，实例按 template=供应商 id 挂载。
@@ -1185,7 +1163,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           : String(v);
       }
       raw.instances.push(instance);
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
     logSystem("instance_add", `instance=${body.name ?? body.id ?? "unknown"}`);
       return json(200, { ok: true, id, note: "已热重载生效" });
@@ -1196,14 +1174,13 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "POST" && path === "/api/instance/delete") {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const id = String(body.id ?? "");
       const before = (raw.instances ?? []).length;
       raw.instances = (raw.instances ?? []).filter((i: any) => i.id !== id);
       if (raw.instances.length === before) return json(404, { error: `unknown instance: ${id}` });
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       deps.reloadRuntime();
     logSystem("instance_delete", `instance=${body.id ?? "unknown"}`);
       return json(200, { ok: true, note: "已热重载生效" });
@@ -1222,9 +1199,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       : null;
     if (!models) return json(400, { error: "models must be an array" });
     if (models.length === 0) return json(400, { error: "至少保留一个模型，否则该模板不提供任何模型" });
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const tpl = raw.templates?.[tplName];
       if (!tpl) return json(404, { error: `unknown template: ${tplName}` });
       const beforeModels: string[] = Array.isArray(tpl.models)
@@ -1238,7 +1214,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         if (inst.template !== tplName || !Array.isArray(inst.disabledModels)) continue;
         inst.disabledModels = inst.disabledModels.filter((m: any) => kept.has(m));
       }
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       // 同步内存里的配置，否则 /api/config 仍返回旧值
       const live = deps.cfg().templates[tplName];
       if (live) live.models = [...tpl.models];
@@ -1259,9 +1235,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     // 颗粒度在实例级：传 instanceId + modelId + enabled，改该实例的 disabledModels
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const cfgPath = join(projectRoot(), "config.json");
     try {
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const iid = String(body.instanceId ?? "");
       const modelId = String(body.modelId ?? "");
       const inst = (raw.instances ?? []).find((i: any) => i.id === iid);
@@ -1269,7 +1244,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       const disabled = new Set<string>(Array.isArray(inst.disabledModels) ? inst.disabledModels : []);
       if (body.enabled === false) disabled.add(modelId); else disabled.delete(modelId);
       inst.disabledModels = [...disabled];
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       return json(200, { ok: true, disabledModels: inst.disabledModels });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }

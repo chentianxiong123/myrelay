@@ -2,9 +2,9 @@ import { handlePanel } from "./routes/panel.ts";
 import { handleV1 } from "./routes/v1.ts";
 import { json } from "./http.ts";
 import { Router } from "./router.ts";
-import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, readConfigFile, writeConfigFile, configPath } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, configureMonitor } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
@@ -119,13 +119,12 @@ export function createServer(cfg: AppConfig) {
    */
   const persistBan = (instanceId: string, ruleName: string): void => {
     try {
-      const cfgPath = join(projectRoot(), "config.json");
-      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      const raw = readConfigFile();
       const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
       if (!inst) return;
       inst.banned = true;
       inst.banRule = ruleName;
-      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      writeConfigFile(raw);
       logSystem("instance_banned", `instance=${instanceId} rule=${ruleName}`, "warn");
     } catch (e) {
       logSystem("instance_ban_persist_failed", `instance=${instanceId} error=${String(e).slice(0, 120)}`, "error");
@@ -194,7 +193,7 @@ export function createServer(cfg: AppConfig) {
   let lastConfigMtime = 0;
   const configMtime = (): number => {
     try {
-      return statSync(join(projectRoot(), "config.json")).mtimeMs;
+      return statSync(configPath()).mtimeMs;
     } catch {
       return 0;
     }
