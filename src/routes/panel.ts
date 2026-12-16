@@ -23,7 +23,7 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig, configureMonitor } from "../monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
 import { checkUpgrade } from "../upgrade.ts";
 import { probeUpstream } from "../probe.ts";
@@ -114,8 +114,6 @@ export function countDistinctModels(models: { id: string; owned_by: string }[]):
 export interface PanelDeps {
   /** 当前生效的配置（热重载后是新对象） */
   cfg: () => AppConfig;
-  /** 替换当前配置对象（对应原来的 `liveCfg = {...}` 重新赋值） */
-  setCfg: (next: AppConfig) => void;
   /** 当前生效的 Router（热重载后是重建的） */
   router: () => import("../router.ts").Router;
   /** 当前生效的网关密钥集合 */
@@ -385,12 +383,12 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     const level = normalizeLogLevel(body.level);
     try {
-      const res = await updateConfigFile((raw: any) => {
+      await updateConfigFile((raw: any) => {
         raw.logLevel = level;
         return { raw };
       });
-      configureLogLevel(level);
-      deps.setCfg({ ...deps.cfg(), logLevel: level });
+      // reloadRuntime 会重新读盘、整体替换 liveCfg，并应用新的 logLevel
+      deps.reloadRuntime();
       return json(200, { ok: true, level });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -485,8 +483,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         if (body.cooldownRules !== undefined) raw.cooldownRules = normalizeCooldownRules(body.cooldownRules);
         return { raw };
       });
-      // 热更新网关：reloadRuntime 内部会 loadConfig() 重新读盘并替换 liveCfg，
-      // 所以这里**不要**再 setCfg —— 那会被随后的 reload 覆盖掉，纯属白做。
+      // 热更新网关：reloadRuntime 内部会 loadConfig() 重新读盘并替换 liveCfg
       deps.reloadRuntime();
       return json(200, { ok: true });
     } catch (e) {
@@ -963,14 +960,12 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       blockMinutes: body.blockMinutes,
     });
     try {
-      const res = await updateConfigFile((raw: any) => {
+      await updateConfigFile((raw: any) => {
         raw.stats = stats;
         return { raw };
       });
-      // 走 setCfg 换掉整个配置对象，而不是就地改 deps.cfg() 返回的那个对象 ——
-      // 后者绕过了替换语义（其它持有者还握着旧对象），且与本文件其它改配置的接口不一致。
-      deps.setCfg({ ...deps.cfg(), stats: { ...stats } });
-      configureStats(stats);
+      // reloadRuntime 内部会 configureStats(next.stats) —— 改粒度丢旧时间桶也由它处理
+      deps.reloadRuntime();
       return json(200, { ok: true, stats, note: "已写入 config.json 并立即生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
@@ -986,12 +981,12 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       errorRateThreshold: body.errorRateThreshold,
     });
     try {
-      const res = await updateConfigFile((raw: any) => {
+      await updateConfigFile((raw: any) => {
         raw.monitor = monitor;
         return { raw };
       });
-      deps.setCfg({ ...deps.cfg(), monitor: { ...monitor } });
-      configureMonitor(monitor);
+      // reloadRuntime 内部会 configureMonitor(next.monitor)
+      deps.reloadRuntime();
       return json(200, { ok: true, monitor, note: "已写入 config.json 并立即生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
