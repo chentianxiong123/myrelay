@@ -23,6 +23,25 @@ import { SEARCH_PROVIDERS } from "../search/index.ts";
 import { json } from "../http.ts";
 import { readSseEventsFrom } from "../protocols/sse.ts";
 
+/**
+ * 上游错误响应对外回写用的头。
+ *
+ * Retry-After 的取值：
+ *   - 上游给了 retry-after → 原样用（上游的限流/过载窗口是真实信息）
+ *   - 上游没给且状态是 503/429 → 给个默认退避，引导下游别立刻重试
+ *   - 其它状态（401/403/400…）→ 不给。重试也没用，给了只是让下游空转
+ */
+export function upstreamErrorHeaders(
+  upstream: Record<string, string> | undefined,
+  status: number,
+): Record<string, string> {
+  const headers: Record<string, string> = { "content-type": "application/json", ...(upstream ?? {}) };
+  const given = headers["retry-after"] ?? headers["Retry-After"];
+  if (given) return headers;
+  if (status === 503 || status === 429) headers["Retry-After"] = "30";
+  return headers;
+}
+
 /** 聚合搜索的结果形状（server.ts 里 runSearch 的返回） */
 export interface SearchRunResult {
   status: number;
@@ -98,9 +117,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
       /* ignore */
     }
     const outStatus = result.status;
-    const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
-    // 对外 503 等瞬时错误：给个 Retry-After，引导下游退避重试
-    if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
+    const headers = upstreamErrorHeaders(result.headers, outStatus);
     return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
       status: outStatus, headers,
     });
@@ -159,8 +176,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
       let text = "";
       try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
       const outStatus = result.status;
-      const headers: Record<string, string> = { "content-type": "application/json" };
-      if (outStatus === 503) headers["Retry-After"] = "30";
+      const headers = upstreamErrorHeaders(result.headers, outStatus);
       return new Response(text || JSON.stringify({ error: { message: `upstream ${result.status}` } }), {
         status: outStatus, headers,
       });
@@ -192,8 +208,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     let text = "";
     try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
     const outStatus = result.status;
-    const headers: Record<string, string> = { "content-type": "application/json", ...(result.headers ?? {}) };
-    if (outStatus === 503 && !headers["retry-after"] && !headers["Retry-After"]) headers["Retry-After"] = "30";
+    const headers = upstreamErrorHeaders(result.headers, outStatus);
     return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
       status: outStatus, headers,
     });

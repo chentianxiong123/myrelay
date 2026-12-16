@@ -157,6 +157,28 @@ export function normalizeStatsConfig(raw?: Partial<StatsConfig> | null): StatsCo
   };
 }
 
+/**
+ * 监控展示口径：面板红绿灯怎么判。
+ *
+ * errorRateThreshold：错误率超过这个百分比判红（默认 10）。
+ * 0 表示只看「有没有错」，不设阈值 —— 任何错误率 > 0 都是黄，绿必须是 0。
+ */
+export interface MonitorConfig {
+  errorRateThreshold: number;
+}
+
+export const DEFAULT_MONITOR_CONFIG: Readonly<MonitorConfig> = {
+  errorRateThreshold: 10,
+};
+
+/** 归一化：阈值接受 0~100 的数字（含小数），非法值回退默认。 */
+export function normalizeMonitorConfig(raw?: Partial<MonitorConfig> | null): MonitorConfig {
+  const n = Number(raw?.errorRateThreshold);
+  return {
+    errorRateThreshold: Number.isFinite(n) && n >= 0 && n <= 100 ? n : DEFAULT_MONITOR_CONFIG.errorRateThreshold,
+  };
+}
+
 /** 黏性会话缓存（学 cpa gateway/cache + routing：TTL 淘汰 + 容量上限，可配置）。 */
 export interface StickyConfig {
   /** 会话 pin 有效期（秒）。超过后该会话重选实例并刷新 pin。默认 300（5 分钟）。 */
@@ -330,6 +352,8 @@ export interface AppConfig {
   sticky: StickyConfig;
   /** 概览状态块窗口（默认 20 格 × 10 分钟） */
   stats: StatsConfig;
+  /** 面板红绿灯口径（错误率阈值等） */
+  monitor: MonitorConfig;
   templates: Record<string, TemplateConfig>;
   instances: InstanceConfig[];
   /** 命名代理池（key = 池名），实例通过 proxyPool 引用 */
@@ -425,6 +449,7 @@ export function loadConfig(): AppConfig {
     testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),
+    monitor: normalizeMonitorConfig(raw.monitor),
     templates,
     instances,
     proxyPools: normalizeProxyPools(raw.proxyPools),

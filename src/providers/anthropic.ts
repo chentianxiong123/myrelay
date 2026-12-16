@@ -1,4 +1,5 @@
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
@@ -125,9 +126,7 @@ export class AnthropicTemplate implements Template {
       const ms = Date.now() - t0;
       if (!resp.ok || !resp.body) {
         record(resp.status, instance.template, undefined, instance.id);
-        const h: Record<string, string> = {};
-        const ct = resp.headers.get("content-type");
-        if (ct) h["content-type"] = ct;
+        const h: Record<string, string> = upstreamHeaders(resp);
         return { status: resp.status, body: resp.body, headers: h };
       }
       // Claude SSE → OpenAI SSE

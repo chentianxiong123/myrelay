@@ -1,4 +1,5 @@
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { fetchVia } from "../net.ts";
 import { record, logSystem } from "../monitor.ts";
@@ -28,9 +29,7 @@ export class OpenAITemplate implements Template {
         method: "POST", headers, body: JSON.stringify({ ...body, model }),
       }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
-      const h: Record<string, string> = {};
-      const ct = resp.headers.get("content-type");
-      if (ct) h["content-type"] = ct;
+      const h: Record<string, string> = upstreamHeaders(resp);
       record(resp.status, instance.template, undefined, instance.id);
       return { status: resp.status, body: resp.body, headers: h };
     } catch (e) {

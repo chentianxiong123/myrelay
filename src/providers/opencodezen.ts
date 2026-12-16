@@ -7,6 +7,7 @@ import { restoreResponseStream } from "../opencode/fingerprint.ts";
 import { netFetch } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -94,9 +95,7 @@ export class OpencodeZenTemplate implements Template {
     log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`,
       identity.sessionID.slice(0, 13), via ? `via=${via.slice(0, 32)}` : "direct");
 
-    const out: Record<string, string> = {};
-    const ct = resp.headers.get("content-type");
-    if (ct) out["content-type"] = ct;
+    const out: Record<string, string> = upstreamHeaders(resp);
 
     // 工具名还原：ToolRenames.resolve() → map.get() 适配
     const renameView = new Map<string, string>();
@@ -142,9 +141,7 @@ export class OpencodeZenTemplate implements Template {
     const ms = Date.now() - t0;
     log(instance.id, model, "embed-status", resp.status, `${(ms / 1000).toFixed(2)}s`, via ? `via=${via.slice(0, 32)}` : "direct");
     record(resp.status, instance.template, undefined, instance.id);
-    const out: Record<string, string> = {};
-    const ct = resp.headers.get("content-type");
-    if (ct) out["content-type"] = ct;
+    const out: Record<string, string> = upstreamHeaders(resp);
     return { status: resp.status, body: resp.body, headers: out };
   }
 }

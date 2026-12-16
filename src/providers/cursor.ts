@@ -2,6 +2,7 @@ import { cursorStreamToChat, chatReqToCursor } from "../protocols/cursor.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -74,9 +75,7 @@ export class CursorTemplate implements Template {
       const ms = Date.now() - t0;
       log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
       record(resp.status, instance.template, resp.status === 403 ? "risk_control" : undefined, instance.id);
-      const out: Record<string, string> = {};
-      const ct = resp.headers.get("content-type");
-      if (ct) out["content-type"] = ct;
+      const out: Record<string, string> = upstreamHeaders(resp);
       if (resp.status === 403) {
         // 风控：换出口（代理池轮换）是唯一有效对策，这里如实透传
         return {

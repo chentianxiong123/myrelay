@@ -1,6 +1,7 @@
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -81,11 +82,9 @@ export class DuMateTemplate implements Template {
       }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
       log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
-      const out: Record<string, string> = {};
+      const out: Record<string, string> = upstreamHeaders(resp);
       const real = resp.headers.get("x-dumate-gw-realmodel");
       if (real) out["x-dumate-gw-realmodel"] = real; // 真实后端模型，透传给上层观察
-      const ct = resp.headers.get("content-type");
-      if (ct) out["content-type"] = ct;
 
       if (resp.status >= 400) {
         // 只有错误响应才读克隆体做判据匹配；2xx 流式响应绝不能碰，否则会被缓冲成整段返回

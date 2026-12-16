@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -146,9 +147,7 @@ export class CodeBuddyTemplate implements Template {
       const ms = Date.now() - t0;
       log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
 
-      const out: Record<string, string> = {};
-      const ct = resp.headers.get("content-type");
-      if (ct) out["content-type"] = ct;
+      const out: Record<string, string> = upstreamHeaders(resp);
 
       if (resp.status >= 400) {
         const text = (await resp.clone().text().catch(() => "")).slice(0, 400);

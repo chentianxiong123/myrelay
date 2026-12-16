@@ -13,6 +13,25 @@ export interface ChatResult {
 }
 
 /**
+ * 从上游响应里挑出值得透传给下游的头。
+ *
+ * 各 provider 原来都各写一遍「取 content-type，没有就不放」，
+ * 这里统一，顺便把 `Retry-After` 带出来 —— 上游的限流/过载窗口是真实信息，
+ * 丢掉它只能给下游一个拍脑袋的固定值（30 秒），下游据此退避就可能撞上仍在冷却的上游。
+ *
+ * 只挑白名单里的头：上游的头不整体透传，避免泄露内部信息或产生非法头名。
+ */
+export function upstreamHeaders(resp: Response): Record<string, string> {
+  const out: Record<string, string> = {};
+  const ct = resp.headers.get("content-type");
+  if (ct) out["content-type"] = ct;
+  // Retry-After：上游给的退避秒数。两种写法都要认（秒数 / HTTP 日期）。
+  const retryAfter = resp.headers.get("retry-after");
+  if (retryAfter) out["retry-after"] = retryAfter;
+  return out;
+}
+
+/**
  * 模板接口 —— 一种供应商的"怎么转发"逻辑。
  * 同一模板可被多个实例复用；chat 时传入具体实例（带它自己的 proxy/key）。
  *

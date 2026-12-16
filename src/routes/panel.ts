@@ -21,9 +21,9 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules } from "../config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig } from "../config.ts";
 import type { AppConfig } from "../config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem } from "../monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig, configureMonitor } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
 import { checkUpgrade } from "../upgrade.ts";
 import { probeUpstream } from "../probe.ts";
@@ -146,6 +146,25 @@ export interface PanelDeps {
  * 处理 /api/* 面板路由。
  * 返回 null = 这个 path 不是面板端点，交给上层继续匹配。
  */
+/**
+ * 按 id 找到要改的实例目标。
+ *
+ * 新格式：raw.instances 里 id 相同的那个。
+ * 旧格式（只有 providers、没有 instances）：providers 的键是模板名，加载时转成
+ * id = `${name}-default` 的实例（见 config.ts 的 loadConfig），所以按这个约定反查。
+ *
+ * 找不到就返回 null —— 绝不拿「第一个」凑数：那样传一个不存在的 id 会改到
+ * 别人身上，且不会报错。
+ */
+export function findInstanceTarget(raw: any, id: string): { target: any; isLegacy: boolean } | null {
+  const inst = (Array.isArray(raw?.instances) ? raw.instances : []).find((i: any) => i?.id === id);
+  if (inst) return { target: inst, isLegacy: false };
+  const legacyName = id.endsWith("-default") ? id.slice(0, -"-default".length) : id;
+  const legacy = raw?.providers?.[legacyName];
+  if (legacy && typeof legacy === "object") return { target: legacy, isLegacy: true };
+  return null;
+}
+
 export async function handlePanel(req: Request, path: string, url: URL, deps: PanelDeps): Promise<Response | null> {
   // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
   if (path === "/api/stats/summary") return json(200, getOverview());
@@ -248,6 +267,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         cooldownRules: deps.cfg().cooldownRules ?? [],
         sticky: deps.cfg().sticky,
         stats: getStatsConfig(),
+        monitor: getMonitorConfig(),
       },
       testPrompt: deps.cfg().testPrompt ?? "",
       models: deps.router().modelList(),       // /v1/models（含默认模板的裸名别名）
@@ -949,9 +969,32 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
       raw.stats = stats;
       writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
-      deps.cfg().stats = { ...stats };
+      // 走 setCfg 换掉整个配置对象，而不是就地改 deps.cfg() 返回的那个对象 ——
+      // 后者绕过了替换语义（其它持有者还握着旧对象），且与本文件其它改配置的接口不一致。
+      deps.setCfg({ ...deps.cfg(), stats: { ...stats } });
       configureStats(stats);
       return json(200, { ok: true, stats, note: "已写入 config.json 并立即生效" });
+    } catch (e) {
+      return json(500, { error: String(e).slice(0, 120) });
+    }
+  }
+
+
+  if (req.method === "POST" && path === "/api/settings/monitor") {
+    // 面板红绿灯口径（错误率阈值）：写 config.json，并立即生效
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const monitor = normalizeMonitorConfig({
+      errorRateThreshold: body.errorRateThreshold,
+    });
+    const cfgPath = join(projectRoot(), "config.json");
+    try {
+      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      raw.monitor = monitor;
+      writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+      deps.setCfg({ ...deps.cfg(), monitor: { ...monitor } });
+      configureMonitor(monitor);
+      return json(200, { ok: true, monitor, note: "已写入 config.json 并立即生效" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -1025,21 +1068,20 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try {
       const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
       const id = String(body.id ?? "");
-      const inst = (raw.instances ?? []).find((i: any) => i.id === id);
-      // 兼容旧 config（没 instances 时改 providers）
-      const target = inst ?? Object.values(raw.providers ?? {}).find((p: any) => true);
-      if (!target) return json(404, { error: `unknown instance: ${id}` });
+      const found = findInstanceTarget(raw, id);
+      if (!found) return json(404, { error: `unknown instance: ${id}` });
+      const { target, isLegacy } = found;
       if (body.name !== undefined) target.name = String(body.name).trim();
       if (body.proxy !== undefined) target.proxy = String(body.proxy);
       if (body.proxyPool !== undefined) target.proxyPool = String(body.proxyPool).trim();
-                if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
+      if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
       if (body.ipFamily !== undefined) {
         const v = String(body.ipFamily);
         target.ipFamily = v === "ipv4" || v === "ipv6" ? v : "auto";
       }
       if (body.apiKey !== undefined) {
         // 传空串 = 清空密钥（用户明确留空）
-        if (inst) target.apiKey = String(body.apiKey); else target.api_key = String(body.apiKey);
+        if (isLegacy) target.api_key = String(body.apiKey); else target.apiKey = String(body.apiKey);
       }
       if (body.enabled !== undefined) target.enabled = !!body.enabled;
       // 模板声明的任意额外凭据字段（realm/cosy/deviceId/cookie/ cx/instances...）都允许写；

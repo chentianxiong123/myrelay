@@ -5,8 +5,8 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot, normalizeLogLevel } from "./config.ts";
-import type { StatsConfig, LogLevel } from "./config.ts";
+import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot, normalizeLogLevel, normalizeMonitorConfig, DEFAULT_MONITOR_CONFIG } from "./config.ts";
+import type { StatsConfig, LogLevel, MonitorConfig } from "./config.ts";
 
 export interface Overview {
   total_requests: number;
@@ -91,6 +91,18 @@ let statsConfig: ResolvedStatsConfig = {
   ...DEFAULT_STATS_CONFIG,
   blockMs: DEFAULT_STATS_CONFIG.blockMinutes * 60 * 1000,
 };
+
+/** 面板红绿灯口径（错误率阈值）。启动时从 config 注入。 */
+let monitorConfig: MonitorConfig = { ...DEFAULT_MONITOR_CONFIG };
+
+/** 应用 config.json 的 monitor 配置（红绿灯口径）。 */
+export function configureMonitor(config?: Partial<MonitorConfig> | null): void {
+  monitorConfig = normalizeMonitorConfig(config);
+}
+
+export function getMonitorConfig(): MonitorConfig {
+  return { ...monitorConfig };
+}
 
 /** 启动时应用 config.json 的 stats 配置。只改格数可保留旧桶；改时间粒度则不能沿用旧桶。 */
 export function configureStats(config?: Partial<StatsConfig> | null): void {
@@ -318,11 +330,12 @@ export function getStatusBlocks(): StatusBlock[] {
   return out;
 }
 
-/** 按供应商聚合（cpa 规则：error_rate>10% 红，>0% 黄，=0% 绿） */
+/** 按供应商聚合（cpa 规则：错误率超阈值红，>0% 黄，=0% 绿；阈值见 config.monitor.errorRateThreshold） */
 export function getProviderStats(): ProviderStat[] {
   return [...byProvider.entries()].map(([name, s]) => {
     const errorRate = s.total ? Math.round((s.errors / s.total) * 10000) / 100 : 0;
-    const status: ProviderStat["status"] = errorRate > 10 ? "error" : errorRate > 0 ? "cooldown" : "healthy";
+    const status: ProviderStat["status"] =
+      errorRate > monitorConfig.errorRateThreshold ? "error" : errorRate > 0 ? "cooldown" : "healthy";
     return { name, status, total_requests: s.total, error_rate: errorRate, errors: s.errors };
   }).sort((a, b) => b.total_requests - a.total_requests);
 }
@@ -333,7 +346,9 @@ export function getInstanceStats(): InstanceStat[] {
     const total = s.success + s.failure;
     const errorRate = total ? Math.round((s.failure / total) * 10000) / 100 : 0;
     const status: InstanceStat["status"] =
-      total === 0 ? "idle" : errorRate > 10 ? "error" : errorRate > 0 ? "degraded" : "healthy";
+      total === 0 ? "idle"
+        : errorRate > monitorConfig.errorRateThreshold ? "error"
+        : errorRate > 0 ? "degraded" : "healthy";
     return { id, template: s.template, success: s.success, failure: s.failure, total, error_rate: errorRate, status };
   }).sort((a, b) => b.total - a.total);
 }
@@ -344,6 +359,8 @@ export function resetMonitor(): void {
   byProvider.clear();
   byInstance.clear();
   blocks.clear();
+  // 口径也回到默认：否则测试里改过的阈值会漏到后面的用例
+  monitorConfig = { ...DEFAULT_MONITOR_CONFIG };
 }
 
 /** 彻底清空（内存 + 磁盘），面板“重置统计”用 */
