@@ -21,6 +21,7 @@ import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "../protoco
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "../protocols/responses.ts";
 import { SEARCH_PROVIDERS } from "../search/index.ts";
 import { json } from "../http.ts";
+import { readSseEventsFrom } from "../protocols/sse.ts";
 
 /** 聚合搜索的结果形状（server.ts 里 runSearch 的返回） */
 export interface SearchRunResult {
@@ -229,7 +230,6 @@ async function aggregateSSE(stream: ReadableStream<Uint8Array>): Promise<any> {
   const reader = stream.getReader();
 
   // 先读第一块判断：上游可能直接回非流式 JSON（当内部请求 stream:false 时）
-  let first = "";
   const firstChunk = await reader.read();
   const firstText = firstChunk.done ? "" : dec.decode(firstChunk.value, { stream: true });
   const trimmed = firstText.trimStart();
@@ -245,7 +245,6 @@ try { reader.releaseLock(); } catch {}
 try { return JSON.parse(all); } catch { return { choices: [] }; }
   }
 
-  let buf = firstText;
   let content = "";
   let finish: string | null = null;
   const toolCalls: any[] = [];
@@ -253,33 +252,22 @@ try { return JSON.parse(all); } catch { return { choices: [] }; }
   let id = `chatcmpl-${Date.now().toString(36)}`;
   let model = "";
 
-  while (true) {
-const { done, value } = await reader.read();
-if (done) break;
-buf += dec.decode(value, { stream: true });
-const lines = buf.split("\n");
-buf = lines.pop() ?? "";
-for (const line of lines) {
-  const t = line.trim();
-  if (!t.startsWith("data:")) continue;
-  const data = t.slice(5).trim();
-  if (!data || data === "[DONE]") continue;
-  let ev: any;
-  try { ev = JSON.parse(data); } catch { continue; }
-  if (ev.id) id = ev.id;
-  if (ev.model) model = ev.model;
-  if (ev.usage) usage = ev.usage;
-  const ch = ev.choices?.[0];
-  if (!ch) continue;
-  if (ch.delta?.content) content += ch.delta.content;
-  for (const tc of ch.delta?.tool_calls ?? []) {
-    const idx = tc.index ?? 0;
-    if (!toolCalls[idx]) toolCalls[idx] = { id: tc.id, type: "function", function: { name: tc.function?.name ?? "", arguments: "" } };
-    if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
-  }
-  if (ch.finish_reason) finish = ch.finish_reason;
-}
-  }
+  // 首块（firstText）已在上面读过：先把它里的事件解析掉，
+  // 后续块交给公共解析器接着读。
+  await readSseEventsFrom(reader, firstText, (ev: any) => {
+    if (ev.id) id = ev.id;
+    if (ev.model) model = ev.model;
+    if (ev.usage) usage = ev.usage;
+    const ch = ev.choices?.[0];
+    if (!ch) return;
+    if (ch.delta?.content) content += ch.delta.content;
+    for (const tc of ch.delta?.tool_calls ?? []) {
+      const idx = tc.index ?? 0;
+      if (!toolCalls[idx]) toolCalls[idx] = { id: tc.id, type: "function", function: { name: tc.function?.name ?? "", arguments: "" } };
+      if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments;
+    }
+    if (ch.finish_reason) finish = ch.finish_reason;
+  });
 
   const message: any = { role: "assistant", content: content || null };
   const calls = toolCalls.filter(Boolean);
