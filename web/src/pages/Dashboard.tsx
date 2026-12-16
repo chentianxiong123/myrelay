@@ -1,5 +1,5 @@
 import { useApp } from '@/ThemeProvider'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +16,11 @@ import type { ConfigResponse, ProviderStat, StatusBlocksResponse, StatsSummary }
 import { formatHeadline, toneForSuccessRate, verdictFor, windowLabel } from '@/lib/dashboard'
 
 type ProviderStatus = ProviderStat['status'] | 'idle'
+
+/** 快数据刷新间隔（毫秒）：stats 三个端点合计 ~110 字节，5 秒一次很便宜。 */
+const STATS_POLL_MS = 5000
+/** 慢数据（/api/config，~80 KB）两次取之间的最小间隔：配置几乎不变，不值得频繁拉。 */
+const CONFIG_MAX_AGE_MS = 60_000
 
 interface FleetRow {
   id: string
@@ -70,23 +75,57 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
   const [cfg, setCfg] = useState<ConfigResponse | null>(null)
   const [error, setError] = useState('')
 
-  const load = () => Promise.all([
-    api.getStats(),
-    api.getProviderStats(),
-    api.getBlocks(),
-    api.getConfig(),
-  ]).then(([s, p, b, c]) => {
-    setSummary(s)
-    setProviders(p)
-    setBlocksResp(b)
-    setCfg(c)
-    setError('')
-  }).catch(e => setError(`加载失败：${e.message}`))
+  /** 最近一次取 /api/config 的时刻（用于新鲜度判断） */
+  const configAt = useRef(0)
+
+  /** 快数据：三个端点加起来 ~110 字节，5 秒一次很便宜 —— 「实时」徽章靠它。 */
+  const loadStats = () => {
+    // 后台标签页不拉数据（定时器本来就会被浏览器节流，这里再兜一层）
+    if (document.hidden) return
+    Promise.all([api.getStats(), api.getProviderStats(), api.getBlocks()])
+      .then(([s, p, b]) => {
+        setSummary(s)
+        setProviders(p)
+        setBlocksResp(b)
+        setError('')
+      })
+      .catch(e => setError(`加载失败：${e.message}`))
+  }
+
+  /**
+   * 慢数据：/api/config 载荷 ~80 KB（含模型清单），且几乎不变 —— 按需取，不进轮询热循环。
+   * force=true 时无视新鲜度立刻重取（手动刷新用）。
+   */
+  const loadConfig = (force = false) => {
+    if (!force && Date.now() - configAt.current < CONFIG_MAX_AGE_MS) return
+    configAt.current = Date.now()
+    api.getConfig()
+      .then(c => { setCfg(c); setError('') })
+      .catch(e => setError(`加载失败：${e.message}`))
+  }
+
+  /** 全量刷新（首次加载、手动刷新） */
+  const refreshAll = () => {
+    loadStats()
+    loadConfig(true)
+  }
 
   useEffect(() => {
-    load()
-    const timer = setInterval(load, 5000)
+    refreshAll()
+    const timer = setInterval(loadStats, STATS_POLL_MS)
     return () => clearInterval(timer)
+  }, [])
+
+  // 标签页在后台时定时器会被浏览器节流，回到前台先补一次数据
+  // （config 按新鲜度决定要不要重取，不无条件拉 80 KB）。
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      loadStats()
+      loadConfig()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
 
   const blocks = blocksResp?.blocks ?? []
@@ -161,7 +200,7 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (page: 'provide
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <button onClick={() => go('providers')} className="rounded-full bg-gray-100 px-5 py-2 text-sm font-semibold text-gray-900 transition hover:bg-white">{t('管理供应商')}</button>
-            <button onClick={load} className="inline-flex items-center gap-2 rounded-full border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800">
+            <button onClick={refreshAll} className="inline-flex items-center gap-2 rounded-full border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:bg-gray-800">
               <RefreshCw className="h-4 w-4" />{t('刷新')}</button>
           </div>
         </div>
