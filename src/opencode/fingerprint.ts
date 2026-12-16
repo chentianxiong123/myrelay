@@ -12,6 +12,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { readSseLines } from "../protocols/sse.ts";
 
 /**
  * SSE 流上做工具名还原：逐行解析 data: 事件，还原后重新序列化。
@@ -22,29 +23,20 @@ export function restoreResponseStream(
   map: RenameMap | null,
 ): ReadableStream<Uint8Array> | null {
   if (!stream || !map?.size) return stream;
-  const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  let buffer = "";
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      const reader = stream.getReader();
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let nl: number;
-          while ((nl = buffer.indexOf("\n")) !== -1) {
-            const line = buffer.slice(0, nl);
-            buffer = buffer.slice(nl + 1);
-            const out = restoreSseLine(line, map);
-            controller.enqueue(encoder.encode(`${out}\n`));
-          }
-        }
-        if (buffer) controller.enqueue(encoder.encode(restoreSseLine(buffer, map)));
+        // residual: true —— 逐行透传场景下上游最后一行可能没有换行符，
+        // 残余行也要还原后输出（与原实现一致）。
+        await readSseLines(stream, (line, isResidual) => {
+          // 残余行（上游没给结尾换行符）不补 \n —— 与原实现逐字节一致
+          controller.enqueue(encoder.encode(
+            isResidual ? restoreSseLine(line, map) : `${restoreSseLine(line, map)}\n`,
+          ));
+        }, { residual: true });
       } finally {
-        reader.releaseLock();
         controller.close();
       }
     },

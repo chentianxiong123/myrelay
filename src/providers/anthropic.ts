@@ -2,6 +2,7 @@ import type { ChatResult, Template } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
+import { readSseEvents } from "../protocols/sse.ts";
 
 /**
  * Anthropic（Claude）模板 —— 非 OpenAI 格式，需要双向转换：
@@ -146,9 +147,7 @@ export class AnthropicTemplate implements Template {
 /** 把 Claude 的 SSE 事件流翻译成 OpenAI chat.completion.chunk 流 */
 export function claudeToOpenAIStream(upstream: ReadableStream<Uint8Array>, model: string): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
-  const dec = new TextDecoder();
   const id = `chatcmpl-${Date.now().toString(36)}`;
-  let buf = "";
   let started = false;
   let finished = false;
   let sawToolUse = false;
@@ -163,85 +162,70 @@ export function claudeToOpenAIStream(upstream: ReadableStream<Uint8Array>, model
 
   return new ReadableStream<Uint8Array>({
     async start(ctrl) {
-      const reader = upstream.getReader();
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            const t = line.trim();
-            if (!t.startsWith("data:")) continue;
-            const data = t.slice(5).trim();
-            if (!data || data === "[DONE]") continue;
-            let ev: any;
-            try { ev = JSON.parse(data); } catch { continue; }
+        await readSseEvents(upstream, (ev: any) => {
 
-            switch (ev.type) {
-              case "message_start": {
-                if (!started) {
-                  started = true;
-                  emit(ctrl, chunk({ role: "assistant", content: "" }));
-                }
-                break;
+          switch (ev.type) {
+            case "message_start": {
+              if (!started) {
+                started = true;
+                emit(ctrl, chunk({ role: "assistant", content: "" }));
               }
-              case "content_block_start": {
-                const cb = ev.content_block;
-                if (cb?.type === "tool_use") {
-                  sawToolUse = true;
-                  emit(ctrl, chunk({
-                    tool_calls: [{
-                      index: ev.index ?? 0, id: cb.id, type: "function",
-                      function: { name: cb.name, arguments: "" },
-                    }],
-                  }));
-                } else if (cb?.type === "text" && cb.text) {
-                  emit(ctrl, chunk({ content: cb.text }));
-                }
-                break;
+              break;
+            }
+            case "content_block_start": {
+              const cb = ev.content_block;
+              if (cb?.type === "tool_use") {
+                sawToolUse = true;
+                emit(ctrl, chunk({
+                  tool_calls: [{
+                    index: ev.index ?? 0, id: cb.id, type: "function",
+                    function: { name: cb.name, arguments: "" },
+                  }],
+                }));
+              } else if (cb?.type === "text" && cb.text) {
+                emit(ctrl, chunk({ content: cb.text }));
               }
-              case "content_block_delta": {
-                const d = ev.delta;
-                if (d?.type === "text_delta" && d.text) {
-                  emit(ctrl, chunk({ content: d.text }));
-                } else if (d?.type === "input_json_delta" && d.partial_json) {
-                  emit(ctrl, chunk({
-                    tool_calls: [{ index: ev.index ?? 0, function: { arguments: d.partial_json } }],
-                  }));
-                }
-                break;
+              break;
+            }
+            case "content_block_delta": {
+              const d = ev.delta;
+              if (d?.type === "text_delta" && d.text) {
+                emit(ctrl, chunk({ content: d.text }));
+              } else if (d?.type === "input_json_delta" && d.partial_json) {
+                emit(ctrl, chunk({
+                  tool_calls: [{ index: ev.index ?? 0, function: { arguments: d.partial_json } }],
+                }));
               }
-              case "content_block_stop":
-                break;
-              case "message_delta": {
-                const stop = ev.delta?.stop_reason;
-                if (stop) {
-                  finished = true;
-                  emit(ctrl, chunk({}, mapFinish(stop)));
-                }
-                break;
-              }
-              case "message_stop": {
-                if (!finished) emit(ctrl, chunk({}, sawToolUse ? "tool_calls" : "stop"));
-                ctrl.enqueue(enc.encode("data: [DONE]\n\n"));
+              break;
+            }
+            case "content_block_stop":
+              break;
+            case "message_delta": {
+              const stop = ev.delta?.stop_reason;
+              if (stop) {
                 finished = true;
-                break;
+                emit(ctrl, chunk({}, mapFinish(stop)));
               }
-              case "error": {
-                emit(ctrl, { error: { message: ev.error?.message ?? "upstream error", type: "upstream_error" } });
-                ctrl.enqueue(enc.encode("data: [DONE]\n\n"));
-                finished = true;
-                break;
-              }
+              break;
+            }
+            case "message_stop": {
+              if (!finished) emit(ctrl, chunk({}, sawToolUse ? "tool_calls" : "stop"));
+              ctrl.enqueue(enc.encode("data: [DONE]\n\n"));
+              finished = true;
+              break;
+            }
+            case "error": {
+              emit(ctrl, { error: { message: ev.error?.message ?? "upstream error", type: "upstream_error" } });
+              ctrl.enqueue(enc.encode("data: [DONE]\n\n"));
+              finished = true;
+              break;
             }
           }
-        }
+        });
       } catch (e) {
         try { emit(ctrl, { error: { message: String(e).slice(0, 200), type: "stream_error" } }); } catch {}
       } finally {
-        try { reader.releaseLock(); } catch {}
         try { ctrl.close(); } catch {}
       }
     },

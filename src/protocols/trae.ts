@@ -1,4 +1,5 @@
 /** Trae llm_raw_chat 协议适配（chat/completions ↔ Trae SSE）。 */
+import { readSseFields } from "./sse.ts";
 // ---------------------------------------------------------------------------
 // Trae（trae-api-cn.mchost.guru 国内版 / core-normal.traeapi.us 国际版）
 //
@@ -64,12 +65,8 @@ export function chatReqToTrae(req: Record<string, any>, model: string): Record<s
 
 /** Trae SSE → OpenAI chat.completion.chunk 流 */
 export function traeStreamToChat(upstream: ReadableStream<Uint8Array>, model: string): ReadableStream<Uint8Array> {
-  const dec = new TextDecoder();
   const enc = new TextEncoder();
   const id = `chatcmpl_${Date.now().toString(36)}`;
-  let buf = "";
-  let evName = "";
-  let dataLines: string[] = [];
   let started = false;
   let usage: any;
   let reasoning = "";
@@ -80,6 +77,8 @@ export function traeStreamToChat(upstream: ReadableStream<Uint8Array>, model: st
         ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta, finish_reason: finish }], usage: u ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } })}\n\n`));
       };
       const ensureStart = () => { if (started) return; started = true; send({ role: "assistant", content: "" }); };
+
+      let evName = "";   // 上一个 SSE 事件名（公共层解析出来，逐事件回填）
 
       const dispatch = (raw: string) => {
         if (raw.trim() === "[DONE]") { ensureStart(); send({}, "stop", usage); return; }
@@ -100,31 +99,11 @@ export function traeStreamToChat(upstream: ReadableStream<Uint8Array>, model: st
         }
       };
 
-      const reader = upstream.getReader();
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            const t = line.trim();
-            if (!t) {
-              if (dataLines.length) { dispatch(dataLines.join("\n")); evName = ""; dataLines = []; }
-              continue;
-            }
-            if (t.startsWith(":")) continue;            // 注释/心跳行
-            const i = t.indexOf(":");
-            const field = i === -1 ? t : t.slice(0, i).trim();
-            let value = i === -1 ? "" : t.slice(i + 1);
-            if (value.startsWith(" ")) value = value.slice(1);
-            if (field === "event") evName = value.trim();
-            else if (field === "data") dataLines.push(value);
-            // id / retry 与协议无关，忽略
-          }
-        }
-        if (dataLines.length) { dispatch(dataLines.join("\n")); dataLines = []; }
+        await readSseFields(upstream, ({ event, data }) => {
+          evName = event;
+          dispatch(data);
+        });
         if (reasoning) send({ reasoning_content: reasoning });
         if (!started) ensureStart();
         send({}, "stop", usage);
@@ -132,7 +111,6 @@ export function traeStreamToChat(upstream: ReadableStream<Uint8Array>, model: st
         try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`)); } catch {}
       } finally {
         try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch {}
-        try { reader.releaseLock(); } catch {}
         try { ctrl.close(); } catch {}
       }
     },

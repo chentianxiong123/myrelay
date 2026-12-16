@@ -1,6 +1,7 @@
 /** Qoder agent_chat_generation 协议适配（chat/completions ↔ Qoder 双层信封 SSE）。 */
 import { randomUUID } from "node:crypto";
 import { cursorText } from "./cursor.ts";
+import { readSseLines, sseData } from "./sse.ts";
 // ---------------------------------------------------------------------------
 // Qoder（gateway.qoder.com.cn 国内版 / api1.qoder.sh 国际版）
 //
@@ -79,10 +80,8 @@ export function chatReqToQoder(req: Record<string, any>, model: string): Record<
 
 /** Qoder 双层信封 SSE → OpenAI chat.completion.chunk 流 */
 export function qoderStreamToChat(upstream: ReadableStream<Uint8Array>, model: string): ReadableStream<Uint8Array> {
-  const dec = new TextDecoder();
   const enc = new TextEncoder();
   const id = `chatcmpl_${Date.now().toString(36)}`;
-  let buf = "";
   let started = false;
   let usage: any;
   let finished = false;
@@ -117,25 +116,16 @@ export function qoderStreamToChat(upstream: ReadableStream<Uint8Array>, model: s
         if (c.finish_reason) { ensureStart(); send({}, c.finish_reason, usage); finished = true; }
       };
 
-      const reader = upstream.getReader();
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            const t = line.trim();
-            if (t.startsWith("data:")) dispatch(t.slice(5).trim());
-          }
-        }
+        await readSseLines(upstream, (line) => {
+          const payload = sseData(line);
+          if (payload !== null) dispatch(payload);
+        });
         if (!finished) { ensureStart(); send({}, "stop", usage); }
       } catch (e) {
         try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`)); } catch {}
       } finally {
         try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch {}
-        try { reader.releaseLock(); } catch {}
         try { ctrl.close(); } catch {}
       }
     },

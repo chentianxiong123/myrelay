@@ -1,5 +1,6 @@
 /** Cursor /api/chat 协议适配（chat/completions ↔ Cursor SSE）。 */
 import { randomHex } from "../crypto/cosy.ts";
+import { readSseLines, sseData } from "./sse.ts";
 // ---------------------------------------------------------------------------
 // Cursor（cursor.com/api/chat，匿名 Web 端点，无 Authorization）
 //
@@ -51,10 +52,8 @@ export function chatReqToCursor(req: Record<string, any>, model: string): Record
 
 /** Cursor SSE → OpenAI chat.completion.chunk 流 */
 export function cursorStreamToChat(upstream: ReadableStream<Uint8Array>, model: string): ReadableStream<Uint8Array> {
-  const dec = new TextDecoder();
   const enc = new TextEncoder();
   const id = `chatcmpl_${Date.now().toString(36)}`;
-  let buf = "";
   let started = false;
   let usage: any;
   let failed = "";
@@ -80,19 +79,11 @@ export function cursorStreamToChat(upstream: ReadableStream<Uint8Array>, model: 
         if (typeof d.delta === "string" && d.delta.length) { ensureStart(); send({ content: d.delta }); }
       };
 
-      const reader = upstream.getReader();
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            const t = line.trim();
-            if (t.startsWith("data: ")) dispatch(t.slice(6).trim());
-          }
-        }
+        await readSseLines(upstream, (line) => {
+          const payload = sseData(line);
+          if (payload !== null) dispatch(payload);
+        });
         if (failed) { ensureStart(); send({}, "error"); }
         if (!started) ensureStart();
         send({}, "stop", usage);
@@ -100,7 +91,6 @@ export function cursorStreamToChat(upstream: ReadableStream<Uint8Array>, model: 
         try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`)); } catch {}
       } finally {
         try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch {}
-        try { reader.releaseLock(); } catch {}
         try { ctrl.close(); } catch {}
       }
     },
