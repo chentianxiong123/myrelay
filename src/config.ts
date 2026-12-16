@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -364,6 +364,47 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export function projectRoot(): string {
   return ROOT;
+}
+
+/** config.json 的绝对路径。 */
+export function configPath(): string {
+  return join(ROOT, "config.json");
+}
+
+/**
+ * 读 config.json 原文（不做任何归一化 —— 调用方往往要原样改几个字段再写回）。
+ *
+ * 与 loadJson 的区别：loadJson 读的是任意 json 文件且失败时给兜底值；
+ * 这里是专门读 config.json，读不出来就让异常抛出去（调用方通常要返回 500）。
+ */
+export function readConfigFile(): any {
+  return JSON.parse(readFileSync(configPath(), "utf8"));
+}
+
+/**
+ * 原子写 config.json（或指定的其它 json 文件）。
+ *
+ * 直接 writeFileSync 会先把目标文件截断，再写内容 —— 中途进程被杀或磁盘写满，
+ * config.json 就停在半截 JSON 上。这个文件存着全部密钥与实例配置，损坏等于全丢。
+ *
+ * 改成：先写同目录的临时文件，写完再 rename 覆盖。同一文件系统内的 rename 是
+ * 原子操作，读者要么看到旧的完整文件，要么看到新的完整文件，不会看到半截。
+ * 临时文件必须与目标同目录 —— 跨文件系统 rename 会失败。
+ *
+ * @param raw   要写的对象（按 2 空格缩进序列化）
+ * @param path  目标路径，默认 config.json
+ */
+export function writeConfigFile(raw: unknown, path?: string): void {
+  const target = path ?? configPath();
+  const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    writeFileSync(tmp, JSON.stringify(raw, null, 2));
+    renameSync(tmp, target);
+  } catch (e) {
+    // 写失败就清掉临时文件，别留垃圾在项目目录里
+    try { unlinkSync(tmp); } catch { /* ignore */ }
+    throw e;
+  }
 }
 
 export function loadJson<T>(name: string, fallback: T): T {

@@ -64,11 +64,8 @@ async function writeTokenToInstance(
   token: string,
   extra: Record<string, any> = {},
 ): Promise<void> {
-  const { projectRoot } = await import("../config.ts");
-  const { readFileSync, writeFileSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const cfgPath = join(projectRoot(), "config.json");
-  const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+  const { readConfigFile, writeConfigFile } = await import("../config.ts");
+  const raw = readConfigFile();
   const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
   if (!inst) throw new Error(`找不到实例 ${instanceId}`);
   inst.apiKey = token;
@@ -78,7 +75,7 @@ async function writeTokenToInstance(
   for (const [k, v] of Object.entries(extra.extra ?? {})) {
     if (v !== undefined && v !== null) inst[k] = v;
   }
-  writeFileSync(cfgPath, JSON.stringify(raw, null, 2));
+  writeConfigFile(raw);
 }
 
 async function oauthStartAction(provider: string, body: Record<string, any>) {
