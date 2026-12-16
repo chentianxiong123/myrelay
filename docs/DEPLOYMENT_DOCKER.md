@@ -1,7 +1,6 @@
-# Docker 部署（参考）
+# Docker 部署
 
-> **标注：本方案未在容器环境实测，仅供参考。**
-> 原理可靠 —— myrelay 只依赖 Bun（自带 fetch / TLS），用官方 `oven/bun:1` 镜像即可跑；
+> myrelay 只依赖 Bun（自带 fetch / TLS），用官方 `oven/bun:1` 镜像即可跑；
 > `config.json`（含密钥）通过卷挂载进容器，**绝不进镜像 / 仓库**。
 
 ## 仓库文件
