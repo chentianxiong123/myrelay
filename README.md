@@ -239,6 +239,8 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 - **`docs/DEPLOYMENT.md` / `docs/DEPLOYMENT_DOCKER.md`**：部署与容器化说明。
 - **`test/`**：17 个测试文件 / 238 个用例，`bun test test/`。
 
+- **`AGENTS.md`**：面向 AI 编码代理的项目手册（命令 / 目录 / 约定 / 验证）。
+
 ## 说明
 
 仅供学习与自用。请遵守各上游服务条款；免费额度有风控，密钥与出口请勿外泄。
