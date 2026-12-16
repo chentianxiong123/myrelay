@@ -9,6 +9,7 @@
  *   GET  /api/config         模板与实例（含搜索供应商合成模板）
  *   GET  /api/proxy-pools    代理池列表
  *   GET  /api/logs           日志读取（requests / system）
+ *   POST /api/backup        触发备份（config.json + logs -> backup/）
  *   POST /api/login /logout /panel-auth    面板登录
  *   POST /api/config/*       改配置（日志等级、绑定、冷却规则…）
  *   POST /api/instance/*     实例增删改 / 解除隔离
@@ -19,8 +20,9 @@
  * 面板登录校验不在这里 —— server.ts 在所有 /api/* 之前统一拦截。
  */
 
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { join, extname } from "node:path";
+import { spawnSync } from "node:child_process";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig } from "../monitor.ts";
@@ -164,6 +166,17 @@ export function findInstanceTarget(raw: any, id: string): { target: any; isLegac
 }
 
 export async function handlePanel(req: Request, path: string, url: URL, deps: PanelDeps): Promise<Response | null> {
+  // ---- ops: trigger backup (config.json + logs -> backup/) ----
+  if (req.method === "POST" && path === "/api/backup") {
+    const ts = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+    const backupDir = join(projectRoot(), "backup");
+    mkdirSync(backupDir, { recursive: true });
+    const out = join(backupDir, `myrelay-${ts}.tgz`);
+    const r = spawnSync("tar", ["czf", out, "config.json", "logs/"], { cwd: projectRoot() });
+    if (r.status !== 0) return json(500, { error: "backup failed" });
+    return json(200, { file: out });
+  }
+
   // ---- 面板 API（cpa 式实时监控：概览 + 趋势 + 实例红绿）----
   if (path === "/api/stats/summary") return json(200, getOverview());
 

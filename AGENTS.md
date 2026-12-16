@@ -16,6 +16,7 @@
 | `bun run test` | 测试（`bun test test/`，238 用例） |
 | `bun run build:web` | 前端构建（`cd web && bun run build`） |
 | `scripts/*.sh` | 运维（start/stop/restart/build/deploy/backup/healthcheck/logs） |
+| `bun run myrelay <cmd>` | 运维 CLI（status/health/logs/config get|set/backup/restart/version） |
 
 ## 目录
 
