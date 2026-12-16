@@ -20,8 +20,15 @@ description: 运维 myrelay 服务。当需要查看 / 重启 / 备份 / 修改�
 | `health` | 健康检查 |
 | `start` / `stop` / `restart` | 服务控制（优先 supervisor） |
 | `logs <type> [n]` | 日志（system / requests / errors / runtime） |
-| `config get <key>` | 读配置（点路径，如 `port`、`panelLogin`） |
-| `config set <key> <val>` | 写配置（重启生效） |
+| `config get <key>` | 读配置（点路径，如 `port`、`instances.0.id`） |
+| `config set <key> <val>` | 写配置（JSON 值，服务热重载生效） |
+| `config show` | 完整配置（密钥脱敏） |
+| `config path` | config.json 路径 |
+| `instances list` | 实例列表（id/模板/启用/出口） |
+| `instances enable\|disable <id>` | 启用 / 禁用实例 |
+| `pools list` | 代理池列表 |
+| `settings` | 全局设置查看 |
+| `settings set <k> <v>` | 改全局设置（热重载生效） |
 | `backup` | 备份 config.json + logs 到 `backup/` |
 | `version` | 版本 + git hash |
 
