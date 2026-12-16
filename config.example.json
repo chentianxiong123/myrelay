@@ -11,25 +11,41 @@
   "cooldownRules": [
     {
       "name": "无效密钥永久隔离",
-      "status": [401, 403],
-      "keywords": ["invalid_api_key", "unauthorized", "invalid token"],
+      "status": [
+        401,
+        403
+      ],
+      "keywords": [
+        "invalid_api_key",
+        "unauthorized",
+        "invalid token"
+      ],
       "action": "ban"
     },
     {
       "name": "额度耗尽长冷却",
-      "keywords": ["insufficient balance", "quota exceeded", "insufficient_quota"],
+      "keywords": [
+        "insufficient balance",
+        "quota exceeded",
+        "insufficient_quota"
+      ],
       "cooldownMs": 3600000,
       "strategy": "fixed"
     },
     {
       "name": "限流短冷却",
-      "status": [429],
+      "status": [
+        429
+      ],
       "cooldownMs": 120000,
       "strategy": "fixed"
     },
     {
       "name": "出口连续失败 → 长冷却",
-      "status": [502, 503],
+      "status": [
+        502,
+        503
+      ],
       "minFails": 3,
       "cooldownMs": 600000,
       "strategy": "fixed"
@@ -797,5 +813,9 @@
       "name": "百度搭子 DuMate",
       "enabled": false
     }
-  ]
+  ],
+  "ech": {
+    "curlPath": "/usr/local/bin/curl-ech",
+    "dohUrl": "https://edge.1molchuan.top/linuxdo"
+  }
 }

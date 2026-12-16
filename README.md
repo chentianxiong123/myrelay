@@ -48,6 +48,7 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 ## 部署与运维
 
 - **[部署讲解](./docs/DEPLOYMENT.md)**：安装 → 配置 `config.json` → 构建前端 → supervisor 守护 → 升级 / 备份 / 排障。
+- **[ECH 直连出口](./docs/ECH.md)**：出口标记 `ech`、`config.ech` 配置、curl-ech 依赖。
 - **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`，含镜像构建与卷挂载说明。
 - **`scripts/` 运维脚本**（全部 `bash`，可执行）：
 
