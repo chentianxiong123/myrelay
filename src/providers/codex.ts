@@ -2,6 +2,7 @@ import { chatReqToResponses, responsesResToChat, responsesStreamToChat } from ".
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -45,9 +46,7 @@ export class CodexTemplate implements Template {
         method: "POST", headers, body: JSON.stringify(req),
       }, instance.proxy || "", { noProxy: instance.noProxy, ipFamily: instance.ipFamily });
       const ms = Date.now() - t0;
-      const out: Record<string, string> = {};
-      const ct = resp.headers.get("content-type");
-      if (ct) out["content-type"] = ct;
+      const out: Record<string, string> = upstreamHeaders(resp);
 
       if (req.stream === true && resp.body) {
         record(resp.status, instance.template, undefined, instance.id);

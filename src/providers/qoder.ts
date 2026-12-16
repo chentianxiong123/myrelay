@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -135,9 +136,7 @@ export class QoderTemplate implements Template {
         const ms = Date.now() - t0;
         log(instance.id, model, "cosy", "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
         record(resp.status, instance.template, resp.status === 401 || resp.status === 403 ? "auth_expired" : undefined, instance.id);
-        const out: Record<string, string> = {};
-        const ct = resp.headers.get("content-type");
-        if (ct) out["content-type"] = ct;
+        const out: Record<string, string> = upstreamHeaders(resp);
         return { status: resp.status, body: resp.body ? qoderStreamToChat(resp.body, model) : null, headers: out };
       }
 
@@ -150,9 +149,7 @@ export class QoderTemplate implements Template {
       const ms = Date.now() - t0;
       log(instance.id, model, "bearer", "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
       record(resp.status, instance.template, undefined, instance.id);
-      const out: Record<string, string> = {};
-      const ct = resp.headers.get("content-type");
-      if (ct) out["content-type"] = ct;
+      const out: Record<string, string> = upstreamHeaders(resp);
       return { status: resp.status, body: resp.body ? qoderStreamToChat(resp.body, model) : null, headers: out };
     } catch (e) {
       const err = String(e).slice(0, 160);

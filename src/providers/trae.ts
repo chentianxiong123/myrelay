@@ -2,6 +2,7 @@ import { chatReqToTrae, traeStreamToChat } from "../protocols/trae.ts";
 import { fetchVia } from "../net.ts";
 import { record } from "../monitor.ts";
 import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
 
@@ -110,9 +111,7 @@ export class TraeTemplate implements Template {
         const ms = Date.now() - t0;
         log(instance.id, model, realm, "status", resp.status, `${(ms / 1000).toFixed(2)}s`);
         record(resp.status, instance.template, resp.status === 4008 ? "quota_exceeded" : undefined, instance.id);
-        const out: Record<string, string> = {};
-        const ct = resp.headers.get("content-type");
-        if (ct) out["content-type"] = ct;
+        const out: Record<string, string> = upstreamHeaders(resp);
         if (resp.status === 4008) {
           // 官方免费额度用尽（trae2api-hub 也是统一转 429）
           out["retry-after"] = "60";

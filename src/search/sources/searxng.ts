@@ -25,6 +25,19 @@ const REGISTRY_TTL_MS = 6 * 3600 * 1000;
 /** feed 1：searx.space 官方注册表（PR 自助登记、24h 刷新、机器可读） */
 const REGISTRY_URL = "https://searx.space/data/instances.json";
 const REGISTRY_TOP_N = 40;
+
+/**
+ * 公共实例筛选阈值。
+ *
+ * uptimeMonthFloor：月在线率下限（%）—— 经常掉线的实例不选。
+ * minTlsGrade：TLS 评级下限 —— A+ =4 / A =3 / B =2 / C =1 / D =0，
+ *               低于下限的直接排除（低于 2 即 C/D，浏览器会告警）。
+ *
+ * 这两个是 searxng 源**内部**的选源标准，不是本站配置 —— 各家搜索源的筛选
+ * 口径互不相同，塞进全局 config 只会变成一堆含义不清的键。
+ */
+const UPTIME_MONTH_FLOOR = 95;
+const MIN_TLS_GRADE = 2;
 /** feed 2：alex.envs.net 非官方清单——专收「故意不上 searx.space」的实例（躲流量），带实时 status_OK/DOWN/PROT 色标 */
 const ENVS_URL = "https://alex.envs.net/searxng.html";
 
@@ -48,10 +61,10 @@ async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
       const http = meta.http || {};
       if (http.status_code !== 200) continue;
       const up = (meta.uptime || {}).uptimeMonth || 0;
-      if (up < 95) continue;                        // 月在线率 <95% 不要
+      if (up < UPTIME_MONTH_FLOOR) continue;        // 月在线率不达标不要
       const grade = String(http.grade || "").toUpperCase();
       const gs = grade === "A+" ? 4 : grade === "A" ? 3 : grade === "B" ? 2 : grade === "C" ? 1 : 0;
-      if (gs < 2) continue;                         // TLS C/D 不要
+      if (gs < MIN_TLS_GRADE) continue;             // TLS C/D 不要
       rows.push({ u: url.replace(/\/+$/, ""), score: gs * 100 + up });
     }
     rows.sort((a, b) => b.score - a.score);

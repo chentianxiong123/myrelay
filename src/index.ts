@@ -1,6 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
-import { configureStats } from "./monitor.ts";
+import { configureStats, configureMonitor } from "./monitor.ts";
 import { cleanupExpiredStores, SESSION_CLEANUP_INTERVAL_MS } from "./session.ts";
 
 /**
@@ -11,6 +11,7 @@ import { cleanupExpiredStores, SESSION_CLEANUP_INTERVAL_MS } from "./session.ts"
  */
 const cfg = loadConfig();
 configureStats(cfg.stats); // 先确定状态桶粒度，再读历史计数（粒度变化时旧桶会被忽略）
+configureMonitor(cfg.monitor); // 面板红绿灯口径（错误率阈值）
 const server = createServer(cfg);
 
 const rt = typeof Bun !== "undefined" ? `bun/${Bun.version}` : `node/${process.version}`;

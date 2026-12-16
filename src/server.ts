@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem } from "./monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, configureMonitor } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -110,6 +110,7 @@ export function createServer(cfg: AppConfig) {
   // 导致启动瞬间及整个运行期都用模块默认值（warn），面板里的等级设置形同虚设。
   configureLogLevel(cfg.logLevel);
   configureStats(cfg.stats);
+  configureMonitor(cfg.monitor);
 
   /**
    * 命中永久隔离 → 写回 config.json（实例的 banned 标记）。
@@ -176,6 +177,7 @@ export function createServer(cfg: AppConfig) {
     const next = loadConfig();
     liveCfg = next;
     configureStats(next.stats);
+    configureMonitor(next.monitor);
     configureLogLevel(next.logLevel);
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;

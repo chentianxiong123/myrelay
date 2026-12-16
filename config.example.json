@@ -43,6 +43,9 @@
     "blockCount": 20,
     "blockMinutes": 10
   },
+  "monitor": {
+    "errorRateThreshold": 10
+  },
   "panelLogin": false,
   "panelPassword": "",
   "autoCheckUpgrade": false,
