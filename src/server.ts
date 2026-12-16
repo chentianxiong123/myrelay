@@ -16,7 +16,7 @@ import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from ".
 import { runProviderAction } from "./providers/actions.ts";
 import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
-import { SEARCH_TOOL_CATALOG } from "./mcp-catalog.ts";
+import { catalogDetail } from "./mcp-catalog.ts";
 
 export function buildRouter(
   cfg: AppConfig,
@@ -302,7 +302,7 @@ export function createServer(cfg: AppConfig) {
     async call(args) {
       const provider = String(args.provider ?? "").trim();
       if (!provider) throw new Error("provider is required（可用：" + Object.keys(SEARCH_PROVIDERS).join(", ") + "）");
-      const entry = SEARCH_TOOL_CATALOG.find(e => e.name === `search_${provider}`);
+      const entry = catalogDetail(`search_${provider}`);
       if (!entry) throw new Error(`unknown provider: ${provider}（可用：${Object.keys(SEARCH_PROVIDERS).join(", ")}）`);
 
       // 无 query → 第一阶段：返回该供应商的完整用法（schema 按需进上下文，不常驻）
@@ -337,6 +337,14 @@ export function createServer(cfg: AppConfig) {
   const server = Bun.serve({
     hostname: liveCfg.bind,
     port: liveCfg.port,
+    // Bun 不配 idleTimeout 时默认约 20s：请求在没有任何字节活动时被服务端切断，
+    // 并打印 "Bun.serve() timed out a request after 10 seconds"（文案写 10s，
+    // 实测实际约 20.5s 才断 —— 那是 Bun 内部 10s 检查粒度 + 一次宽限）。
+    // 推理型上游首字节延迟或思考停顿容易超这个阈值，SSE 流式会被腰斩。
+    // 放到 120s：这是**空闲**上限，不是请求总时长上限 —— 长流式请求照常跑完。
+    // 实测（本地对照）：默认配置 20.5s 被断；配 120 后 159s 仍在，
+    // warning 消失（被切断的是客户端自己的超时，不是服务端）。
+    idleTimeout: 120,
     async fetch(req) {
       const url = new URL(req.url);
       const path = url.pathname;

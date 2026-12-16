@@ -26,16 +26,6 @@ export interface OpenCodeIdentity {
   projectID: string;
 }
 
-export function createIdentity(input: Partial<OpenCodeIdentity> = {}): OpenCodeIdentity {
-  const sessionID = canonicalSessionID(input.sessionID ?? `fresh:${mintProjectID()}`);
-  return {
-    client: input.client ?? DEFAULT_CLIENT,
-    version: input.version ?? DEFAULT_VERSION,
-    sessionID,
-    projectID: input.projectID ?? mintProjectID(),
-  };
-}
-
 /**
  * Stable identity for a conversation, even when the client opens a new worker
  * per turn. The session is re-encoded into the canonical shape the free tier
@@ -490,33 +480,6 @@ function restoreCallNames(calls: AnyRecord[], toolNames: ToolRenames): void {
     const legacy = call?.function_call;
     if (legacy && typeof legacy.name === "string") legacy.name = toolNames.resolve(legacy.name);
   }
-}
-
-/** Restore opaque wire tool names in a streamed or aggregated Chat response. */
-export function restoreToolNamesInResponse(
-  response: AnyRecord,
-  toolNames: ToolRenames | Map<string, string>,
-): AnyRecord {
-  if (toolNames.size === 0) return response;
-  const resolve = (name: string) =>
-    toolNames instanceof ToolRenames
-      ? toolNames.resolve(name)
-      : (toolNames.get(name) ?? name);
-  for (const choice of response.choices ?? []) {
-    for (const branch of [choice.delta, choice.message]) {
-      if (!branch || typeof branch !== "object") continue;
-      if (Array.isArray(branch.tool_calls)) {
-        for (const call of branch.tool_calls) {
-          const fn = call?.function;
-          if (fn && typeof fn.name === "string") fn.name = resolve(fn.name);
-        }
-      }
-      if (branch.function_call && typeof branch.function_call.name === "string") {
-        branch.function_call.name = resolve(branch.function_call.name);
-      }
-    }
-  }
-  return response;
 }
 
 export { placeholderNote };

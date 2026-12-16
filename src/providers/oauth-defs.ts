@@ -48,8 +48,6 @@ const TRAE_ENDPOINTS = {
   intl: { accountHost: "https://grow-normal.trae.ai", authorizeUrl: "https://trae.ai/authorize" },
 } as const;
 
-export type OAuthProviderId = "qoder" | "codebuddy" | "trae";
-
 /** 取某 provider 在某区域的 OAuth 配置 */
 export function oauthDef(
   provider: string,

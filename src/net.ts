@@ -460,8 +460,3 @@ export async function testProxy(
 }
 
 export const __test__ = { OPENCODE_CIPHER_LIST, proxyKey, sessionsByProxy, schemeOf, noProxyMatch, parseEgressIp, parseProxyBatch };
-
-export function resetNetState(): void {
-  for (const p of sessionsByProxy.values()) p?.then?.((s: any) => s?.close?.()).catch(() => {});
-  sessionsByProxy.clear();
-}

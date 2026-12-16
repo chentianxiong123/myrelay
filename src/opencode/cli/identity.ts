@@ -3,7 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const MASK_48 = 0xffffffffffffn;
 /** The session time field is a 36-bit millisecond phase (~795-day cycle). */
-const PHASE_MS = 68719476736n;
 /** A minted session may be dated up to this far before today's UTC midnight. */
 export const SESSION_TIMESTAMP_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -22,22 +21,6 @@ export function isOfficialSessionID(value: unknown): value is string {
     CANONICAL_SESSION_RE.test(value) &&
     DESCENDING_TIME_RE.test(value.slice(4, 16))
   );
-}
-
-/** Milliseconds phase encoded in a canonical session id, or null. */
-export function sessionPhaseMs(id: string): number | null {
-  if (!isOfficialSessionID(id)) return null;
-  return Number((MASK_48 - BigInt(`0x${id.slice(4, 16)}`)) / 4096n);
-}
-
-export function currentTimePhaseMs(now = Date.now()): number {
-  return Number(BigInt(now) % PHASE_MS);
-}
-
-/** How long ago the phase inside `id` was minted, modulo the phase cycle. */
-export function phaseAgeMs(phase: number, now = Date.now()): number {
-  const period = Number(PHASE_MS);
-  return (((currentTimePhaseMs(now) - phase) % period) + period) % period;
 }
 
 function base62Fixed(bytes: Uint8Array, width: number): string {

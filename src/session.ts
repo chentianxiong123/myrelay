@@ -177,23 +177,6 @@ function normalizeSessionIdSafe(v: unknown): string | null {
   return normalizeSession(v);
 }
 
-/** body 里是否带任何 session 提示（决定是否走 manager 解析）。 */
-export function bodyHasSessionHints(body: Record<string, any> | undefined): boolean {
-  try {
-    if (!body || typeof body !== "object") return false;
-    if (typeof body.session_id === "string" && body.session_id.trim()) return true;
-    if (typeof body.conversation_id === "string" && body.conversation_id.trim()) return true;
-    if (typeof body.prompt_cache_key === "string" && body.prompt_cache_key.trim()) return true;
-    if (body.metadata && typeof body.metadata.user_id === "string" && body.metadata.user_id.trim())
-      return true;
-    if (body.request && body.request.sessionId != null && String(body.request.sessionId) !== "")
-      return true;
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // 2) 累积 assistant 文本哈希（避免"首条 user prompt 相同"撞车）
 // ---------------------------------------------------------------------------
@@ -355,30 +338,6 @@ export function resolveSessionIdentity(opts: SessionIdentityOpts = {}): SessionI
 
 export function resolveSessionId(opts: SessionIdentityOpts = {}): string {
   return resolveSessionIdentity(opts).sessionId;
-}
-
-/** continuation id：per (scope, connection, session)，ephemeral 时每次新的。 */
-export function resolveContinuationId(opts: {
-  sessionId?: string;
-  connectionId?: string;
-  scope?: string;
-  ephemeral?: boolean;
-  ttlMs?: number;
-} = {}): string {
-  if (opts.ephemeral) return randomUUID();
-  const ttlMs = opts.ttlMs ?? SESSION_TTL_MS;
-  const key = `${opts.scope ?? ""}:${opts.connectionId ?? ""}:${opts.sessionId ?? ""}`;
-  const existing = continuationStore.get(key);
-  if (existing && Date.now() - existing.lastUsed < ttlMs) {
-    const entry = { sessionId: existing.sessionId, lastUsed: Date.now() };
-    continuationStore.delete(key);
-    continuationStore.set(key, entry);
-    return entry.sessionId;
-  }
-  evictIfFull(continuationStore);
-  const continuationId = randomUUID();
-  continuationStore.set(key, { sessionId: continuationId, lastUsed: Date.now() });
-  return continuationId;
 }
 
 /** 清理过期条目。 */
