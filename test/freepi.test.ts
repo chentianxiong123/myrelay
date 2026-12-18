@@ -194,4 +194,30 @@ describe("freepi 门控流程", () => {
     expect(r.status).toBe(502);
     expect(m.calls.length).toBe(0);
   });
+
+  it("409 model_at_capacity → 降级 default_model", async () => {
+    let capacityCalls = 0;
+    const m = mockFetch({ clientVersion: { min: "0.6.28", latest: "0.6.39", default_model: "particle", models: [] } });
+    const orig = m.fn;
+    const fn = async (url: string, init?: RequestInit) => {
+      const r = await orig(url, init);
+      if (new URL(url).pathname === "/v1/chat/completions") {
+        capacityCalls++;
+        // 前两次返回 capacity 满，第三次（降级后）成功
+        if (capacityCalls <= 2) {
+          return { response: textRes(409, JSON.stringify({ code: "model_at_capacity" })), via: null };
+        }
+        return r;
+      }
+      return r;
+    };
+    setFetch(fn as any);
+    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
+    const r = await tpl.chat("deepseek-v4.1-flash", body, undefined, instance);
+    expect(r.status).toBe(200);
+    // 降级后请求的 model 应改为 default_model (particle)
+    const chats = m.calls.filter((c) => c.url === "/v1/chat/completions");
+    const lastChatBody = JSON.parse(chats[chats.length - 1].body!);
+    expect(lastChatBody.model).toBe("particle");
+  });
 });

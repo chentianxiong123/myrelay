@@ -164,4 +164,24 @@ describe("deveco 模板", () => {
     expect(r.status).toBe(401);
     expect(called).toBe(false);
   });
+
+  it("jwt 在提前刷新窗口内（距过期 < 5min）→ 不刷新，直接 401", async () => {
+    // exp = now + 3min（在 5min 提前窗口内）
+    const exp = Math.floor(Date.now() / 1000) + 180;
+    const b64 = Buffer.from(JSON.stringify({ exp })).toString("base64url");
+    const expiringJwt = `aaa.${b64}.ccc`;
+    let refreshCalled = false;
+    const mock = async (url: string) => {
+      if (url.includes("console/DevEcoIDE/apply")) {
+        refreshCalled = true;
+        return { response: new Response(JSON.stringify({ status: true, userInfo: { accessToken: "AT-X" } }), { status: 200 }), via: null };
+      }
+      return { response: new Response(""), via: null };
+    };
+    setFetch(mock as any);
+    const tpl = new DevecoTemplate({ type: "deveco", upstream: "https://cn.devecostudio.huawei.com", models: ["GLM-5.3"] } as any);
+    const r = await tpl.chat("GLM-5.3", { model: "GLM-5.3", stream: false, messages: [{ role: "user", content: "hi" }] }, undefined, { id: "d3", template: "deveco", apiKey: expiringJwt } as any);
+    expect(r.status).toBe(401);
+    expect(refreshCalled).toBe(false); // 提前窗口内不发起刷新
+  });
 });
