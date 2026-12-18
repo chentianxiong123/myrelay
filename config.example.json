@@ -554,6 +554,15 @@
           }
         }
       ]
+    },
+    "freepi": {
+      "type": "freepi",
+      "upstream": "https://api.freepi.ai",
+      "models": [
+        "particle",
+        "deepseek-v4.1-flash",
+        "glm-5.3-flash"
+      ]
     }
   },
   "instances": [
