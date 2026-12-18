@@ -196,7 +196,15 @@ export class FreepiTemplate implements Template {
             }))
           : [];
         versionCache = { expires: now() + VERSION_TTL_MS, version, defaultModel, models };
-        log("meta", "version", version, "default", defaultModel ?? "-", "models", models.length);
+        // 动态模型目录：free_unlimited + default，去重；覆盖静态默认
+        const dynamic = models
+          .filter((m) => m.access === "free_unlimited" || m.id === defaultModel)
+          .map((m) => m.id);
+        const dedup = [...new Set([...dynamic, ...(defaultModel ? [defaultModel] : [])])]
+          .filter((id): id is string => Boolean(id));
+        if (dedup.length > 0) this.modelsList = dedup;
+        log("meta", "version", version, "default", defaultModel ?? "-", "models", models.length,
+          "exposed", this.modelsList.length);
         return versionCache;
       }
       log("meta", "status", res.response.status);

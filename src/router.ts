@@ -14,6 +14,7 @@ import { TraeTemplate } from "./providers/trae.ts";
 import { CursorTemplate } from "./providers/cursor.ts";
 import { DuMateTemplate } from "./providers/dumate.ts";
 import { FreepiTemplate } from "./providers/freepi.ts";
+import { DevecoTemplate } from "./providers/deveco.ts";
 
 export interface Resolved {
   template: Template;
@@ -39,6 +40,7 @@ function makeTemplate(type: string, cfg: any): Template {
   if (type === "cursor") return new CursorTemplate(cfg);
   if (type === "dumate") return new DuMateTemplate(cfg);
   if (type === "freepi") return new FreepiTemplate(cfg);
+  if (type === "deveco") return new DevecoTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 
