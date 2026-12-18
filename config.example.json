@@ -563,6 +563,14 @@
         "deepseek-v4.1-flash",
         "glm-5.3-flash"
       ]
+    },
+    "deveco": {
+      "type": "deveco",
+      "upstream": "https://cn.devecostudio.huawei.com",
+      "models": [
+        "GLM-5.1",
+        "GLM-5.3"
+      ]
     }
   },
   "instances": [
