@@ -362,7 +362,7 @@ export class FreepiTemplate implements Template {
       }
     }
 
-    // 409/429 concurrent_session → reset + 重试
+    // 409/429：区分 concurrent_session（reset 重试）与 model_at_capacity（降级）
     if (res.status === 409 || res.status === 429) {
       const text = await res.text().catch(() => "");
       if (text.includes("concurrent_session")) {
@@ -371,6 +371,25 @@ export class FreepiTemplate implements Template {
         await this.warmAds(token, sessionId, version, adCtx, inst);
         await this.sleep(AD_WARM_SETTLE_MS);
         res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+      } else if (text.includes("model_at_capacity")) {
+        // 对齐 freepi-bridge handle_conflict：warm → 仍满 → 降级 default_model
+        log(instName, modelId, "capacity-gate", "model_at_capacity", "warming");
+        await this.warmAds(token, sessionId, version, adCtx, inst);
+        await this.sleep(AD_WARM_SETTLE_MS);
+        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+        if (res.status === 409) {
+          const stillText = await res.text().catch(() => "");
+          if (stillText.includes("model_at_capacity")) {
+            const metaNow = await this.meta(token);
+            const target = metaNow.defaultModel;
+            if (target && target !== modelId) {
+              log(instName, modelId, "capacity-gate", "downgrade", "to", target);
+              const downgraded = JSON.parse(bodyStr) as Record<string, unknown>;
+              downgraded.model = target;
+              res = await this.upstreamRequest(token, sessionId, version, JSON.stringify(downgraded), adCtx, inst);
+            }
+          }
+        }
       } else {
         return { status: res.status, body: toStream(text), headers: {}, errorText: text.slice(0, 2048) };
       }

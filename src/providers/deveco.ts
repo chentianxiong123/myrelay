@@ -156,9 +156,9 @@ export class DevecoTemplate implements Template {
 
   /** 用 jwtToken 刷新 accessToken（照 opencode-deveco refreshToken）。 */
   private async refreshAccessToken(jwtToken: string): Promise<string | null> {
-    // jwt 本身过期 → 直接失败，让调用方提示重新登录
+    // jwt 本身过期（或距过期 < 5 分钟）→ 直接失败，让调用方提示重新登录
     const exp = jwtExp(jwtToken);
-    if (exp && now() >= exp * 1000) return null;
+    if (exp && now() >= exp * 1000 - JWT_REFRESH_LEAD_MS) return null;
     try {
       const res = await fetchUp(`${this.base}/${JWT_TOKEN_CHECK_PATH}`, {
         method: "GET",
