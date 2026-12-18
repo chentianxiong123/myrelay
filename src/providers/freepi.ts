@@ -1,0 +1,456 @@
+/**
+ * freepi 模板 —— 把 freepi.ai 免费账号接成 OpenAI 兼容上游。
+ *
+ * 移植自两个参考实现的门控精华：
+ *   - pingmike2/freepi2api（Cloudflare Worker）：广告 warm + 假 200 检测 + 426 版本门
+ *   - ihsan-ramadhan/freepi-bridge（Rust）：model_at_capacity 降级 + x-ad-context
+ *
+ * 上游协议事实（实测 /client-version + 逆向 free-pi-cli 0.6.39）：
+ *   - POST https://api.freepi.ai/v1/chat/completions（OpenAI chat 格式，SSE 支持）
+ *   - 头：Authorization: Bearer <JWT>、x-session-id、x-client-version、x-turn-id
+ *   - 广告门：上游按 session 统计广告曝光；没曝光 → 403 ads_required（0.6.19 起
+ *     还返回 HTTP 200 包着 "out of date" 假响应，prompt_tokens: 0）
+ *   - 会话门：同账号最多 4 个 CLI 会话坑；占满 → 409/429 concurrent_session
+ *   - 版本门：426 = 当前 x-client-version 低于上游 min，需重新读 /client-version
+ *   - 容量门：409 model_at_capacity → 自动降级 default_model
+ *
+ * 本模板不绕过任何上游门控：广告门通过真实上报曝光满足（ads/next → imp_url →
+ * ads/impression），与官方 CLI 行为一致 —— 广告是 freepi 免费额度的对价。
+ */
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { netFetch } from "../net.ts";
+import { record } from "../monitor.ts";
+import type { ChatResult, Template } from "../provider.ts";
+import { upstreamHeaders } from "../provider.ts";
+import type { TemplateConfig, InstanceConfig } from "../config.ts";
+import { providerLog } from "./log.ts";
+
+const log = providerLog("freepi");
+
+/**
+ * 可注入的请求函数。默认走 netFetch（Bun 原生 fetch + 出口解析）；
+ * 单测可替换为 mock 以避免打真实上游（AGENTS.md 约定）。
+ */
+let fetchUp: typeof netFetch = netFetch;
+export function __setFetch(fn: typeof netFetch): void {
+  fetchUp = fn;
+}
+
+/** 版本下限：上游 426 门以它为准；低于此必被拦。看 freepi2api VERSION_FLOOR。 */
+const VERSION_FLOOR = "0.6.35";
+/** 版本元数据缓存 TTL（对齐 freepi2api 的 12h）。 */
+const VERSION_TTL_MS = 12 * 60 * 60 * 1000;
+/** 广告 impression 异步入库延迟（warm 后必须等一拍再发 chat）。 */
+const AD_WARM_SETTLE_MS = 400;
+/** 假 200 检测后的二次重试等待。 */
+const AD_REWARM_SETTLE_MS = 800;
+/** 上游请求头超时（对齐 freepi-bridge UPSTREAM_HEADER_TIMEOUT 的缩略值）。 */
+const UPSTREAM_TIMEOUT_MS = 60_000;
+
+const DEFAULT_BASE_URL = "https://api.freepi.ai";
+const DEFAULT_MODEL = "particle";
+/** 静态默认模型（free_unlimited 3 个 + 默认）；实例 models 可覆盖。 */
+const DEFAULT_MODELS = ["particle", "deepseek-v4.1-flash", "glm-5.3-flash"];
+
+interface VersionMeta {
+  expires: number;
+  version: string;
+  defaultModel: string | null;
+  models: { id: string; name: string; access?: string; section?: string; usage_x?: string | null }[];
+}
+
+interface FreepiIdentity {
+  sessionId: string;
+}
+
+interface GateResult {
+  status: number;
+  body: ReadableStream<Uint8Array> | null;
+  headers: Record<string, string>;
+  errorText?: string;
+}
+
+/** 版本 + 目录缓存（进程级，跨实例共享，因为上游元数据是全局的）。 */
+let versionCache: VersionMeta | null = null;
+/** 按实例缓存的稳定会话 id（广告与 chat 必须共享同一 session）。 */
+const instanceSessions = new Map<string, string>();
+
+function now(): number {
+  return Date.now();
+}
+
+function compareVersions(a: string, b: string): number {
+  const pa = String(a).split(".").map(Number);
+  const pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+/** 每进程一个稳定会话 id（对齐 freepi2api 的 per-isolate sessionId）。 */
+function mintSessionId(): string {
+  const b = randomBytes(16);
+  const t = BigInt(Date.now());
+  for (let i = 0; i < 6; i++) b[i] = Number((t >> BigInt(8 * (5 - i))) & 0xffn);
+  b[6] = (b[6] & 0x0f) | 0x70;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = b.toString("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+function base64url(text: string): string {
+  return Buffer.from(text, "utf8").toString("base64url");
+}
+
+/** 从 body 的 messages 里提取 user/assistant 上下文（对齐 freepi-bridge ad_context）。 */
+function adContext(body: Record<string, unknown>): string | null {
+  const messages = body.messages;
+  if (!Array.isArray(messages)) return null;
+  let user = "";
+  let assistant = "";
+  const clip = (text: string, max: number) => text.slice(0, max);
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as Record<string, unknown>;
+    const role = String(m?.role ?? "");
+    const content = m?.content;
+    let text = "";
+    if (typeof content === "string") text = content;
+    else if (Array.isArray(content)) {
+      text = (content as Array<Record<string, unknown>>)
+        .filter((p) => p?.type === "text")
+        .map((p) => String(p?.text ?? ""))
+        .join("\n");
+    }
+    text = clip(text.trim(), 1000);
+    if (!text) continue;
+    if (role === "user" && !user) user = text;
+    else if (role === "assistant" && !assistant) assistant = text;
+    if (user && assistant) break;
+  }
+  if (!user && !assistant) return null;
+  let payload = JSON.stringify(user ? { user } : {});
+  if (user && assistant) payload = JSON.stringify({ user, assistant });
+  let encoded = base64url(payload);
+  while (encoded.length > 4096 && (user || assistant)) {
+    user = clip(user, Math.floor(user.length / 2));
+    assistant = clip(assistant, Math.floor(assistant.length / 2));
+    payload = JSON.stringify(user ? { user } : {});
+    if (user && assistant) payload = JSON.stringify({ user, assistant });
+    encoded = base64url(payload);
+  }
+  return encoded;
+}
+
+/** freepi 模板 —— 每个实例一个账号（apiKey = JWT），账号池由 gateway 轮换。 */
+export class FreepiTemplate implements Template {
+  readonly type = "freepi";
+  private upstream: string;
+  private modelsList: string[];
+
+  constructor(private cfg: TemplateConfig) {
+    this.upstream = (cfg.upstream ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.modelsList = cfg.models ?? DEFAULT_MODELS;
+  }
+
+  /** 实例的稳定会话 id（进程级缓存）。广告与 chat 必须共享同一 session。 */
+  private sessionIdFor(instanceId: string): string {
+    let sid = instanceSessions.get(instanceId);
+    if (!sid) {
+      sid = mintSessionId();
+      instanceSessions.set(instanceId, sid);
+    }
+    return sid;
+  }
+
+  models(): string[] { return this.modelsList; }
+
+  /** 读取（或刷新）上游版本/目录元数据。 */
+  private async meta(token: string, force = false): Promise<VersionMeta> {
+    if (!force && versionCache && now() < versionCache.expires) return versionCache;
+    try {
+      const url = `${this.upstream}/client-version`;
+      const res = await fetchUp(url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (res.response.ok) {
+        const data = (await res.response.json()) as Record<string, unknown>;
+        const min = String(data.min ?? "");
+        const latest = String(data.latest ?? "");
+        let version = VERSION_FLOOR;
+        for (const candidate of [min, latest]) {
+          if (candidate && compareVersions(candidate, version) > 0) version = candidate;
+        }
+        const defaultModel =
+          (typeof data.default_model === "string" && data.default_model) || null;
+        const models = Array.isArray(data.models)
+          ? (data.models as Array<Record<string, unknown>>).map((m) => ({
+              id: String(m.id ?? ""),
+              name: String(m.name ?? m.id ?? ""),
+              access: typeof m.access === "string" ? m.access : undefined,
+              section: typeof m.section === "string" ? m.section : undefined,
+              usage_x: m.usage_x === null ? null : m.usage_x ? String(m.usage_x) : undefined,
+            }))
+          : [];
+        versionCache = { expires: now() + VERSION_TTL_MS, version, defaultModel, models };
+        // 动态模型目录：free_unlimited + default，去重；覆盖静态默认
+        const dynamic = models
+          .filter((m) => m.access === "free_unlimited" || m.id === defaultModel)
+          .map((m) => m.id);
+        const dedup = [...new Set([...dynamic, ...(defaultModel ? [defaultModel] : [])])]
+          .filter((id): id is string => Boolean(id));
+        if (dedup.length > 0) this.modelsList = dedup;
+        log("meta", "version", version, "default", defaultModel ?? "-", "models", models.length,
+          "exposed", this.modelsList.length);
+        return versionCache;
+      }
+      log("meta", "status", res.response.status);
+    } catch (e) {
+      log("meta", "fetch-error", String(e).slice(0, 120));
+    }
+    if (versionCache) return versionCache;
+    return { expires: 0, version: VERSION_FLOOR, defaultModel: null, models: [] };
+  }
+
+  /** 上游请求封装：带齐四头，走实例出口。 */
+  private async upstreamRequest(
+    token: string,
+    sessionId: string,
+    version: string,
+    bodyStr: string,
+    adCtx: string | null,
+    inst: InstanceConfig,
+  ): Promise<Response> {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "x-session-id": sessionId,
+      "x-client-version": version,
+      "x-turn-id": randomUUID(),
+    };
+    if (adCtx) headers["x-ad-context"] = adCtx;
+    const url = `${this.upstream}/v1/chat/completions`;
+    const result = await fetchUp(
+      url,
+      { method: "POST", headers, body: bodyStr },
+      inst.proxy || "",
+      { noProxy: inst.noProxy, ipFamily: inst.ipFamily },
+    );
+    return result.response;
+  }
+
+  /** 广告 warm：ads/next → imp_url(GET) → ads/impression，走实例出口。 */
+  private async warmAds(
+    token: string,
+    sessionId: string,
+    version: string,
+    adCtx: string | null,
+    inst: InstanceConfig,
+  ): Promise<void> {
+    try {
+      const url = `${this.upstream}/ads/next?slot=banner`;
+      const headers: Record<string, string> = {
+        authorization: `Bearer ${token}`,
+        "x-session-id": sessionId,
+        "x-turn-id": randomUUID(),
+        "x-client-version": version,
+      };
+      if (adCtx) headers["x-ad-context"] = adCtx;
+      const next = await fetchUp(url, { method: "GET", headers }, inst.proxy || "", {
+        noProxy: inst.noProxy, ipFamily: inst.ipFamily,
+      });
+      if (!next.response.ok) return;
+      const ad = (await next.response.json()) as Record<string, unknown>;
+      if (!ad || !ad.ad_id) return;
+      const impUrl = typeof ad.imp_url === "string" ? ad.imp_url : null;
+      if (impUrl && impUrl.includes("trygravity.")) {
+        await fetchUp(impUrl, { method: "GET" }, inst.proxy || "", {
+          noProxy: inst.noProxy, ipFamily: inst.ipFamily,
+        }).catch(() => {});
+      }
+      await fetchUp(
+        `${this.upstream}/ads/impression`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+            "x-session-id": sessionId,
+            "x-turn-id": randomUUID(),
+          },
+          body: JSON.stringify({
+            ad_id: ad.ad_id,
+            click_token: ad.click_token,
+            imp_fired: Boolean(impUrl),
+          }),
+        },
+        inst.proxy || "",
+        { noProxy: inst.noProxy, ipFamily: inst.ipFamily },
+      ).catch(() => {});
+    } catch {
+      // warm 失败不阻塞 chat；上游会自己拦
+    }
+  }
+
+  /** 会话门：concurrent_session → session/reset，走实例出口。 */
+  private async resetSession(token: string, inst: InstanceConfig): Promise<boolean> {
+    try {
+      const res = await fetchUp(
+        `${this.upstream}/session/reset`,
+        { method: "POST", headers: { authorization: `Bearer ${token}` } },
+        inst.proxy || "",
+        { noProxy: inst.noProxy, ipFamily: inst.ipFamily },
+      );
+      return res.response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
+  /** 一次带全部门控的 chat 尝试。 */
+  private async chatGated(
+    token: string,
+    sessionId: string,
+    modelId: string,
+    bodyStr: string,
+    adCtx: string | null,
+    inst: InstanceConfig,
+  ): Promise<GateResult> {
+    const instName = inst.id;
+    const meta = await this.meta(token);
+    const version = meta.version;
+    // 版本门 + 广告门 + 会话门，全部在发送前/中处理
+    await this.warmAds(token, sessionId, version, adCtx, inst);
+    await this.sleep(AD_WARM_SETTLE_MS);
+    let res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+
+    // 426：版本过低 → 强制重读元数据 + 重试
+    if (res.status === 426) {
+      log(instName, modelId, "version-gate", "426", "re-reading meta");
+      const meta2 = await this.meta(token, true);
+      res = await this.upstreamRequest(token, sessionId, meta2.version, bodyStr, adCtx, inst);
+    }
+
+    // 403 ads_required → rewarm + 重试
+    if (res.status === 403) {
+      const text = await res.text().catch(() => "");
+      if (text.includes("ads_required")) {
+        log(instName, modelId, "ad-gate", "403-ads_required", "rewarming");
+        await this.warmAds(token, sessionId, version, adCtx, inst);
+        await this.sleep(AD_WARM_SETTLE_MS);
+        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+      } else {
+        return { status: 403, body: toStream(text), headers: {}, errorText: text.slice(0, 2048) };
+      }
+    }
+
+    // 假 200（prompt_tokens: 0 + shows ads）→ rewarm + 重试（仅 JSON）
+    if (res.status === 200 && !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+      const probe = await res.clone().text();
+      if (probe.includes('"prompt_tokens":0') && probe.includes("shows ads")) {
+        log(instName, modelId, "ad-gate", "fake-200", "rewarming");
+        await this.warmAds(token, sessionId, version, adCtx, inst);
+        await this.sleep(AD_REWARM_SETTLE_MS);
+        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+      }
+    }
+
+    // 409/429：区分 concurrent_session（reset 重试）与 model_at_capacity（降级）
+    if (res.status === 409 || res.status === 429) {
+      const text = await res.text().catch(() => "");
+      if (text.includes("concurrent_session")) {
+        log(instName, modelId, "session-gate", "concurrent_session", "reset");
+        await this.resetSession(token, inst);
+        await this.warmAds(token, sessionId, version, adCtx, inst);
+        await this.sleep(AD_WARM_SETTLE_MS);
+        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+      } else if (text.includes("model_at_capacity")) {
+        // 对齐 freepi-bridge handle_conflict：warm → 仍满 → 降级 default_model
+        log(instName, modelId, "capacity-gate", "model_at_capacity", "warming");
+        await this.warmAds(token, sessionId, version, adCtx, inst);
+        await this.sleep(AD_WARM_SETTLE_MS);
+        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+        if (res.status === 409) {
+          const stillText = await res.text().catch(() => "");
+          if (stillText.includes("model_at_capacity")) {
+            const metaNow = await this.meta(token);
+            const target = metaNow.defaultModel;
+            if (target && target !== modelId) {
+              log(instName, modelId, "capacity-gate", "downgrade", "to", target);
+              const downgraded = JSON.parse(bodyStr) as Record<string, unknown>;
+              downgraded.model = target;
+              res = await this.upstreamRequest(token, sessionId, version, JSON.stringify(downgraded), adCtx, inst);
+            }
+          }
+        }
+      } else {
+        return { status: res.status, body: toStream(text), headers: {}, errorText: text.slice(0, 2048) };
+      }
+    }
+
+    return { status: res.status, body: res.body, headers: upstreamHeaders(res) };
+  }
+
+  async chat(
+    model: string,
+    body: Record<string, unknown>,
+    _headers: Record<string, string> | undefined,
+    instance: InstanceConfig,
+  ): Promise<ChatResult> {
+    const modelId = model.startsWith("freepi/") ? model.slice("freepi/".length) : model;
+    const token = instance.apiKey || instance.apiKeys?.[0] || "";
+    if (!token) {
+      log(instance.id, modelId, "no-token");
+      return { status: 502, body: null, errorText: "freepi instance missing apiKey (JWT)" };
+    }
+
+    // 会话 id：实例级稳定（广告与 chat 共享同一 session，否则 impression 不计入 chat 会话）
+    const sessionId = this.sessionIdFor(instance.id);
+    const adCtx = adContext(body);
+
+    // 模型 id 透传；body 里的 model 保持原样（上游自己回显真实服务模型）
+    const request: Record<string, unknown> = { ...body, model: modelId };
+    const bodyStr = JSON.stringify(request);
+
+    let result: GateResult;
+    try {
+      result = await this.chatGated(token, sessionId, modelId, bodyStr, adCtx, instance);
+    } catch (e) {
+      const err = String(e).slice(0, 120);
+      log(instance.id, modelId, "fetch-error", err);
+      record(502, instance.template, err, instance.id);
+      return { status: 502, body: null, errorText: err };
+    }
+
+    record(result.status, instance.template, result.errorText, instance.id);
+    log(instance.id, modelId, "status", result.status);
+    return { status: result.status, body: result.body, headers: result.headers, errorText: result.errorText };
+  }
+}
+
+/** 把文本包装成 ReadableStream（错误体透传）。 */
+function toStream(text: string): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(text));
+      controller.close();
+    },
+  });
+}
+
+export const FREEPI_DEFAULT_MODELS = [DEFAULT_MODEL];
+
+/** 测试探针：只暴露纯函数与可注入 fetch，不含网络副作用。 */
+export const __test__ = {
+  compareVersions,
+  mintSessionId,
+  adContext,
+  __setFetch,
+};

@@ -24,7 +24,7 @@
   `routes/panel.ts`（`/api/*`）、`router.ts`（provider/model 解析 + 实例选择）、`gateway.ts`（健康/冷却/黏性池）、
   `config.ts`（配置加载 + 热重载）、`monitor.ts`（日志 + 统计）、`session.ts`（会话身份解析）、
   `net.ts`（fetch + 出口）、`provider.ts`（Provider 接口）、`rotation.ts`（轮换）、`probe.ts`（探活）
-- `src/providers/` 上游实现，每协议一个文件（openai/anthropic/opencodezen/codebuddy/trae/codex/qoder/cloudflare…）
+- `src/providers/` 上游实现，每协议一个文件（openai/anthropic/opencodezen/codebuddy/trae/codex/qoder/cloudflare/freepi…）
 - `src/protocols/` 协议转换（Claude/Responses/Cursor/Trae/Qoder ↔ OpenAI Chat）
 - `src/opencode/`、`src/search/`、`src/crypto/`：OpenCode Zen 指纹 / 聚合搜索 / 签名
 - `web/` 前端（React + Vite），页面 `web/src/pages/`
