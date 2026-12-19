@@ -16,6 +16,9 @@
  *
  * 本模板不绕过任何上游门控：广告门通过真实上报曝光满足（ads/next → imp_url →
  * ads/impression），与官方 CLI 行为一致 —— 广告是 freepi 免费额度的对价。
+ *
+ * 响应侧另把 freepi 注入的推广文案剥掉（不可见 Unicode 包裹 + 推广话术/URL）。
+ * 这只是清洗自己的响应输出；上面的广告曝光上报照做，对价照付。
  */
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -90,6 +93,14 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** 从目录里挑出 free_unlimited（无限免费）模型 id；free / premium_only 一律不要。 */
+function freeUnlimitedIds(models: VersionMeta["models"]): string[] {
+  return models
+    .filter((m) => m.access === "free_unlimited")
+    .map((m) => m.id)
+    .filter((id): id is string => Boolean(id));
+}
+
 /** 每进程一个稳定会话 id（对齐 freepi2api 的 per-isolate sessionId）。 */
 function mintSessionId(): string {
   const b = randomBytes(16);
@@ -144,6 +155,116 @@ function adContext(body: Record<string, unknown>): string | null {
   return encoded;
 }
 
+// ---------------------------------------------------------------------------
+// 免费层响应剥广告
+// ---------------------------------------------------------------------------
+// freepi 在 free 层响应末尾注入推广：一段话术 + URL，外面包着不可见 Unicode
+// 包裹符（正常回答里绝不会出现这些字符）。推广总在响应末尾，且流式下会跨 SSE
+// chunk 拆分 —— 所以流式不能逐 chunk 剥，要缓冲整段、在累积 content 上定位推广
+// 起点、起点之前照发、起点及之后丢弃。freepi 响应很小，缓冲代价可接受。
+
+/** 推广包裹用的不可见/零宽 Unicode（正常内容不会出现）。 */
+const INVISIBLE_RE = /[\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]/g;
+/** 推广话术/URL 标记；命中即从该处剥到结尾（推广总在响应末尾）。 */
+const PROMO_RE = /(?:Using free-pi|Get your own API key|freepi\.ai\/dashboard|inference\.freepi\.ai)[\s\S]*$/i;
+
+/** 在文本里找推广起点（最早出现的不可见包裹符或推广标记），没有则 -1。 */
+function findPromoStart(text: string): number {
+  const inv = text.search(INVISIBLE_RE);
+  const promo = text.search(PROMO_RE);
+  if (inv < 0) return promo;
+  if (promo < 0) return inv;
+  return Math.min(inv, promo);
+}
+
+/** 整段文本剥推广：去不可见字符 → 去推广块 → 收尾空白。 */
+function stripFreepiPromo(text: string): string {
+  let out = text.replace(INVISIBLE_RE, "");
+  out = out.replace(PROMO_RE, "");
+  return out.replace(/\n{3,}/g, "\n\n").replace(/\s+$/, "");
+}
+
+/** 非流式 JSON 响应：剥 choices[].message 的 content / reasoning_content。 */
+function stripFreepiJsonBody(text: string): string {
+  try {
+    const obj = JSON.parse(text) as Record<string, unknown>;
+    const choices = obj.choices;
+    if (Array.isArray(choices)) {
+      for (const c of choices as Array<Record<string, unknown>>) {
+        const msg = c?.message as Record<string, unknown> | undefined;
+        if (!msg) continue;
+        if (typeof msg.content === "string") msg.content = stripFreepiPromo(msg.content);
+        if (typeof msg.reasoning_content === "string") msg.reasoning_content = stripFreepiPromo(msg.reasoning_content);
+      }
+    }
+    return JSON.stringify(obj);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * 流式 SSE 响应剥推广。先在累积 content 上定位推广起点（字符索引），再重发各
+ * data 块：起点之前的 content 照发（顺手剥不可见字符），跨越起点的截断，起点
+ * 之后整段丢弃。reasoning_content / 最终 message 直接整段剥。
+ */
+function stripFreepiSseText(text: string): string {
+  const lines = text.split("\n");
+  // 第一遍：累积完整 content，定位推广起点。
+  let fullContent = "";
+  const parsed: Array<{ line: string; obj?: Record<string, unknown> }> = [];
+  for (const line of lines) {
+    if (line.startsWith("data:")) {
+      const raw = line.slice(5).trim();
+      if (raw && raw !== "[DONE]") {
+        try {
+          const obj = JSON.parse(raw) as Record<string, unknown>;
+          for (const c of (obj.choices as Array<Record<string, unknown>> ?? [])) {
+            const d = c?.delta as Record<string, unknown> | undefined;
+            if (d && typeof d.content === "string") fullContent += d.content;
+          }
+          parsed.push({ line, obj });
+          continue;
+        } catch { /* 非 JSON data 行，原样透传 */ }
+      }
+    }
+    parsed.push({ line });
+  }
+  const promoStart = findPromoStart(fullContent);
+  // 第二遍：重发各 data 块，content 累积越过推广起点即截断。
+  let emitted = 0;
+  let cut = false;
+  const out: string[] = [];
+  for (const { line, obj } of parsed) {
+    if (!obj) { out.push(line); continue; }
+    for (const c of (obj.choices as Array<Record<string, unknown>> ?? [])) {
+      const d = c?.delta as Record<string, unknown> | undefined;
+      if (d && typeof d.content === "string") {
+        const content = d.content;
+        if (cut) {
+          delete d.content;
+        } else if (promoStart >= 0 && emitted + content.length > promoStart) {
+          d.content = content.slice(0, Math.max(0, promoStart - emitted));
+          cut = true;
+          if (!d.content) delete d.content;
+        } else {
+          d.content = content.replace(INVISIBLE_RE, "");
+          emitted += content.length;
+          if (!d.content) delete d.content;
+        }
+      }
+      if (d && typeof d.reasoning_content === "string") d.reasoning_content = stripFreepiPromo(d.reasoning_content);
+      const msg = c?.message as Record<string, unknown> | undefined;
+      if (msg) {
+        if (typeof msg.content === "string") msg.content = stripFreepiPromo(msg.content);
+        if (typeof msg.reasoning_content === "string") msg.reasoning_content = stripFreepiPromo(msg.reasoning_content);
+      }
+    }
+    out.push(`data: ${JSON.stringify(obj)}`);
+  }
+  return out.join("\n");
+}
+
 /** freepi 模板 —— 每个实例一个账号（apiKey = JWT），账号池由 gateway 轮换。 */
 export class FreepiTemplate implements Template {
   readonly type = "freepi";
@@ -196,13 +317,9 @@ export class FreepiTemplate implements Template {
             }))
           : [];
         versionCache = { expires: now() + VERSION_TTL_MS, version, defaultModel, models };
-        // 动态模型目录：free_unlimited + default，去重；覆盖静态默认
-        const dynamic = models
-          .filter((m) => m.access === "free_unlimited" || m.id === defaultModel)
-          .map((m) => m.id);
-        const dedup = [...new Set([...dynamic, ...(defaultModel ? [defaultModel] : [])])]
-          .filter((id): id is string => Boolean(id));
-        if (dedup.length > 0) this.modelsList = dedup;
+        // 只暴露 free_unlimited（无限免费）模型；free / premium_only 一律不暴露。
+        const dynamic = freeUnlimitedIds(models);
+        if (dynamic.length > 0) this.modelsList = dynamic;
         log("meta", "version", version, "default", defaultModel ?? "-", "models", models.length,
           "exposed", this.modelsList.length);
         return versionCache;
@@ -381,7 +498,13 @@ export class FreepiTemplate implements Template {
           const stillText = await res.text().catch(() => "");
           if (stillText.includes("model_at_capacity")) {
             const metaNow = await this.meta(token);
-            const target = metaNow.defaultModel;
+            // 只在 free_unlimited 内降级（对齐"只用无限免费"）：优先 default_model
+            // （若它本身免费无限），否则任一非当前的 free_unlimited 模型。
+            const freeIds = freeUnlimitedIds(metaNow.models);
+            const target =
+              metaNow.defaultModel && freeIds.includes(metaNow.defaultModel)
+                ? metaNow.defaultModel
+                : freeIds.find((id) => id !== modelId) ?? null;
             if (target && target !== modelId) {
               log(instName, modelId, "capacity-gate", "downgrade", "to", target);
               const downgraded = JSON.parse(bodyStr) as Record<string, unknown>;
@@ -429,6 +552,19 @@ export class FreepiTemplate implements Template {
       return { status: 502, body: null, errorText: err };
     }
 
+    // 剥广告：仅对 200 成功响应（错误体原样透传）。freepi 在 free 层响应末尾注入推广。
+    if (result.status === 200 && result.body) {
+      const ct = result.headers["content-type"] ?? "";
+      try {
+        const bodyText = await new Response(result.body).text();
+        if (ct.includes("text/event-stream")) result.body = toStream(stripFreepiSseText(bodyText));
+        else if (ct.includes("application/json")) result.body = toStream(stripFreepiJsonBody(bodyText));
+        else result.body = toStream(bodyText);
+      } catch (e) {
+        log(instance.id, modelId, "strip-error", String(e).slice(0, 120));
+      }
+    }
+
     record(result.status, instance.template, result.errorText, instance.id);
     log(instance.id, modelId, "status", result.status);
     return { status: result.status, body: result.body, headers: result.headers, errorText: result.errorText };
@@ -447,10 +583,22 @@ function toStream(text: string): ReadableStream<Uint8Array> {
 
 export const FREEPI_DEFAULT_MODELS = [DEFAULT_MODEL];
 
+/** 测试用：清空进程级缓存（版本目录 + 会话），避免用例间互相污染。 */
+export function __resetCachesForTest(): void {
+  versionCache = null;
+  instanceSessions.clear();
+}
+
 /** 测试探针：只暴露纯函数与可注入 fetch，不含网络副作用。 */
 export const __test__ = {
   compareVersions,
   mintSessionId,
   adContext,
+  freeUnlimitedIds,
+  findPromoStart,
+  stripFreepiPromo,
+  stripFreepiJsonBody,
+  stripFreepiSseText,
+  __resetCachesForTest,
   __setFetch,
 };
