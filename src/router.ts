@@ -229,7 +229,6 @@ export class Router {
     const out: { id: string; object: string; owned_by: string }[] = [];
     const seen = new Set<string>();
     for (const [name, tpl] of this.templates) {
-      const hasDefault = name === this.cfg.default;
       for (const m of tpl.models()) {
         // 只要有一个启用的实例没禁用它，就对外列出
         const offered = this.cfg.instances.some(i =>
@@ -237,7 +236,6 @@ export class Router {
         if (!offered) continue;
         const full = `${name}/${m}`;
         if (!seen.has(full)) { out.push({ id: full, object: "model", owned_by: name }); seen.add(full); }
-        if (hasDefault && !seen.has(m)) { out.push({ id: m, object: "model", owned_by: name }); seen.add(m); }
       }
     }
     return out;
