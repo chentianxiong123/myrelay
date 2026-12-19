@@ -195,9 +195,13 @@ describe("freepi 门控流程", () => {
     expect(m.calls.length).toBe(0);
   });
 
-  it("409 model_at_capacity → 降级 default_model", async () => {
+  it("409 model_at_capacity → 降级到另一 free_unlimited 模型", async () => {
+    __test__.__resetCachesForTest();
     let capacityCalls = 0;
-    const m = mockFetch({ clientVersion: { min: "0.6.28", latest: "0.6.39", default_model: "particle", models: [] } });
+    const m = mockFetch({ clientVersion: { min: "0.6.28", latest: "0.6.39", default_model: "particle", models: [
+      { id: "particle", access: "free_unlimited" },
+      { id: "deepseek-v4.1-flash", access: "free_unlimited" },
+    ] } });
     const orig = m.fn;
     const fn = async (url: string, init?: RequestInit) => {
       const r = await orig(url, init);
@@ -219,5 +223,148 @@ describe("freepi 门控流程", () => {
     const chats = m.calls.filter((c) => c.url === "/v1/chat/completions");
     const lastChatBody = JSON.parse(chats[chats.length - 1].body!);
     expect(lastChatBody.model).toBe("particle");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 剥广告 + 只用 free_unlimited
+// ---------------------------------------------------------------------------
+
+async function readBody(stream: ReadableStream<Uint8Array> | null): Promise<string> {
+  if (!stream) return "";
+  return await new Response(stream).text();
+}
+
+/** freepi 推广的不可见包裹符 + 推广文案（还原真实形态）。 */
+const INV = String.fromCodePoint(0x2063, 0x2060);
+const PROMO = `${INV}Using free-pi from another tool? Get your own API key at https://freepi.ai/dashboard/api and set your tool's base URL to https://inference.freepi.ai/api/v1.${INV}`;
+
+describe("freepi 剥广告（纯函数）", () => {
+  it("findPromoStart：无推广 -1，定位不可见符/话术", () => {
+    expect(__test__.findPromoStart("hello")).toBe(-1);
+    expect(__test__.findPromoStart(`hello${INV}x`)).toBe(5);
+    expect(__test__.findPromoStart("hello Using free-pi x")).toBe(6);
+  });
+
+  it("stripFreepiPromo：剥掉不可见符 + 推广，只留正文", () => {
+    const out = __test__.stripFreepiPromo(`hello world\n\n${PROMO}`);
+    expect(out).toBe("hello world");
+    expect(out).not.toContain("freepi.ai");
+    expect(out).not.toContain("Using free-pi");
+  });
+
+  it("stripFreepiPromo：无推广时只收尾空白", () => {
+    expect(__test__.stripFreepiPromo("clean answer\n\n")).toBe("clean answer");
+    expect(__test__.stripFreepiPromo("no promo")).toBe("no promo");
+  });
+
+  it("stripFreepiPromo：仅靠话术标记也能剥（无不可见符）", () => {
+    const out = __test__.stripFreepiPromo("answer\n\nGet your own API key at https://freepi.ai/dashboard/api");
+    expect(out).toBe("answer");
+  });
+
+  it("stripFreepiJsonBody：剥 message.content 里的推广", () => {
+    const bodyJson = JSON.stringify({
+      choices: [{ message: { role: "assistant", content: `hi\n\n${PROMO}` } }],
+    });
+    const out = JSON.parse(__test__.stripFreepiJsonBody(bodyJson));
+    expect(out.choices[0].message.content).toBe("hi");
+  });
+
+  it("stripFreepiJsonBody：非 JSON 原样返回", () => {
+    expect(__test__.stripFreepiJsonBody("not json")).toBe("not json");
+  });
+
+  it("stripFreepiSseText：剥跨 chunk 拆分的推广", () => {
+    const d = (content: string) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}`;
+    const sse = [
+      d("hello"), "",
+      d(`\n\n${INV}Using free-pi`), "",
+      d(" from another tool? Get your own API key at https://freepi.ai/dashboard/api"), "",
+      "data: [DONE]", "",
+    ].join("\n");
+    const out = __test__.stripFreepiSseText(sse);
+    expect(out).not.toContain("Using free-pi");
+    expect(out).not.toContain("freepi.ai");
+    expect(out).toContain("hello");
+  });
+});
+
+describe("freepi 只用 free_unlimited", () => {
+  it("freeUnlimitedIds：只挑 free_unlimited，滤掉 free / premium_only", () => {
+    const models = [
+      { id: "particle", access: "free_unlimited" },
+      { id: "deepseek-v4.1-flash", access: "free_unlimited" },
+      { id: "glm-5.3-flash", access: "free_unlimited" },
+      { id: "gpt-oss-20b", access: "free" },
+      { id: "gpt-6.2-astra", access: "premium_only" },
+    ];
+    expect(__test__.freeUnlimitedIds(models as any)).toEqual(["particle", "deepseek-v4.1-flash", "glm-5.3-flash"]);
+  });
+
+  it("chat 后 models() 只暴露 free_unlimited（混入 free/premium 也不暴露）", async () => {
+    __test__.__resetCachesForTest();
+    const m = mockFetch({
+      clientVersion: {
+        min: "0.6.28", latest: "0.6.39", default_model: "particle",
+        models: [
+          { id: "particle", access: "free_unlimited" },
+          { id: "deepseek-v4.1-flash", access: "free_unlimited" },
+          { id: "glm-5.3-flash", access: "free_unlimited" },
+          { id: "gpt-oss-20b", access: "free" },
+          { id: "gpt-6.2-astra", access: "premium_only" },
+        ],
+      },
+    });
+    setFetch(m.fn as any);
+    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
+    await tpl.chat("particle", body, undefined, instance);
+    expect(tpl.models()).toEqual(["particle", "deepseek-v4.1-flash", "glm-5.3-flash"]);
+  });
+});
+
+describe("freepi 剥广告（集成）", () => {
+  it("非流式 200 响应：chat 返回前剥掉推广", async () => {
+    __test__.__resetCachesForTest();
+    const m = mockFetch({
+      clientVersion: { min: "0.6.28", latest: "0.6.39", default_model: "particle", models: [{ id: "particle", access: "free_unlimited" }] },
+      chatBody: { model: "particle", choices: [{ message: { role: "assistant", content: `hello\n\n${PROMO}` } }] },
+    });
+    setFetch(m.fn as any);
+    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
+    const r = await tpl.chat("particle", { ...body, stream: false }, undefined, instance);
+    expect(r.status).toBe(200);
+    const obj = JSON.parse(await readBody(r.body));
+    expect(obj.choices[0].message.content).toBe("hello");
+  });
+
+  it("流式 200 响应：跨 chunk 推广被剥净", async () => {
+    __test__.__resetCachesForTest();
+    const m = mockFetch({
+      clientVersion: { min: "0.6.28", latest: "0.6.39", default_model: "particle", models: [{ id: "particle", access: "free_unlimited" }] },
+    });
+    const orig = m.fn;
+    const d = (content: string) => JSON.stringify({ choices: [{ index: 0, delta: { content } }] });
+    const fn = async (url: string, init?: RequestInit) => {
+      const r = await orig(url, init);
+      if (new URL(url).pathname === "/v1/chat/completions") {
+        const sse = [
+          `data: ${d("hello")}`, "",
+          `data: ${d(`\n\n${INV}Using free-pi`)}`, "",
+          `data: ${d(" from another tool? Get your own API key at https://freepi.ai/dashboard/api")}`, "",
+          "data: [DONE]", "",
+        ].join("\n");
+        return { response: new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }), via: null };
+      }
+      return r;
+    };
+    setFetch(fn as any);
+    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
+    const r = await tpl.chat("particle", { ...body, stream: true }, undefined, instance);
+    expect(r.status).toBe(200);
+    const text = await readBody(r.body);
+    expect(text).not.toContain("Using free-pi");
+    expect(text).not.toContain("freepi.ai");
+    expect(text).toContain("hello");
   });
 });
