@@ -101,7 +101,7 @@ describe("deveco 模板", () => {
     const calls: { url: string; headers?: Record<string, string> }[] = [];
     const mock = async (url: string, init?: RequestInit) => {
       calls.push({ url, headers: init?.headers as Record<string, string> });
-      if (url.includes("console/DevEcoIDE/apply")) {
+      if (url.includes("authrouter/auth/api/jwToken/check")) {
         return { response: new Response(JSON.stringify({ status: true, userInfo: { accessToken: "AT-1" } }), { status: 200 }), via: null };
       }
       const body = sseStream(
@@ -131,7 +131,7 @@ describe("deveco 模板", () => {
     const calls: string[] = [];
     const mock = async (url: string, init?: RequestInit) => {
       calls.push(url);
-      if (url.includes("console/DevEcoIDE/apply")) {
+      if (url.includes("authrouter/auth/api/jwToken/check")) {
         return { response: new Response(JSON.stringify({ status: true, userInfo: { accessToken: "AT-2" } }), { status: 200 }), via: null };
       }
       return { response: new Response(JSON.stringify({ choices: [{ message: { content: "hi" } }] }), { status: 200, headers: { "content-type": "application/json" } }), via: null };
@@ -145,7 +145,7 @@ describe("deveco 模板", () => {
 
   it("坏 token（HTTP 200 + errorCode:4016）→ 转 401", async () => {
     const mock = async (url: string) => {
-      if (url.includes("console/DevEcoIDE/apply")) {
+      if (url.includes("authrouter/auth/api/jwToken/check")) {
         return { response: new Response(JSON.stringify({ status: true, userInfo: { accessToken: "AT-3" } }), { status: 200 }), via: null };
       }
       return { response: new Response(JSON.stringify({ errorCode: 4016, message: "invalid accessToken" }), { status: 200, headers: { "content-type": "application/json" } }), via: null };
@@ -172,7 +172,7 @@ describe("deveco 模板", () => {
     const expiringJwt = `aaa.${b64}.ccc`;
     let refreshCalled = false;
     const mock = async (url: string) => {
-      if (url.includes("console/DevEcoIDE/apply")) {
+      if (url.includes("authrouter/auth/api/jwToken/check")) {
         refreshCalled = true;
         return { response: new Response(JSON.stringify({ status: true, userInfo: { accessToken: "AT-X" } }), { status: 200 }), via: null };
       }
