@@ -42,14 +42,20 @@ export function __setFetch(fn: typeof netFetch): void {
 
 const DEVECO_BASE_URL = "https://cn.devecostudio.huawei.com";
 const DEVECO_API_PREFIX = "/sse/codeGenie/maas/v2";
-/** jwtToken 检查/刷新端点（照 opencode-deveco auth-login）。 */
-const JWT_TOKEN_CHECK_PATH = "console/DevEcoIDE/apply";
+/** jwtToken 检查/刷新端点（照 opencode-deveco auth-login；注意不是浏览器登录页 apply）。 */
+const JWT_TOKEN_CHECK_PATH = "authrouter/auth/api/jwToken/check";
+/** 照 opencode-deveco LOGIN_USER_AGENT：auth 服务按浏览器 UA 判活。 */
+const LOGIN_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+/** 照 opencode-deveco PLUGIN_VERSION：modelConfig 的 pluginVersion 用真实版本。 */
+const DEVECO_PLUGIN_VERSION = "1.5.7";
 /** access token 有效期（照 opencode-deveco ACCESS_TOKEN_EXPIRES_MS）。 */
 const ACCESS_TOKEN_TTL_MS = 30 * 60 * 1000;
 /** jwt 提前刷新余量（exp 前这么多毫秒就刷新）。 */
 const JWT_REFRESH_LEAD_MS = 5 * 60 * 1000;
 
-const DEFAULT_MODELS = ["GLM-5.1", "GLM-5.3"];
+/** 初始回退模型（目录仍动态刷新；此值=当前真实目录里未被 blacklist 的模型）。 */
+const DEFAULT_MODELS = ["DeepSeek-V4.1-Flash-1017"];
 
 /** modelConfig 目录缓存 TTL。 */
 const CATALOG_TTL_MS = 5 * 60 * 1000;
@@ -165,6 +171,7 @@ export class DevecoTemplate implements Template {
         headers: {
           refresh: "true",
           jwtToken,
+          "User-Agent": LOGIN_USER_AGENT,
           "accept-language": "zh-CN",
         },
       });
@@ -205,7 +212,7 @@ export class DevecoTemplate implements Template {
     const access = await this.accessTokenFor(instance);
     if (!access) return this.modelsList;
     try {
-      const url = `${this.base}/codeGenie/modelConfig?localVersion=0&pluginVersion=CLI.0.0.0`;
+      const url = `${this.base}/codeGenie/modelConfig?localVersion=0&pluginVersion=CLI.${DEVECO_PLUGIN_VERSION}`;
       const res = await fetchUp(url, {
         method: "GET",
         headers: { authorization: `Bearer ${access}` },
