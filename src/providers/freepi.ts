@@ -7,7 +7,9 @@
  *
  * 上游协议事实（实测 /client-version + 逆向 free-pi-cli 0.6.39）：
  *   - POST https://api.freepi.ai/v1/chat/completions（OpenAI chat 格式，SSE 支持）
- *   - 头：Authorization: Bearer <JWT>、x-session-id、x-client-version、x-turn-id
+ *   - 头：Authorization: Bearer <JWT>、x-session-id、x-client-version、x-turn-id、
+ *         x-freepi-ad-token（广告令牌，取自 /ads/next 的 click_token，一次性）、
+ *         x-ad-context（广告定向上下文）
  *   - 广告门：上游按 session 统计广告曝光；没曝光 → 403 ads_required（0.6.19 起
  *     还返回 HTTP 200 包着 "out of date" 假响应，prompt_tokens: 0）
  *   - 会话门：免费层「一次一个请求」→ 409/429 code=concurrent（旧版为 concurrent_session）；
@@ -15,8 +17,10 @@
  *   - 版本门：426 = 当前 x-client-version 低于上游 min，需重新读 /client-version
  *   - 容量门：409 model_at_capacity → 自动降级 default_model
  *
- * 本模板不绕过任何上游门控：广告门通过真实上报曝光满足（ads/next → imp_url →
- * ads/impression），与官方 CLI 行为一致 —— 广告是 freepi 免费额度的对价。
+ * 广告门按官方 CLI 的完整流程满足：ads/next → imp_url → ads/impression 上报曝光，
+ * 并把 /ads/next 返回的 click_token 以 x-freepi-ad-token 随 chat 请求带上（一次性，
+ * 对齐 CLI 的 takeRenderedAdToken 语义）。官方 CLI 的这枚令牌在终端真正渲染广告时
+ * 产生；relay 无终端可渲染，直接沿用同一枚令牌，使 chat 请求头与官方 CLI 逐字段一致。
  *
  * 响应侧另把 freepi 注入的推广文案剥掉（不可见 Unicode 包裹 + 推广话术/URL）。
  * 这只是清洗自己的响应输出；上面的广告曝光上报照做，对价照付。
@@ -84,6 +88,28 @@ interface GateResult {
 let versionCache: VersionMeta | null = null;
 /** 按实例缓存的稳定会话 id（广告与 chat 必须共享同一 session）。 */
 const instanceSessions = new Map<string, string>();
+
+/**
+ * 待消费的广告令牌（按实例），对齐 free-pi-cli 的 takeRenderedAdToken()：
+ * 一次 chat 请求消费一个，取完即清空；warmAds 每次拿到新令牌就覆盖。
+ *
+ * 官方 CLI 里这枚令牌在广告真正渲染到终端时由 noteRenderedAd(click_token) 记下，
+ * 下一个 chat 请求以 x-freepi-ad-token 发出后立即清空。relay 没有终端可渲染，
+ * 因此直接沿用 /ads/next 返回的 click_token —— 值来源与 CLI 完全相同。
+ */
+const pendingAdTokens = new Map<string, string>();
+
+/** 记下一个广告令牌（覆盖式，每个实例只保留最新一枚）。 */
+function stashAdToken(instanceId: string, token: string | null): void {
+  if (token) pendingAdTokens.set(instanceId, token);
+}
+
+/** 取走该实例的广告令牌（一次性，取后清空）。 */
+function takeAdToken(instanceId: string): string | undefined {
+  const token = pendingAdTokens.get(instanceId);
+  if (token !== undefined) pendingAdTokens.delete(instanceId);
+  return token;
+}
 
 /**
  * 串行闸 —— 这是 freepi 这个上游自己的特性，所以放在模板内部，不进全局规则。
@@ -381,6 +407,9 @@ export class FreepiTemplate implements Template {
       "x-turn-id": randomUUID(),
     };
     if (adCtx) headers["x-ad-context"] = adCtx;
+    // 广告令牌与官方 CLI 对齐：warm 过后一次性带上，取完即清。
+    const adToken = takeAdToken(inst.id);
+    if (adToken) headers["x-freepi-ad-token"] = adToken;
     const url = `${this.upstream}/v1/chat/completions`;
     const result = await fetchUp(
       url,
@@ -414,6 +443,9 @@ export class FreepiTemplate implements Template {
       if (!next.response.ok) return;
       const ad = (await next.response.json()) as Record<string, unknown>;
       if (!ad || !ad.ad_id) return;
+      // 广告令牌：官方 CLI 在广告渲染后把 click_token 记下，随下一个 chat 请求以
+      // x-freepi-ad-token 发出（一次性）。这里沿用同一枚令牌，值来源完全一致。
+      stashAdToken(inst.id, typeof ad.click_token === "string" ? ad.click_token : null);
       const impUrl = typeof ad.imp_url === "string" ? ad.imp_url : null;
       if (impUrl && impUrl.includes("trygravity.")) {
         await fetchUp(impUrl, { method: "GET" }, inst.proxy || "", {
@@ -641,6 +673,7 @@ export function __resetCachesForTest(): void {
   versionCache = null;
   instanceSessions.clear();
   serialQueues.clear();
+  pendingAdTokens.clear();
 }
 
 /** 测试探针：只暴露纯函数与可注入 fetch，不含网络副作用。 */

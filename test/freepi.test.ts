@@ -85,7 +85,7 @@ describe("freepi 纯函数", () => {
 });
 
 describe("freepi 门控流程", () => {
-  it("正常请求：先 warm 广告，再发 chat，带齐四头", async () => {
+  it("正常请求：先 warm 广告，再发 chat，带齐官方 CLI 头", async () => {
     const m = mockFetch({});
     setFetch(m.fn as any);
     const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
@@ -103,6 +103,8 @@ describe("freepi 门控流程", () => {
     expect(h["x-client-version"]).toBe("0.6.39");
     expect(h["x-session-id"]).toBeTruthy();
     expect(h["x-turn-id"]).toBeTruthy();
+    // 广告令牌：取自 /ads/next 的 click_token，与官方 CLI 的 x-freepi-ad-token 对齐
+    expect(h["x-freepi-ad-token"]).toBe("tok-1");
   });
 
   it("403 ads_required → rewarm + 重试一次", async () => {
@@ -223,6 +225,47 @@ describe("freepi 门控流程", () => {
     const chats = m.calls.filter((c) => c.url === "/v1/chat/completions");
     const lastChatBody = JSON.parse(chats[chats.length - 1].body!);
     expect(lastChatBody.model).toBe("particle");
+  });
+
+  it("ads/next 未返回 click_token 时不带 x-freepi-ad-token", async () => {
+    __test__.__resetCachesForTest();
+    const m = mockFetch({ adsNext: { ad_id: "ad-1", imp_url: null } });
+    setFetch(m.fn as any);
+    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
+    const r = await tpl.chat("particle", body, undefined, instance);
+    expect(r.status).toBe(200);
+    const chat = m.calls.find((c) => c.url === "/v1/chat/completions")!;
+    const h = chat.init!.headers as Record<string, string>;
+    expect(h["x-freepi-ad-token"]).toBeUndefined();
+  });
+
+  it("广告令牌一次性：只在紧随其后的那一次 chat 上出现", async () => {
+    __test__.__resetCachesForTest();
+    let adCalls = 0;
+    const m = mockFetch({});
+    const orig = m.fn;
+    const fn = async (url: string, init?: RequestInit) => {
+      const p = new URL(url).pathname;
+      if (p === "/ads/next") {
+        adCalls++;
+        // 第一次返回带令牌的广告，之后返回不带令牌的广告
+        if (adCalls > 1) {
+          return { response: jsonRes(200, { ad_id: "ad-2", imp_url: null }), via: null };
+        }
+      }
+      return orig(url, init);
+    };
+    setFetch(fn as any);
+    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
+    await tpl.chat("particle", body, undefined, instance);
+    await tpl.chat("particle", body, undefined, instance);
+    const chats = m.calls.filter((c) => c.url === "/v1/chat/completions");
+    expect(chats.length).toBe(2);
+    const h1 = chats[0].init!.headers as Record<string, string>;
+    const h2 = chats[1].init!.headers as Record<string, string>;
+    expect(h1["x-freepi-ad-token"]).toBe("tok-1");
+    // 上一枚已被消费，第二次 warm 没拿到新令牌，因此不再携带
+    expect(h2["x-freepi-ad-token"]).toBeUndefined();
   });
 });
 
