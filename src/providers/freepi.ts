@@ -390,7 +390,7 @@ export class FreepiTemplate implements Template {
     return { expires: 0, version: VERSION_FLOOR, defaultModel: null, models: [] };
   }
 
-  /** 上游请求封装：带齐四头，走实例出口。 */
+  /** 上游请求封装：基础头 + 可选广告头（x-ad-context / x-freepi-ad-token），走实例出口。 */
   private async upstreamRequest(
     token: string,
     sessionId: string,
@@ -528,7 +528,7 @@ export class FreepiTemplate implements Template {
         await this.sleep(AD_WARM_SETTLE_MS);
         res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
       } else {
-        return { status: 403, body: toStream(text), headers: {}, errorText: text.slice(0, 2048) };
+        return { status: 403, body: toStream(text), headers: upstreamHeaders(res), errorText: text.slice(0, 2048) };
       }
     }
 
@@ -583,7 +583,7 @@ export class FreepiTemplate implements Template {
           }
         }
       } else {
-        return { status: res.status, body: toStream(text), headers: {}, errorText: text.slice(0, 2048) };
+        return { status: res.status, body: toStream(text), headers: upstreamHeaders(res), errorText: text.slice(0, 2048) };
       }
     }
 
