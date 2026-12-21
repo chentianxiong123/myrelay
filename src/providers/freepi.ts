@@ -10,7 +10,8 @@
  *   - 头：Authorization: Bearer <JWT>、x-session-id、x-client-version、x-turn-id
  *   - 广告门：上游按 session 统计广告曝光；没曝光 → 403 ads_required（0.6.19 起
  *     还返回 HTTP 200 包着 "out of date" 假响应，prompt_tokens: 0）
- *   - 会话门：同账号最多 4 个 CLI 会话坑；占满 → 409/429 concurrent_session
+ *   - 会话门：免费层「一次一个请求」→ 409/429 code=concurrent（旧版为 concurrent_session）；
+ *      本模板用实例级串行队列排队，并保留 /session/reset 自愈
  *   - 版本门：426 = 当前 x-client-version 低于上游 min，需重新读 /client-version
  *   - 容量门：409 model_at_capacity → 自动降级 default_model
  *
@@ -48,6 +49,11 @@ const VERSION_TTL_MS = 12 * 60 * 60 * 1000;
 const AD_WARM_SETTLE_MS = 400;
 /** 假 200 检测后的二次重试等待。 */
 const AD_REWARM_SETTLE_MS = 800;
+/**
+ * 会话门重试前的等待。上游免费层是「一次一个请求」，撞车时对方的请求往往还在跑，
+ * 400ms 不够（实测同一时刻 429 与 200 交错），给到 1.2s 让槽真正释放。
+ */
+const CONCURRENT_SETTLE_MS = 1200;
 /** 上游请求头超时（对齐 freepi-bridge UPSTREAM_HEADER_TIMEOUT 的缩略值）。 */
 const UPSTREAM_TIMEOUT_MS = 60_000;
 
@@ -78,6 +84,32 @@ interface GateResult {
 let versionCache: VersionMeta | null = null;
 /** 按实例缓存的稳定会话 id（广告与 chat 必须共享同一 session）。 */
 const instanceSessions = new Map<string, string>();
+
+/**
+ * 串行闸 —— 这是 freepi 这个上游自己的特性，所以放在模板内部，不进全局规则。
+ *
+ * 免费层一次只允许一个请求：并发发出会直接 429 {"code":"concurrent",
+ * "message":"one request at a time, N credits left today"}。这不是「实例坏了」，
+ * 而是「这个上游就是串行的」，因此正确做法是排队，而不是给全局冷却规则打补丁。
+ *
+ * 每个实例一条 promise 链：前一个请求彻底结束（响应体读完）才放行下一个。
+ */
+const serialQueues = new Map<string, Promise<void>>();
+
+async function acquireSerial(key: string): Promise<() => void> {
+  const prev = serialQueues.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current);
+  serialQueues.set(key, chained);
+  await prev;
+  void chained.then(() => {
+    if (serialQueues.get(key) === chained) serialQueues.delete(key);
+  });
+  return release;
+}
 
 function now(): number {
   return Date.now();
@@ -482,11 +514,16 @@ export class FreepiTemplate implements Template {
     // 409/429：区分 concurrent_session（reset 重试）与 model_at_capacity（降级）
     if (res.status === 409 || res.status === 429) {
       const text = await res.text().catch(() => "");
-      if (text.includes("concurrent_session")) {
-        log(instName, modelId, "session-gate", "concurrent_session", "reset");
+      // 会话门：老版上游用 concurrent_session，新版免费层改用 code=concurrent
+      // （"one request at a time, N credits left today"）。两种写法都必须认，
+      // 否则自愈不触发，429 会被原样透传给客户端。
+      const isConcurrent =
+        text.includes("concurrent_session") || /"code"\s*:\s*"concurrent"/.test(text);
+      if (isConcurrent) {
+        log(instName, modelId, "session-gate", "concurrent", "reset");
         await this.resetSession(token, inst);
         await this.warmAds(token, sessionId, version, adCtx, inst);
-        await this.sleep(AD_WARM_SETTLE_MS);
+        await this.sleep(CONCURRENT_SETTLE_MS);
         res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
       } else if (text.includes("model_at_capacity")) {
         // 对齐 freepi-bridge handle_conflict：warm → 仍满 → 降级 default_model
@@ -522,6 +559,22 @@ export class FreepiTemplate implements Template {
   }
 
   async chat(
+    model: string,
+    body: Record<string, unknown>,
+    _headers: Record<string, string> | undefined,
+    instance: InstanceConfig,
+  ): Promise<ChatResult> {
+    // 串行闸：同实例的请求排队，前一个彻底结束才发下一个。
+    const release = await acquireSerial(instance.id);
+    try {
+      return await this.chatSerial(model, body, _headers, instance);
+    } finally {
+      release();
+    }
+  }
+
+  /** chat 的实际实现；串行闸在 chat() 里，保证同一实例不会并发进入这里。 */
+  private async chatSerial(
     model: string,
     body: Record<string, unknown>,
     _headers: Record<string, string> | undefined,
@@ -587,6 +640,7 @@ export const FREEPI_DEFAULT_MODELS = [DEFAULT_MODEL];
 export function __resetCachesForTest(): void {
   versionCache = null;
   instanceSessions.clear();
+  serialQueues.clear();
 }
 
 /** 测试探针：只暴露纯函数与可注入 fetch，不含网络副作用。 */

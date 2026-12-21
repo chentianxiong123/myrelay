@@ -87,14 +87,23 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     // 小写键的原始 header：客户端自带的 session id 要靠它识别
     const rawHeaders: Record<string, string> = {};
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
+    // content 可能是多模态数组/对象：直接当 session 会退化成字符串 "[object Object]"，
+    // 把所有会话压成同一个 pin。这里显式序列化。
+    const firstUserContent = Array.isArray(body.messages)
+      ? body.messages.find((x: any) => x?.role === "user")?.content
+      : undefined;
+    const firstUserText =
+      typeof firstUserContent === "string"
+        ? firstUserContent
+        : firstUserContent
+          ? JSON.stringify(firstUserContent)
+          : "";
     const session =
       rawHeaders["x-session-id"] ||
       rawHeaders["x-opencode-session"] ||
       rawHeaders["x-opencode-session-id"] ||
       rawHeaders["x-session-affinity"] ||
-      (Array.isArray(body.messages)
-        ? (body.messages.find((x: any) => x?.role === "user")?.content as string) || ""
-        : "") ||
+      firstUserText ||
       "default";
 
     const resolved = deps.router.pick(String(body.model ?? ""), String(session));
