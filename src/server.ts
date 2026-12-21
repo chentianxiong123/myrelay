@@ -136,7 +136,7 @@ export function createServer(cfg: AppConfig) {
     const secs = Math.round(cooldownMs / 1000);
     const hours = Math.round(cooldownMs / 3600000);
     const dur = hours >= 1 ? `${hours}小时` : `${secs}秒`;
-    logSystem("instance_cooldown", `instance=${instanceId} rule=${ruleName} duration=${dur}`, "info");
+    logSystem("instance_cooldown", `instance=${instanceId} rule=${ruleName} duration=${dur}`, "warn");
   };
 
   let router = buildRouter(liveCfg, undefined, persistBan, logCooldown);

@@ -69,13 +69,23 @@ export function scrubSecrets(text: string): string {
     .replace(/((?:api[-_]?key|apikey|authorization)\s*[:=]\s*)[A-Za-z0-9._~+/=-]{8,}/gi, "$1***");
 }
 
-/** 记录系统事件日志。level: info=关键事件, debug=详细事件。受日志等级阈值控制。 */
+/** system.log 的等级标签：四档一一对应，不再把 info/warn/error 压成同一个 [SYSTEM]。 */
+const LEVEL_TAG: Record<LogLevel, string> = {
+  off: "OFF",
+  error: "ERROR",
+  warn: "WARN",
+  info: "INFO",
+  debug: "DEBUG",
+};
+
+/** 记录系统事件日志。level: info=关键事件, warn=降级/隔离, error=故障, debug=详细事件。受日志等级阈值控制。 */
 export function logSystem(event: string, details?: string, level: LogLevel = "info"): void {
   if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
   try {
     mkdirSync(LOG_DIR(), { recursive: true });
     const ts = new Date().toISOString();
-    const tag = level === "debug" ? "DEBUG" : "SYSTEM";
+    // 标签直接用真实等级：以前 info/warn/error 全压成 [SYSTEM]，等级在写盘时就丢了。
+    const tag = LEVEL_TAG[level];
     const line = `${ts} [${tag}] ${event}${details ? " " + scrubSecrets(details) : ""}\n`;
     appendFileSync(SYSTEM_LOG(), line);
   } catch {}
@@ -189,7 +199,10 @@ function levelForStatus(status: number): LogLevel {
   return "info"; // 2xx/3xx 成功
 }
 
-/** 逐请求结构化日志：按日志等级阈值记录（默认 warn → 只记 4xx/5xx + 错误，成功不记）。 */
+/**
+ * 逐请求结构化日志。等级由状态码决定：5xx=error、4xx=warn、2xx/3xx=info；
+ * debug 是独立等级（请求体单独一行 level=debug）。阈值：只写 ≥ logLevel 的行。
+ */
 export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string, error?: string, body?: any): void {
   if (logLevel === "off") return;
   const level = levelForStatus(status);
@@ -206,13 +219,18 @@ export function logRequest(status: number, model: string, instanceId: string, la
       }
     } catch { /* 不存在/重命名失败则忽略 */ }
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
-    let bodyDetail = "";
-    if (logLevel === "debug" && body) {
-      try { bodyDetail = ` body=${scrubSecrets(JSON.stringify(body).slice(0, 500))}`; } catch {}
-    }
+    const ts = new Date().toISOString();
+    const head = `${ts} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}`;
     const errorDetail = error ? ` error=${scrubSecrets(error.slice(0, 200))}` : "";
-    appendFileSync(REQUEST_LOG(),
-      `${new Date().toISOString()} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}${errorDetail}${bodyDetail}\n`);
+    appendFileSync(REQUEST_LOG(), `${head}${errorDetail}\n`);
+    // debug 是独立等级：请求体单独一行 level=debug，而不是拼在成功行尾。
+    // 以前 body 拼在行尾，level=debug 永远不会出现在日志里，"四档"实际只有三档。
+    if (logLevel === "debug" && body) {
+      try {
+        appendFileSync(REQUEST_LOG(),
+          `${ts} level=debug status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess} body=${scrubSecrets(JSON.stringify(body).slice(0, 500))}\n`);
+      } catch {}
+    }
   } catch { /* 日志失败不影响转发 */ }
 }
 

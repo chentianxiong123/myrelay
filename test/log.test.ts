@@ -68,6 +68,57 @@ describe("日志等级阈值", () => {
   });
 });
 
+describe("日志等级分明", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    writeFileSync(join(tmpPath(), "requests.log"), "");
+    writeFileSync(join(tmpPath(), "system.log"), "");
+  });
+  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+
+  it("system.log 四档标签互不相同，且不再出现 [SYSTEM]", () => {
+    configureLogLevel("debug");
+    logSystem("ev_info", "d", "info");
+    logSystem("ev_warn", "d", "warn");
+    logSystem("ev_error", "d", "error");
+    logSystem("ev_debug", "d", "debug");
+    const sys = sysLines();
+    expect(sys.some((l) => l.includes("[INFO]") && l.includes("ev_info"))).toBe(true);
+    expect(sys.some((l) => l.includes("[WARN]") && l.includes("ev_warn"))).toBe(true);
+    expect(sys.some((l) => l.includes("[ERROR]") && l.includes("ev_error"))).toBe(true);
+    expect(sys.some((l) => l.includes("[DEBUG]") && l.includes("ev_debug"))).toBe(true);
+    expect(sys.some((l) => l.includes("[SYSTEM]"))).toBe(false);
+  });
+
+  it("system.log 在 off 等级下不落盘", () => {
+    configureLogLevel("off");
+    logSystem("ev_off");
+    expect(sysLines().length).toBe(0);
+  });
+
+  it("debug 等级：请求体写成独立的 level=debug 行", () => {
+    configureLogLevel("debug");
+    logRequest(200, "m-body", "i", 5, "p", undefined, undefined, { hello: "world" });
+    const added = reqLines();
+    expect(added.length).toBe(2);
+    const main = added.find((l) => /level=info/.test(l));
+    expect(main).toBeDefined();
+    expect(main!).not.toContain("body=");
+    const dbg = added.find((l) => /level=debug/.test(l));
+    expect(dbg).toBeDefined();
+    expect(dbg!).toContain("hello");
+  });
+
+  it("非 debug 等级不写 level=debug 行", () => {
+    configureLogLevel("info");
+    logRequest(200, "m-nobody", "i", 5, "p", undefined, undefined, { hello: "world" });
+    const added = reqLines();
+    expect(added.length).toBe(1);
+    expect(added.some((l) => /level=debug/.test(l))).toBe(false);
+  });
+});
+
 describe("readLogTail 按文件读取", () => {
   beforeEach(() => {
     setLogPath(TMP_DIR);
