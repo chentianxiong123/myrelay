@@ -20,7 +20,7 @@
  * 这里只做：协议解析 → 交给 router → 按协议回写响应。
  */
 
-import type { Router } from "../router.ts";
+import type { Router, PickResult } from "../router.ts";
 import type { ChatResult } from "../provider.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "../protocols/claude.ts";
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "../protocols/responses.ts";
@@ -71,33 +71,67 @@ export type SearchRunner = (
 export interface V1Deps {
   router: Router;
   runSearch: SearchRunner;
+  /** config.json → sticky.requireSession。true = 无 x-session-id 直接 400 */
+  requireSession: () => boolean;
 }
 
 /**
- * 会话 id 必须由客户端提供：**只认 `x-session-id`，没有就 400**。
+ * 会话 id：**只认 `x-session-id`**，不猜、不认别名。
  *
- * 为什么不猜：
- *   - 历史上用「首条 user 文本」当键 → 所有以同一句开头的会话撞成一个 pin，
- *     真实会话的黏性被冲掉（实测 126 条请求共享同一个 session）
- *   - 认多个别名（x-opencode-session / x-session-affinity / session_id）时，
- *     不同客户端发不同头，行为不可预期
+ * 为什么不猜：历史上用「首条 user 文本」当键，所有以同一句开头的会话撞成一个
+ * pin，真实会话的黏性被冲掉（实测 126 条请求共享同一个 session）；认多个别名
+ * 则不同客户端发不同头，行为不可预期。
  *
- * 需要不带会话的测试/探活 → 走 `/internal/chat/completions`（轮询，不碰 sticky）。
+ * 两种模式，由 config.json 的 `sticky.requireSession` 决定：
+ *
+ *   - `true`（默认）：没有头就 400 —— 让「客户端没发头」当场暴露。
+ *   - `false`：没有头也照常服务，但走**轮询选路**，既不读 pin 也不写 pin，
+ *     语义与 `/internal/chat/completions` 完全一致。
+ *
+ * 为什么需要 `false`：pi 的上下文压缩、playground、curl 探活这类一次性请求
+ * 根本不发 `x-session-id`。硬拒绝等于把这些正常功能打死（实测：pi 对老会话
+ * 做压缩 → 400 missing x-session-id header）。放行它们不会污染黏性 —— 这条路
+ * 根本不碰 pin。
  */
-function requireSession(
-  rawHeaders: Record<string, string>,
-): { ok: true; id: string } | { ok: false; response: Response } {
+type SessionResolve =
+  | { kind: "session"; id: string }
+  | { kind: "none" }
+  | { kind: "reject"; response: Response };
+
+let sessionlessCount = 0;
+let sessionlessReportedAt = 0;
+function noteSessionless(): void {
+  sessionlessCount++;
+  const now = Date.now();
+  if (now - sessionlessReportedAt < 30_000) return;
+  sessionlessReportedAt = now;
+  logSystem("session_missing", `无 x-session-id 的请求按轮询处理（30 秒内 ${sessionlessCount} 次）`, "warn");
+}
+
+function resolveSession(rawHeaders: Record<string, string>, require: boolean): SessionResolve {
   const id = (rawHeaders["x-session-id"] ?? "").trim();
-  if (!id) {
+  if (id) return { kind: "session", id };
+  if (require) {
     return {
-      ok: false,
+      kind: "reject",
       response: json(400, {
         error: "missing x-session-id header",
-        hint: "测试/探活请走 /internal/chat/completions（不参与黏性）",
+        hint: "config.json 里 sticky.requireSession=true 时无会话请求会被拒；要放行就设 false（压缩/探活/playground），或直接走 /internal/chat/completions",
       }),
     };
   }
-  return { ok: true, id };
+  noteSessionless();
+  return { kind: "none" };
+}
+
+/** 有会话 → 黏性选路；无会话 → 轮询选路（不碰 pin） */
+function pickFor(deps: V1Deps, model: string, session: SessionResolve): PickResult {
+  return session.kind === "session" ? deps.router.pick(model, session.id) : deps.router.pickInternal(model);
+}
+
+/** 有会话传会话 id，没有传 undefined（失败时不会标记任何 pin） */
+function sidOf(session: SessionResolve): string | undefined {
+  return session.kind === "session" ? session.id : undefined;
 }
 
 /**
@@ -199,13 +233,13 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     // 会话 id 必须由客户端提供。没有就 400 —— 不猜、不兜底。
     // 猜出来的会话会让所有无头请求挤进同一个 pin，把真实会话的黏性冲掉。
-    const session = requireSession(rawHeaders);
-    if (!session.ok) return session.response;
+    const session = resolveSession(rawHeaders, deps.requireSession());
+    if (session.kind === "reject") return session.response;
 
-    const picked = deps.router.pick(String(body.model ?? ""), session.id);
+    const picked = pickFor(deps, String(body.model ?? ""), session);
     if (!picked.ok) return pickFailure(picked, body.model);
 
-    const result = await deps.router.chat(picked.resolved, body, rawHeaders, session.id);
+    const result = await deps.router.chat(picked.resolved, body, rawHeaders, sidOf(session));
     return toChatResponse(result);
   }
 
@@ -216,19 +250,19 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     const rawHeaders: Record<string, string> = {};
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-    const session = requireSession(rawHeaders);
-    if (!session.ok) return claudeError(400, "missing x-session-id header");
+    const session = resolveSession(rawHeaders, deps.requireSession());
+    if (session.kind === "reject") return claudeError(400, "missing x-session-id header");
 
     const chat = claudeReqToChat(body);
     const wantStream = body.stream === true;
-    const picked = deps.router.pick(String(chat.model ?? ""), session.id);
+    const picked = pickFor(deps, String(chat.model ?? ""), session);
     if (!picked.ok) {
       return picked.reason === "unknown_model"
         ? claudeError(404, `unknown model: ${chat.model}`)
         : claudeError(503, `no healthy instance for model ${chat.model}: all instances are cooling down or banned`);
     }
 
-    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, session.id);
+    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, sidOf(session));
 
     if (result.status !== 200 || !result.body) {
       const text = await readUpstreamBody(result);
@@ -258,15 +292,15 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     const rawHeaders: Record<string, string> = {};
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-    const session = requireSession(rawHeaders);
-    if (!session.ok) return json(400, { error: { message: "missing x-session-id header", type: "invalid_request_error" } });
+    const session = resolveSession(rawHeaders, deps.requireSession());
+    if (session.kind === "reject") return session.response;
 
     const chat = responsesReqToChat(body);
     const wantStream = body.stream === true;
-    const picked = deps.router.pick(String(chat.model ?? ""), session.id);
+    const picked = pickFor(deps, String(chat.model ?? ""), session);
     if (!picked.ok) return pickFailure(picked, chat.model);
 
-    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, session.id);
+    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, sidOf(session));
 
     if (result.status !== 200 || !result.body) {
       const text = await readUpstreamBody(result);

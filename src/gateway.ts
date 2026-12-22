@@ -59,7 +59,11 @@ export class Gateway {
     /** 进入冷却时回调（instanceId, 规则名, 冷却毫秒）—— 由外部写系统日志 */
     private onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
   ) {
-    this.stickyCfg = { ttlSeconds: 86400, maxEntries: 10000, ...sticky };
+    this.stickyCfg = {
+      ttlSeconds: sticky?.ttlSeconds ?? 86400,
+      maxEntries: sticky?.maxEntries ?? 10000,
+      requireSession: sticky?.requireSession !== false,
+    };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
     if (seedSticky && seedSticky.size) this.sticky = new Map(seedSticky);
   }

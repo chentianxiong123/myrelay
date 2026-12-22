@@ -185,11 +185,23 @@ export interface StickyConfig {
   ttlSeconds: number;
   /** 缓存条目上限；达到后先清过期、再淘汰最旧（按 pinnedAt）。默认 10000。 */
   maxEntries: number;
+  /**
+   * 没有 `x-session-id` 的请求怎么处理。
+   *
+   *   - `true`（默认）：直接 400。让「客户端没发头」当场暴露。
+   *   - `false`：照常服务，但走轮询选路、不读也不写 pin。
+   *
+   * 必须能关：pi 的上下文压缩、playground、curl 探活这类一次性请求根本不发
+   * 这个头，硬拒绝会把正常功能打死（实测：pi 压缩 → 400 missing x-session-id）。
+   * 放行不会污染黏性 —— 那条路根本不碰 pin。
+   */
+  requireSession: boolean;
 }
 
 export const DEFAULT_STICKY_CONFIG: Readonly<StickyConfig> = {
   ttlSeconds: 86400,
   maxEntries: 10000,
+  requireSession: true,
 };
 
 export function normalizeStickyConfig(raw?: Partial<StickyConfig> | null): StickyConfig {
@@ -200,6 +212,8 @@ export function normalizeStickyConfig(raw?: Partial<StickyConfig> | null): Stick
   return {
     ttlSeconds: positiveInt(raw?.ttlSeconds, DEFAULT_STICKY_CONFIG.ttlSeconds),
     maxEntries: positiveInt(raw?.maxEntries, DEFAULT_STICKY_CONFIG.maxEntries),
+    // 只有显式写 false 才放开；写错/没写都按严格的来
+    requireSession: raw?.requireSession !== false,
   };
 }
 

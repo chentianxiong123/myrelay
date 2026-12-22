@@ -449,7 +449,7 @@ export function createServer(cfg: AppConfig) {
       // ---- 对外协议端点（OpenAI / Claude / Codex / 嵌入 / 搜索）----
       // 必须放在 GET 块之前：GET 块末尾是 catch-all 404，
       // /v1/models 在里面会被提前打回。
-      const v1 = await handleV1(req, path, { router, runSearch });
+      const v1 = await handleV1(req, path, { router, runSearch, requireSession: () => liveCfg.sticky.requireSession });
       if (v1) return v1;
 
       // ---- 面板 API（/api/*）----

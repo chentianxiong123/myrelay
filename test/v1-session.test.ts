@@ -70,7 +70,17 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
   });
 }
 
-const deps = (router: any) => ({ router, runSearch: (async () => ({ status: 404 })) as any });
+const deps = (router: any) => ({
+  router,
+  runSearch: (async () => ({ status: 404 })) as any,
+  requireSession: () => true,
+});
+/** sticky.requireSession=false：无会话请求放行 */
+const depsLoose = (router: any) => ({
+  router,
+  runSearch: (async () => ({ status: 404 })) as any,
+  requireSession: () => false,
+});
 
 describe("会话粘性：x-session-id 是硬要求", () => {
   it("chat/completions 缺 x-session-id → 400，且不进入路由", async () => {
@@ -328,5 +338,61 @@ describe("黏性 pin 键 = 会话 + 模型", () => {
     const p = r.pick("alpha/m1", "s");
     expect(p.ok).toBe(true);
     if (p.ok) expect(p.resolved.pinKey).toContain("alpha/m1");
+  });
+});
+
+/**
+ * `sticky.requireSession = false`：没有 x-session-id 也照常服务，但走轮询。
+ *
+ * 为什么需要这个模式：pi 的上下文压缩、playground、curl 探活根本不发这个头，
+ * 硬 400 会把正常功能打死（实测：pi 压缩 → 400 missing x-session-id header）。
+ * 放行不会污染黏性 —— 这条路既不读 pin 也不写 pin。
+ */
+describe("sticky.requireSession=false：无会话请求放行，但走轮询", () => {
+  it("chat/completions 缺头 → 200，走 pickInternal，chat 收到 undefined", async () => {
+    const { router, calls, chatSessions } = fakeRouter();
+    const res = await handleV1(
+      post("/v1/chat/completions", { model: "t/m", messages: [] }),
+      "/v1/chat/completions",
+      depsLoose(router),
+    );
+    expect(res!.status).toBe(200);
+    expect(calls[0]).toEqual({ kind: "pickInternal", model: "t/m" });
+    // 传 undefined → 失败时不会标记任何会话的 pin
+    expect(chatSessions[0]).toBeUndefined();
+  });
+
+  it("带了头 → 仍然走黏性 pick（放行 ≠ 放弃黏性）", async () => {
+    const { router, calls, chatSessions } = fakeRouter();
+    const res = await handleV1(
+      post("/v1/chat/completions", { model: "t/m", messages: [] }, { "x-session-id": "sid-1" }),
+      "/v1/chat/completions",
+      depsLoose(router),
+    );
+    expect(res!.status).toBe(200);
+    expect(calls[0]).toEqual({ kind: "pick", session: "sid-1", model: "t/m" });
+    expect(chatSessions[0]).toBe("sid-1");
+  });
+
+  it("messages 缺头 → 也放行，且走 pickInternal", async () => {
+    const { router, calls } = fakeRouter();
+    const res = await handleV1(
+      post("/v1/messages", { model: "t/m", messages: [] }),
+      "/v1/messages",
+      depsLoose(router),
+    );
+    expect(res!.status).not.toBe(400);
+    expect(calls[0]).toEqual({ kind: "pickInternal", model: "t/m" });
+  });
+
+  it("responses 缺头 → 也放行，且走 pickInternal", async () => {
+    const { router, calls } = fakeRouter();
+    const res = await handleV1(
+      post("/v1/responses", { model: "t/m", input: [] }),
+      "/v1/responses",
+      depsLoose(router),
+    );
+    expect(res!.status).not.toBe(400);
+    expect(calls[0]).toEqual({ kind: "pickInternal", model: "t/m" });
   });
 });
