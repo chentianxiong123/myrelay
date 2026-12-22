@@ -1,5 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
+import { flushSticky } from "./sticky-store.ts";
 import { configureStats, configureMonitor } from "./monitor.ts";
 
 /**
@@ -24,6 +25,8 @@ console.log(
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     console.log(`\n[${new Date().toISOString().slice(11, 19)}] ${sig}, closing`);
+    // 退出前把 sticky pin 落盘（force：不管版本号变没变都写）
+    flushSticky(true);
     server.stop(true);
     process.exit(0);
   });

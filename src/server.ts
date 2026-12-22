@@ -17,6 +17,7 @@ import { runProviderAction } from "./providers/actions.ts";
 import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
 import { catalogDetail } from "./mcp-catalog.ts";
+import { loadSticky, bindStickySource, flushSticky } from "./sticky-store.ts";
 
 export function buildRouter(
   cfg: AppConfig,
@@ -139,7 +140,12 @@ export function createServer(cfg: AppConfig) {
     logSystem("instance_cooldown", `instance=${instanceId} rule=${ruleName} duration=${dur}`, "warn");
   };
 
-  let router = buildRouter(liveCfg, undefined, persistBan, logCooldown);
+  // 从磁盘载入 sticky pin（重启后不丢会话绑定，上游缓存不用重新热）
+  const bindSticky = (r: Router): void => {
+    bindStickySource(() => r.gateway.stickyMap, () => r.gateway.stickyVersion, liveCfg.sticky.ttlSeconds);
+  };
+  let router = buildRouter(liveCfg, loadSticky(liveCfg.sticky.ttlSeconds), persistBan, logCooldown);
+  bindSticky(router);
 
   /** 本站密钥集合：只支持一个 token，去空去重 */
   const gatewayKeysOf = (c: AppConfig): string[] => {
@@ -181,6 +187,7 @@ export function createServer(cfg: AppConfig) {
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;
     router = buildRouter(next, seedSticky, persistBan, logCooldown);
+    bindSticky(router);
     gatewayKeys = gatewayKeysOf(next);
     logSystem("config_reload", `instances=${next.instances?.length ?? 0} templates=${Object.keys(next.templates ?? {}).length} rules=${next.cooldownRules?.length ?? 0}`, "info");
     return next;
@@ -335,6 +342,11 @@ export function createServer(cfg: AppConfig) {
   }];
 
   logSystem("startup", `myrelay started, port=${cfg.port ?? 8787}, instances=${cfg.instances?.length ?? 0}, pools=${Object.keys(cfg.proxyPools ?? {}).length}`);
+  // sticky 定时落盘：30 秒比对版本号，没变就不写。timer unref，不挡进程退出。
+  // 退出时的强制落盘在 index.ts 的 SIGINT/SIGTERM 处理里。
+  const stickySaver = setInterval(() => { flushSticky(); }, 30_000);
+  stickySaver.unref?.();
+
   const server = Bun.serve({
     hostname: liveCfg.bind,
     port: liveCfg.port,

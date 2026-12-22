@@ -39,6 +39,11 @@ export class Gateway {
   private keyIdx = new Map<string, number>();    // instance id → 账号池轮询位置
   private proxyIdx = new Map<string, number>();  // instance id → 代理池轮询位置
   private stickyCfg: StickyConfig;
+  /**
+   * sticky 每次被改动就 +1。落盘用：定时器比对版本号，没变就不写盘 ——
+   * 每个请求都会刷新 pinnedAt，按请求写盘会把磁盘写爆。
+   */
+  private stickyRev = 0;
 
   constructor(
     public strategy: Strategy = "sticky",
@@ -71,8 +76,11 @@ export class Gateway {
     return this.pickWeighted(pool);
   }
 
-  /** 导出 sticky 快照（供热重载保留会话绑定） */
+  /** 导出 sticky 快照（供热重载保留会话绑定 / 落盘） */
   get stickyMap(): Map<string, StickyEntry> { return this.sticky; }
+
+  /** sticky 版本号：每次改动 +1。落盘方据此判断要不要写。 */
+  get stickyVersion(): number { return this.stickyRev; }
 
   /** pin 是否已过期：距上次命中超过 ttlSeconds（空闲超时，不是绝对寿命） */
   private expired(entry: StickyEntry | undefined, now: number): boolean {
@@ -140,6 +148,7 @@ export class Gateway {
       }
     }
     this.sticky.set(session, { instanceId, pinnedAt: now });
+    this.stickyRev++;
   }
 
   /**
@@ -164,6 +173,7 @@ export class Gateway {
           : undefined;
       if (inst) {
         this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
+        this.stickyRev++;
         chosen = inst;
       } else {
         // 无 pin / 已过期 / 故障待迁移（bound.failed，或 pin 实例已不在健康池）
@@ -274,6 +284,7 @@ export class Gateway {
     const p = this.sticky.get(session);
     if (p?.instanceId !== instanceId) return;
     this.sticky.set(session, { instanceId: p.instanceId, pinnedAt: p.pinnedAt, failed: true });
+    this.stickyRev++;
   }
 
   /** 人工解除某个实例的永久隔离（面板「解除隔离」用） */
