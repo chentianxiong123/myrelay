@@ -185,9 +185,9 @@ export function chatStreamToClaude(upstream: ReadableStream<Uint8Array>, model: 
           }
         });
       } catch (e) {
-        try { send("error", { type: "error", error: { type: "api_error", message: String(e).slice(0, 200) } }); } catch {}
+        try { send("error", { type: "error", error: { type: "api_error", message: String(e).slice(0, 200) } }); } catch { /* 客户端已断开，写不进去 */ }
       } finally {
-        try { ctrl.close(); } catch {}
+        try { ctrl.close(); } catch { /* 流已结束或已被取消，关闭失败无影响 */ }
       }
     },
   });

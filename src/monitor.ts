@@ -78,6 +78,41 @@ const LEVEL_TAG: Record<LogLevel, string> = {
   debug: "DEBUG",
 };
 
+/* ── 日志自身 I/O 失败的上报 ───────────────────────────────────────────────
+ *
+ * 日志写不进去 / 读不出来（磁盘满、目录没权限、路径被删）时，原来的空 catch 让它彻底
+ * 消失：面板日志区一片空白，看起来像「没有请求」，实际是「一个字节都没写下来」。
+ *
+ * 改成：计数 + 每 60 秒最多往 stderr 吼一次。stderr 是 supervisor 的兜底通道，
+ * 也是「日志系统自己坏了」时唯一还能说话的地方。计数经 getLogIoFailures()
+ * 透给 /health 和面板，坏没坏一眼能看出来。
+ */
+let logIoFailures = 0;
+let logIoReportedAt = 0;
+const LOG_IO_REPORT_MS = 60_000;
+
+/** 日志写盘失败累计次数（0 = 日志系统正常） */
+export function getLogIoFailures(): number {
+  return logIoFailures;
+}
+
+function noteLogIoFailure(where: string, e: unknown): void {
+  logIoFailures++;
+  const now = Date.now();
+  if (now - logIoReportedAt < LOG_IO_REPORT_MS) return;
+  logIoReportedAt = now;
+  // 绝不能走 logSystem —— 那正是写不进去的东西
+  console.error(
+    `[myrelay] 日志读写失败（累计 ${logIoFailures} 次，最近一次 ${where}）：${String((e as Error)?.message ?? e).slice(0, 160)}`,
+  );
+}
+
+/** 测试钩子：清空计数与节流状态，避免用例互相污染 */
+export function __resetLogIoFailures(): void {
+  logIoFailures = 0;
+  logIoReportedAt = 0;
+}
+
 /** 记录系统事件日志。level: info=关键事件, warn=降级/隔离, error=故障, debug=详细事件。受日志等级阈值控制。 */
 export function logSystem(event: string, details?: string, level: LogLevel = "info"): void {
   if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
@@ -88,7 +123,9 @@ export function logSystem(event: string, details?: string, level: LogLevel = "in
     const tag = LEVEL_TAG[level];
     const line = `${ts} [${tag}] ${event}${details ? " " + scrubSecrets(details) : ""}\n`;
     appendFileSync(SYSTEM_LOG(), line);
-  } catch {}
+  } catch (e) {
+    noteLogIoFailure("logSystem", e);
+  }
 }
 
 const emptyOverview = (): Overview => ({ total_requests: 0, success_count: 0, error_count: 0, success_rate: 0 });
@@ -189,7 +226,7 @@ export function configureLogLevel(level?: unknown): void { logLevel = normalizeL
 /** 设置日志目录路径（相对或绝对），立即生效。 */
 export function setLogPath(path: string): void {
   customLogPath = path || null;
-  try { mkdirSync(LOG_DIR(), { recursive: true }); } catch {}
+  try { mkdirSync(LOG_DIR(), { recursive: true }); } catch (e) { noteLogIoFailure("setLogPath", e); }
 }
 export function getLogLevel(): LogLevel { return logLevel; }
 
@@ -217,7 +254,7 @@ export function logRequest(status: number, model: string, instanceId: string, la
         if (existsSync(REQUEST_LOG() + ".1")) unlinkSync(REQUEST_LOG() + ".1");
         renameSync(REQUEST_LOG(), REQUEST_LOG() + ".1");
       }
-    } catch { /* 不存在/重命名失败则忽略 */ }
+    } catch (e) { noteLogIoFailure("logRequest/rotate", e); }
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
     const ts = new Date().toISOString();
     const head = `${ts} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}`;
@@ -229,9 +266,9 @@ export function logRequest(status: number, model: string, instanceId: string, la
       try {
         appendFileSync(REQUEST_LOG(),
           `${ts} level=debug status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess} body=${scrubSecrets(JSON.stringify(body).slice(0, 500))}\n`);
-      } catch {}
+      } catch (e) { noteLogIoFailure("logRequest/debug", e); }
     }
-  } catch { /* 日志失败不影响转发 */ }
+  } catch (e) { noteLogIoFailure("logRequest", e); }
 }
 
 /**
@@ -248,7 +285,7 @@ export function clearLogs(kind?: "requests" | "system"): { cleared: string[] } {
   for (const f of files) {
     try {
       if (existsSync(f)) { writeFileSync(f, ""); cleared.push(f.replace(projectRoot() + "/", "")); }
-    } catch { /* 清空失败忽略 */ }
+    } catch (e) { noteLogIoFailure("clearLogs", e); }
   }
   return { cleared };
 }
@@ -324,7 +361,10 @@ export function readLogTail(file: "requests" | "system", lines = 200): { file: s
     const all = text.split("\n").filter(Boolean);
     const shown = all.slice(-lines);
     return { file, lines: shown, truncated: all.length > shown.length };
-  } catch {
+  } catch (e) {
+    // 读不出来 ≠ 没有日志。以前这里返回空数组，面板显示「暂无日志」，
+    // 和「一个请求都没来过」长得一模一样。
+    noteLogIoFailure("readLogTail", e);
     return { file, lines: [], truncated: false };
   }
 }

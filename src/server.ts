@@ -4,9 +4,9 @@ import { json } from "./http.ts";
 import { Router } from "./router.ts";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, readConfigFile, writeConfigFile, configPath } from "./config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, assertInstancesSurvived, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, readConfigFile, writeConfigFile, configPath } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, configureMonitor } from "./monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, configureMonitor, getLogIoFailures } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -175,11 +175,25 @@ export function createServer(cfg: AppConfig) {
     [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, "0")).join("");
 
   /**
+   * 最近一次「读配置失败」的记录。null = 配置读得好好的。
+   * 面板 / API 会把它透出去，避免「配置坏了但界面一切正常」。
+   */
+  let configError: { at: string; path: string; message: string } | null = null;
+
+  /**
    * 热重载：读 config.json → 重建 Router + 应用 stats。
    * 适用于开关 provider、加/删实例、改模型等写 config 的操作。
+   *
+   * 读不出来 / 解析不了就**抛**（ConfigParseError），liveCfg 保持不动 ——
+   * 以前这里靠 loadJson 的 `catch { return {} }` 兜底，坏 config 会被当成
+   * 「0 实例的空配置」正常换上，服务不报错、不重启，只是所有请求开始 503。
+   *
+   * 再加一道闸：新配置 0 实例而旧配置有实例时拒绝替换。合法的「全删实例」
+   * 不存在（禁用实例只是 enabled=false，实例条目还在），所以这是事故特征。
    */
   const reloadRuntime = (): AppConfig => {
     const next = loadConfig();
+    assertInstancesSurvived(liveCfg?.instances?.length ?? 0, next);
     liveCfg = next;
     configureStats(next.stats);
     configureMonitor(next.monitor);
@@ -189,6 +203,7 @@ export function createServer(cfg: AppConfig) {
     router = buildRouter(next, seedSticky, persistBan, logCooldown);
     bindSticky(router);
     gatewayKeys = gatewayKeysOf(next);
+    configError = null;
     logSystem("config_reload", `instances=${next.instances?.length ?? 0} templates=${Object.keys(next.templates ?? {}).length} rules=${next.cooldownRules?.length ?? 0}`, "info");
     return next;
   };
@@ -211,8 +226,13 @@ export function createServer(cfg: AppConfig) {
     lastConfigMtime = m;
     try {
       reloadRuntime();
-    } catch {
-      // 配置写坏时保持旧配置运行，不要把服务打挂
+    } catch (e) {
+      // 旧配置继续在跑（liveCfg 没被替换），但这件事必须留下痕迹：
+      // 记 error 日志 + 挂到 configError，面板与 /health 都能看到。
+      // 修好文件后 mtime 会再变一次 → 自动重试成功 → configError 清空。
+      const message = String((e as Error)?.message ?? e).slice(0, 300);
+      configError = { at: new Date().toISOString(), path: configPath(), message };
+      logSystem("config_reload_failed", `${message}（保持旧配置继续运行）`, "error");
     }
   };
   lastConfigMtime = configMtime();
@@ -398,6 +418,7 @@ export function createServer(cfg: AppConfig) {
         router: () => router,
         gatewayKeys: () => gatewayKeys,
         reloadRuntime,
+        configError: () => configError,
         panelAuthEnabled,
         panelAuthed,
         panelSessions: () => panelSessions,
@@ -412,7 +433,13 @@ export function createServer(cfg: AppConfig) {
 
       if (req.method === "GET") {
         if (path === "/health" || path === "/__health") {
-          return json(200, { status: "ok", templates: [...router.templates.keys()], instances: liveCfg.instances.length });
+          return json(200, {
+            status: configError ? "config_error" : "ok",
+            templates: [...router.templates.keys()],
+            instances: liveCfg.instances.length,
+            configError,
+            logIoFailures: getLogIoFailures(),
+          });
         }
         return json(404, { error: "not found" });
       }

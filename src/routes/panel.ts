@@ -122,6 +122,11 @@ export interface PanelDeps {
   gatewayKeys: () => string[];
   /** 重建运行时（读 config.json → 新 Router + 新 stats） */
   reloadRuntime: () => AppConfig;
+  /**
+   * 最近一次读 config.json 失败的信息；null = 正常。
+   * 面板要能把它显示出来 —— 否则「配置写坏了但界面一片绿」就是最坏的情况。
+   */
+  configError: () => { at: string; path: string; message: string } | null;
   /** 面板登录是否启用 */
   panelAuthEnabled: () => boolean;
   /** 请求是否已通过面板登录 */
@@ -285,6 +290,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       modelCount: countDistinctModels(deps.router().modelList()),
       perInstance,                      // 面板用：逐实例模型开关
       stickyCount: Object.keys(gw.sticky).length,
+      configError: deps.configError(),   // 非 null = 上次热重载失败，旧配置还在跑
       loadedAt: new Date().toISOString(), // 配置快照时间，面板用来判断数据新鲜度
     });
   }
@@ -311,7 +317,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       const raw = readConfigFile();
       const s = raw["mihomoSync"] ?? {};
       return json(200, { mode: s.mode ?? "file", path: s.path ?? "/etc/mihomo/config.yaml", url: s.url ?? "", controller: s.controller ?? "", secret: s.secret ? "******" : "", host: s.host ?? "127.0.0.1", prefix: s.prefix ?? "", overwrite: s.overwrite === true });
-    } catch { return json(200, { mode: "file", path: "/etc/mihomo/config.yaml", url: "", controller: "", secret: "", host: "127.0.0.1", prefix: "", overwrite: false }); }
+    } catch (e) {
+      // 读不出来 ≠ 没配置过。以前这里回 200 + 一份默认值，前端看不出区别
+      return json(500, { error: "config.json 读不出来", detail: String(e).slice(0, 240) });
+    }
   }
 
   if (path === "/api/logs") {

@@ -33,6 +33,7 @@ import type { ChatResult, Template } from "../provider.ts";
 import { upstreamHeaders } from "../provider.ts";
 import type { TemplateConfig, InstanceConfig } from "../config.ts";
 import { providerLog } from "./log.ts";
+import { logSystem } from "../monitor.ts";
 
 const log = providerLog("freepi");
 
@@ -471,8 +472,10 @@ export class FreepiTemplate implements Template {
         inst.proxy || "",
         { noProxy: inst.noProxy, ipFamily: inst.ipFamily },
       ).catch(() => {});
-    } catch {
-      // warm 失败不阻塞 chat；上游会自己拦
+    } catch (e) {
+      // warm 失败不阻塞 chat（上游会自己拦），但必须留痕：
+      // 否则「warm 一直失败」在日志里完全看不见，只能看到后续 chat 莫名其妙的门限
+      logSystem("freepi_warm_failed", `instance=${inst.id}: ${String((e as Error)?.message ?? e).slice(0, 160)}`, "warn");
     }
   }
 

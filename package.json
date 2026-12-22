@@ -10,6 +10,7 @@
     "build:web": "cd web && bun run build",
     "test": "bun test test/",
     "typecheck": "tsc --noEmit --skipLibCheck",
+    "lint:empty-catch": "bun run scripts/lint-empty-catch.ts",
     "deploy": "bash scripts/deploy.sh",
     "backup": "bash scripts/backup.sh",
     "health": "bash scripts/healthcheck.sh",

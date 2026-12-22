@@ -27,6 +27,7 @@ import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from ".
 import { SEARCH_PROVIDERS } from "../search/index.ts";
 import { json } from "../http.ts";
 import { readSseEventsFrom } from "../protocols/sse.ts";
+import { logSystem } from "../monitor.ts";
 
 /**
  * 上游错误响应对外回写用的头。
@@ -119,6 +120,24 @@ function pickFailure(r: { reason: string }, model: unknown): Response {
   });
 }
 
+/**
+ * 读上游错误响应体。
+ *
+ * 读失败时以前是静默吞掉、直接回一句 `upstream ${status}` —— 于是
+ * 「上游没给错误体」和「错误体读不出来」在下游眼里长得一模一样，排查时
+ * 完全无从下手。现在读失败要记 warn，并把这件事写进回给下游的文本里。
+ */
+async function readUpstreamBody(result: ChatResult): Promise<string> {
+  if (!result.body) return "";
+  try {
+    return await new Response(result.body).text();
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e).slice(0, 160);
+    logSystem("upstream_body_read_failed", `status=${result.status} ${msg}`, "warn");
+    return `[myrelay] 上游 ${result.status} 的错误响应体读取失败：${msg}`;
+  }
+}
+
 /** ChatResult → Response：成功透流，失败透错误体（不吞上游错误） */
 async function toChatResponse(result: ChatResult): Promise<Response> {
   if (result.status === 200 && result.body) {
@@ -127,12 +146,7 @@ async function toChatResponse(result: ChatResult): Promise<Response> {
     headers["cache-control"] = "no-cache";
     return new Response(result.body, { status: 200, headers });
   }
-  let text = "";
-  try {
-    text = result.body ? await new Response(result.body).text() : "";
-  } catch {
-    /* 读不到错误体时用下面的兜底文本 */
-  }
+  const text = await readUpstreamBody(result);
   const outStatus = result.status;
   const headers = upstreamErrorHeaders(result.headers, outStatus);
   return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
@@ -217,14 +231,18 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     const result = await deps.router.chat(picked.resolved, chat, rawHeaders, session.id);
 
     if (result.status !== 200 || !result.body) {
-      let text = "";
-      try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+      const text = await readUpstreamBody(result);
       return claudeError(result.status, text || `upstream ${result.status}`);
     }
 
     // 上游一律流式；客户端要非流式就聚合
     if (!wantStream) {
-      const aggregated = await aggregateSSE(result.body);
+      let aggregated: any;
+      try {
+        aggregated = await aggregateSSE(result.body);
+      } catch (e) {
+        return claudeError(502, String((e as Error)?.message ?? e).slice(0, 240));
+      }
       return json(200, chatResToClaude(aggregated, String(chat.model)));
     }
     return new Response(chatStreamToClaude(result.body, String(chat.model)), {
@@ -251,8 +269,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     const result = await deps.router.chat(picked.resolved, chat, rawHeaders, session.id);
 
     if (result.status !== 200 || !result.body) {
-      let text = "";
-      try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+      const text = await readUpstreamBody(result);
       const outStatus = result.status;
       const headers = upstreamErrorHeaders(result.headers, outStatus);
       return new Response(text || JSON.stringify({ error: { message: `upstream ${result.status}` } }), {
@@ -261,7 +278,14 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     }
 
     if (!wantStream) {
-      const aggregated = await aggregateSSE(result.body);
+      let aggregated: any;
+      try {
+        aggregated = await aggregateSSE(result.body);
+      } catch (e) {
+        return new Response(JSON.stringify({ error: { message: String((e as Error)?.message ?? e).slice(0, 240), type: "server_error" } }), {
+          status: 502, headers: { "content-type": "application/json" },
+        });
+      }
       return json(200, chatResToResponses(aggregated, String(chat.model)));
     }
     return new Response(chatStreamToResponses(result.body, String(chat.model)), {
@@ -283,8 +307,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
       if (!headers["content-type"]) headers["content-type"] = "application/json";
       return new Response(result.body, { status: 200, headers });
     }
-    let text = "";
-    try { text = result.body ? await new Response(result.body).text() : ""; } catch {}
+    const text = await readUpstreamBody(result);
     const outStatus = result.status;
     const headers = upstreamErrorHeaders(result.headers, outStatus);
     return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
@@ -327,15 +350,23 @@ async function aggregateSSE(stream: ReadableStream<Uint8Array>): Promise<any> {
   const firstText = firstChunk.done ? "" : dec.decode(firstChunk.value, { stream: true });
   const trimmed = firstText.trimStart();
   if (trimmed && !trimmed.startsWith("data:") && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
-// 非流式 JSON：把剩余读完直接解析
-let all = firstText;
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  all += dec.decode(value, { stream: true });
-}
-try { reader.releaseLock(); } catch {}
-try { return JSON.parse(all); } catch { return { choices: [] }; }
+    // 非流式 JSON：把剩余读完直接解析
+    let all = firstText;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      all += dec.decode(value, { stream: true });
+    }
+    try { reader.releaseLock(); } catch { /* 流已结束，释放锁失败无所谓 */ }
+    try {
+      return JSON.parse(all);
+    } catch (e) {
+      // 上游说这是 JSON（以 { / [ 开头）却解析不了 —— 必须炸出来。
+      // 以前这里 return { choices: [] }，把「上游吐了坏数据」伪装成「模型没说话」。
+      const msg = String((e as Error)?.message ?? e).slice(0, 160);
+      logSystem("upstream_json_parse_failed", `bytes=${all.length} ${msg}`, "warn");
+      throw new Error(`上游非流式响应不是合法 JSON（${all.length} 字节）：${msg}`);
+    }
   }
 
   let content = "";

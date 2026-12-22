@@ -9,7 +9,14 @@ import {
   resetMonitor,
   wipeCounters,
   scrubSecrets,
+  setLogPath,
+  logSystem,
+  getLogIoFailures,
+  __resetLogIoFailures,
 } from "../src/monitor.ts";
+import { projectRoot } from "../src/config.ts";
+import { writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 describe("日志脱敏（防止 API key 明文落盘）", () => {
   it("抹掉 sk- 开头的密钥", () => {
@@ -107,5 +114,52 @@ describe("监控（内存态计数，重启清零）", () => {
     wipeCounters();
     expect(getOverview().total_requests).toBe(0);
     expect(getProviderStats().length).toBe(0);
+  });
+});
+
+/**
+ * 日志自己坏掉时必须留下痕迹。
+ *
+ * 以前 logSystem / logRequest 的 catch 是空的：磁盘满、目录没权限、路径被删，
+ * 日志一个字节都写不下来，但面板日志区只是「一片空白」—— 和「一个请求都
+ * 没来过」长得一模一样。现在改成计数 + 每 60 秒最多往 stderr 吼一次。
+ */
+describe("日志 I/O 失败上报（不再静默）", () => {
+  // setLogPath 的路径是**相对 projectRoot** 的（LOG_DIR = join(projectRoot(), customLogPath)），
+  // 所以拿一个「同名文件已存在」的路径当阻塞物，mkdir 必 ENOTDIR。
+  const blockerName = "logs-test-blocker";
+  const blocker = join(projectRoot(), blockerName);
+
+  beforeEach(() => {
+    rmSync(blocker, { recursive: true, force: true });
+    writeFileSync(blocker, "我不是目录");
+    __resetLogIoFailures();
+  });
+
+  afterEach(() => {
+    setLogPath("");              // 恢复默认 logs/ 目录
+    rmSync(blocker, { recursive: true, force: true });
+    __resetLogIoFailures();
+  });
+
+  it("日志目录建不出来 → 计数 +1", () => {
+    expect(getLogIoFailures()).toBe(0);
+    setLogPath(`${blockerName}/sub`);
+    expect(getLogIoFailures()).toBeGreaterThan(0);
+  });
+
+  it("logSystem 写不进去 → 计数 +1（而不是悄悄没了）", () => {
+    setLogPath(`${blockerName}/sub`);
+    __resetLogIoFailures();
+    expect(getLogIoFailures()).toBe(0);
+    logSystem("probe", "这条注定写不进去", "error");
+    expect(getLogIoFailures()).toBe(1);
+  });
+
+  it("日志路径正常时计数保持 0", () => {
+    setLogPath("");
+    __resetLogIoFailures();
+    logSystem("probe_ok", "能写进去", "error");
+    expect(getLogIoFailures()).toBe(0);
   });
 });

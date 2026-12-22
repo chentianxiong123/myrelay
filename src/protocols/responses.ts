@@ -1,5 +1,6 @@
 /** OpenAI Responses 协议适配（/v1/responses ↔ OpenAI chat/completions）。内部统一走 chat 格式。 */
 import { readSseEvents } from "./sse.ts";
+import { logSystem } from "../monitor.ts";
 const enc = new TextEncoder();
 
 /* ─────────────────────── /v1/responses（OpenAI Responses API） ─────────────────────── */
@@ -203,9 +204,9 @@ export function chatStreamToResponses(upstream: ReadableStream<Uint8Array>, mode
           }
         });
       } catch (e) {
-        try { send("error", { error: { type: "server_error", message: String(e).slice(0, 200) } }); } catch {}
+        try { send("error", { error: { type: "server_error", message: String(e).slice(0, 200) } }); } catch { /* 客户端已断开，写不进去 */ }
       } finally {
-        try { ctrl.close(); } catch {}
+        try { ctrl.close(); } catch { /* 流已结束或已被取消，关闭失败无影响 */ }
       }
     },
   });
@@ -319,10 +320,14 @@ export function responsesStreamToChat(upstream: ReadableStream<Uint8Array>, mode
           }
         });
       } catch (e) {
-        try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`)); } catch {}
+        // 上游流中途失败：以前这里补一个 finish_reason:"stop" 就收工，
+        // 客户端以为模型正常说完了，错误彻底消失。必须如实报出去 ——
+        // 只有「客户端已经断开、写不进去」才允许忽略。
+        logSystem("stream_failed", `responses model=${model}：${String((e as Error)?.message ?? e).slice(0, 200)}`, "warn");
+        try { ensureStart(); chunk({}, "error"); } catch { /* 客户端已断开，写不进去 */ }
       } finally {
-        try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch {}
-        try { ctrl.close(); } catch {}
+        try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch { /* 客户端已断开，写不进去 */ }
+        try { ctrl.close(); } catch { /* 流已结束或已被取消，关闭失败无影响 */ }
       }
     },
   });

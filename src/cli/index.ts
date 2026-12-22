@@ -46,7 +46,13 @@ function getByPath(obj: unknown, path: string): unknown {
 }
 
 function port(): number {
-  try { return readConfigFile()?.port ?? 8787; } catch { return 8787; }
+  try {
+    return readConfigFile()?.port ?? 8787;
+  } catch (e) {
+    // CLI 要连的是哪台服务由 config.json 的 port 决定；读不出来就别瞎猜 8787
+    console.error(`读不出 config.json 里的端口：${String(e).slice(0, 240)}`);
+    process.exit(1);
+  }
 }
 
 /** 脱敏：apiKeys / token / panelPassword / password 等有值时显示 *** */

@@ -1,6 +1,7 @@
 /** Cursor /api/chat 协议适配（chat/completions ↔ Cursor SSE）。 */
 import { randomHex } from "../crypto/cosy.ts";
 import { readSseLines, sseData } from "./sse.ts";
+import { logSystem } from "../monitor.ts";
 // ---------------------------------------------------------------------------
 // Cursor（cursor.com/api/chat，匿名 Web 端点，无 Authorization）
 //
@@ -88,10 +89,14 @@ export function cursorStreamToChat(upstream: ReadableStream<Uint8Array>, model: 
         if (!started) ensureStart();
         send({}, "stop", usage);
       } catch (e) {
-        try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`)); } catch {}
+        // 上游流中途失败：以前这里补一个 finish_reason:"stop" 就收工，
+        // 客户端以为模型正常说完了，错误彻底消失。必须如实报出去 ——
+        // 只有「客户端已经断开、写不进去」才允许忽略。
+        logSystem("stream_failed", `cursor model=${model}：${String((e as Error)?.message ?? e).slice(0, 200)}`, "warn");
+        try { ensureStart(); send({}, "error"); } catch { /* 客户端已断开，写不进去 */ }
       } finally {
-        try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch {}
-        try { ctrl.close(); } catch {}
+        try { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); } catch { /* 客户端已断开，写不进去 */ }
+        try { ctrl.close(); } catch { /* 流已结束或已被取消，关闭失败无影响 */ }
       }
     },
   });

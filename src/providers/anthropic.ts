@@ -223,9 +223,9 @@ export function claudeToOpenAIStream(upstream: ReadableStream<Uint8Array>, model
           }
         });
       } catch (e) {
-        try { emit(ctrl, { error: { message: String(e).slice(0, 200), type: "stream_error" } }); } catch {}
+        try { emit(ctrl, { error: { message: String(e).slice(0, 200), type: "stream_error" } }); } catch { /* 客户端已断开，写不进去 */ }
       } finally {
-        try { ctrl.close(); } catch {}
+        try { ctrl.close(); } catch { /* 流已结束或已被取消，关闭失败无影响 */ }
       }
     },
   });

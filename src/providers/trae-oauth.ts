@@ -1,4 +1,5 @@
 import { fetchVia } from "../net.ts";
+import { logSystem } from "../monitor.ts";
 import { generateKeyPairSync } from "node:crypto";
 
 /**
@@ -432,14 +433,20 @@ export async function traeOAuthComplete(
     const info = await fetchUserInfo(host, token, session.appVersion);
     uid = info.uid;
     name = info.name;
-  } catch { /* uid 留空 */ }
+  } catch (e) {
+    // uid 留空可以接受（面板少显示一个 ID），但这次登录的用户信息没取到，
+    // 必须留痕 —— 否则以后发现 uid 是空的时候，完全不知道是哪一步丢的
+    logSystem("trae_userinfo_failed", `host=${host} ${String((e as Error)?.message ?? e).slice(0, 160)}`, "warn");
+  }
   let userRegion = "";
   const rawUser = params.userInfo;
   if (rawUser) {
     try {
       const d = JSON.parse(rawUser);
       name = pickText(d, ["ScreenName", "screenName", "UserName", "userName"]) || name;
-    } catch { /* ignore */ }
+    } catch (e) {
+      logSystem("trae_userinfo_parse_failed", `bytes=${String(rawUser).length} ${String((e as Error)?.message ?? e).slice(0, 120)}`, "warn");
+    }
   }
   userRegion = params.userRegion ?? "";
   sessions.delete(session.state);

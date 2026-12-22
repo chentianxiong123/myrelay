@@ -378,7 +378,18 @@ export function configPath(): string {
  * 这里是专门读 config.json，读不出来就让异常抛出去（调用方通常要返回 500）。
  */
 export function readConfigFile(): any {
-  return JSON.parse(readFileSync(configPath(), "utf8"));
+  const p = configPath();
+  let text: string;
+  try {
+    text = readFileSync(p, "utf8");
+  } catch (e) {
+    throw new ConfigParseError(p, `读不出来：${String((e as Error)?.message ?? e).slice(0, 160)}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new ConfigParseError(p, `JSON 语法错误：${String((e as Error)?.message ?? e).slice(0, 160)}`);
+  }
 }
 
 /**
@@ -440,12 +451,72 @@ export function writeConfigFile(raw: unknown, path?: string): void {
   }
 }
 
+/**
+ * 配置文件读不出来 / 解析不了。
+ *
+ * 与「文件不存在」严格区分：首次运行没有 config.json 是正常的，静默用默认值；
+ * 文件**在**但坏了是事故，必须抛出去让上层知道 —— 绝不能换成空对象接着跑。
+ */
+export class ConfigParseError extends Error {
+  readonly path: string;
+  readonly reason: string;
+  constructor(path: string, reason: string) {
+    super(`配置文件解析失败 ${path}：${reason}`);
+    this.name = "ConfigParseError";
+    this.path = path;
+    this.reason = reason;
+  }
+}
+
+/**
+ * 读任意 json 文件。
+ *
+ * 文件**不存在** → 返回 fallback（首次运行没有 config.json 是正常的）。
+ * 文件**在**但读不出来 / JSON 语法错 → 抛 ConfigParseError。
+ *
+ * 以前这里一律 `catch { return fallback }`，于是 config.json 少一个逗号 →
+ * 拿到 `{}` → loadConfig 得到 0 实例 0 模板 → 热重载「成功」把空配置换上 →
+ * 服务照常接请求但全部 503，日志里只有一行看起来完全正常的
+ * `config_reload instances=0 templates=0`。错误被吞在离事故现场最远的地方。
+ */
 export function loadJson<T>(name: string, fallback: T): T {
-  const p = join(ROOT, name);
+  return loadJsonAt(join(ROOT, name), fallback);
+}
+
+/** loadJson 的绝对路径版（测试用；生产代码走 loadJson(name)） */
+export function loadJsonAt<T>(p: string, fallback: T): T {
+  let text: string;
   try {
-    return JSON.parse(readFileSync(p, "utf8")) as T;
-  } catch {
-    return fallback;
+    text = readFileSync(p, "utf8");
+  } catch (e) {
+    // 只有「文件不存在」算正常缺失；权限不足、磁盘故障等一律上报
+    if ((e as { code?: string } | null)?.code === "ENOENT") return fallback;
+    throw new ConfigParseError(p, `读不出来：${String((e as Error)?.message ?? e).slice(0, 160)}`);
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch (e) {
+    throw new ConfigParseError(p, `JSON 语法错误：${String((e as Error)?.message ?? e).slice(0, 160)}`);
+  }
+}
+
+/**
+ * 热重载护栏：新配置解析出 0 个实例，而旧配置还有实例 → 拒绝替换。
+ *
+ * 为什么这算事故：合法的「把实例全删了」不存在 —— 面板上的「停用」只是把
+ * `enabled` 置 false，实例条目仍然留在 config.json 里。所以「0 实例」几乎只能
+ * 是 config.json 被写坏 / 被清空 / 读到了错的文件。
+ *
+ * 抛错而不是替换：上层（server.ts 的 syncConfigIfChanged）会记 error 日志并把
+ * 错误挂到 /api/config 上，旧配置继续服务。宁可保持旧状态 + 大声报错，
+ * 也不要「看起来热重载成功，实际上一个实例都没了」。
+ */
+export function assertInstancesSurvived(prevCount: number, next: { instances?: unknown[] }): void {
+  const nextCount = next.instances?.length ?? 0;
+  if (prevCount > 0 && nextCount === 0) {
+    throw new Error(
+      `新配置解析出 0 个实例（旧配置 ${prevCount} 个），拒绝热替换 —— config.json 疑似被写坏或被清空`,
+    );
   }
 }
 
