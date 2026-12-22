@@ -25,6 +25,16 @@ export interface Resolved {
   proxy?: string;
   model: string;
   publicId: string;
+  /**
+   * 黏性 pin 键 = 会话 + 模型。
+   *
+   * 只按会话做键时，一个会话在模型 A/B 之间切换会互相覆盖 pin：
+   * A 的 pin 指向实例 X，切到 B 时 X 不在 B 的池里 → 重选并覆盖成 Y，
+   * 切回 A 时 Y 又不在 A 的池里 → 再覆盖回 Z。**每切一次抖一次。**
+   *
+   * 由 pick() 写入，chat() 失败时用同一个键标记 pin failed，两处不会拼不一致。
+   */
+  pinKey?: string;
 }
 
 /**
@@ -150,9 +160,15 @@ export class Router {
       if (i.enabled !== true) return false;
       return !(i.disabledModels ?? []).includes(found.bare);
     });
-    const instance = this.gateway.select(session, instances);
+    // 键用「模板名/裸模型名」而不是原始入参：裸名 m1 和 alpha/m1 解析到同一个模型，
+    // 应该共用同一个 pin，否则同一段对话会因为写法不同而分裂成两个会话。
+    const pinKey = `${session}\u0000${found.name}/${found.bare}`;
+    const instance = this.gateway.select(pinKey, instances);
     if (!instance) return { ok: false, reason: "no_healthy_instance" };
-    return { ok: true, resolved: { template: found.tpl, instance, model: found.bare, publicId: model } };
+    return {
+      ok: true,
+      resolved: { template: found.tpl, instance, model: found.bare, publicId: model, pinKey },
+    };
   }
 
   /**
@@ -196,7 +212,7 @@ export class Router {
         logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, body);
         if (result.status === 200) this.gateway.ok(resolved.instance.id);
         else {
-          this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+          this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
         }
       }
       return result;
@@ -219,7 +235,7 @@ export class Router {
       logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText);
       if (result.status === 200) this.gateway.ok(resolved.instance.id);
       else {
-        this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+        this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
       }
     }
     return result;
@@ -251,7 +267,7 @@ export class Router {
     logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
     else {
-      this.gateway.fail(session, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+      this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
     }
     return result;
   }

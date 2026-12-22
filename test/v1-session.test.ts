@@ -276,3 +276,57 @@ describe("Router.templateFor：未知模型不兜底默认模板", () => {
     if (!p.ok) expect(p.reason).toBe("no_healthy_instance");
   });
 });
+
+describe("黏性 pin 键 = 会话 + 模型", () => {
+  function makeRouter() {
+    const cfg = {
+      strategy: "sticky",
+      cooldownMs: 60_000,
+      quotaCooldownMs: 60_000,
+      templates: {
+        alpha: { type: "openai", upstream: "http://127.0.0.1:1", models: ["m1", "m2"] },
+      },
+      instances: [
+        { id: "a1", template: "alpha", name: "a1", enabled: true },
+        { id: "a2", template: "alpha", name: "a2", enabled: true },
+      ],
+      default: "alpha",
+    } as any;
+    return new Router(cfg);
+  }
+
+  it("同一会话用两个模型 → 两条独立 pin，切模型不再互相覆盖", () => {
+    const r = makeRouter();
+    const p1 = r.pick("alpha/m1", "s");
+    const p2 = r.pick("alpha/m2", "s");
+    expect(p1.ok && p2.ok).toBe(true);
+    expect(r.gateway.stickyMap.size).toBe(2); // 一个会话两条 pin
+    // 切回 m1：应回到第一次的实例，而不是被 m2 的 pin 带走
+    const p3 = r.pick("alpha/m1", "s");
+    expect(p3.ok).toBe(true);
+    if (p1.ok && p3.ok) expect(p3.resolved.instance.id).toBe(p1.resolved.instance.id);
+  });
+
+  it("裸名与带前缀名指向同一个 pin（写法不同不分裂会话）", () => {
+    const r = makeRouter();
+    const p1 = r.pick("alpha/m1", "s");
+    const p2 = r.pick("m1", "s");
+    expect(p1.ok && p2.ok).toBe(true);
+    expect(r.gateway.stickyMap.size).toBe(1);
+    if (p1.ok && p2.ok) expect(p2.resolved.instance.id).toBe(p1.resolved.instance.id);
+  });
+
+  it("不同会话用同一模型 → 两条独立 pin", () => {
+    const r = makeRouter();
+    r.pick("alpha/m1", "s1");
+    r.pick("alpha/m1", "s2");
+    expect(r.gateway.stickyMap.size).toBe(2);
+  });
+
+  it("pinKey 带上模板/模型，chat 失败时用它标记（不会错标到别的模型）", () => {
+    const r = makeRouter();
+    const p = r.pick("alpha/m1", "s");
+    expect(p.ok).toBe(true);
+    if (p.ok) expect(p.resolved.pinKey).toContain("alpha/m1");
+  });
+});
