@@ -1,6 +1,7 @@
 import { netFetch } from "../../net.ts";
 import type { SearchProvider, SearchOutcome, SearchCtx } from "../types.ts";
 import { makeResult, stripTags, unwrapGoogleUrl } from "../make.ts";
+import { logSystem } from "../../monitor.ts";
 
 /**
  * SearXNG 实例来源 = 无限（双 feed）：
@@ -49,7 +50,10 @@ async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
     }, ctx.egress.proxy || "", {
       noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
     });
-    if (!r.response.ok) return [];
+    if (!r.response.ok) {
+      logSystem("searxng_feed_http_failed", `HTTP ${r.response.status}`, "warn");
+      return [];
+    }
     const ct = r.response.headers.get("content-type") ?? "";
     if (!ct.includes("json")) return [];
     const data: any = await r.response.json();
@@ -69,7 +73,12 @@ async function fetchRegistry(ctx: SearchCtx): Promise<string[]> {
     }
     rows.sort((a, b) => b.score - a.score);
     return rows.slice(0, REGISTRY_TOP_N).map(x => x.u);
-  } catch { return []; }
+  } catch (e) {
+    // 拉不到官方实例清单 → 返回空数组。上层会退到内置兜底实例，但这里必须留痕，
+    // 否则「清单源挂了」和「清单里一个合规实例都没有」长得一模一样。
+    logSystem("searxng_registry_failed", `fetchRegistry：${String((e as Error)?.message ?? e).slice(0, 160)}`, "warn");
+    return [];
+  }
 }
 
 /** feed 2：非官方「未登记实例」清单（只要 status_OK；DOWN/PROT=有反爬保护 跳过） */
@@ -79,7 +88,10 @@ async function fetchEnvsList(ctx: SearchCtx): Promise<string[]> {
       ctx.egress.proxy || "", {
         noProxy: ctx.egress.noProxy, ipFamily: ctx.egress.ipFamily,
       });
-    if (!r.response.ok) return [];
+    if (!r.response.ok) {
+      logSystem("searxng_feed_http_failed", `HTTP ${r.response.status}`, "warn");
+      return [];
+    }
     const html = await r.response.text();
     const out: string[] = [];
     for (const row of html.split(/<\/tr>/i)) {
@@ -89,7 +101,10 @@ async function fetchEnvsList(ctx: SearchCtx): Promise<string[]> {
       out.push(href[1].replace(/\/+$/, ""));
     }
     return out;
-  } catch { return []; }
+  } catch (e) {
+    logSystem("searxng_envs_failed", `fetchEnvsList：${String((e as Error)?.message ?? e).slice(0, 160)}`, "warn");
+    return [];
+  }
 }
 
 /** 合并两个 feed 并去重，6h 缓存 */

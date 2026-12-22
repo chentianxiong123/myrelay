@@ -204,6 +204,7 @@ export function createServer(cfg: AppConfig) {
     bindSticky(router);
     gatewayKeys = gatewayKeysOf(next);
     configError = null;
+    lastMtimeError = "";
     logSystem("config_reload", `instances=${next.instances?.length ?? 0} templates=${Object.keys(next.templates ?? {}).length} rules=${next.cooldownRules?.length ?? 0}`, "info");
     return next;
   };
@@ -213,10 +214,25 @@ export function createServer(cfg: AppConfig) {
    * 否则面板会一直显示过期快照（比如文件里全关，界面还显示 23 个启用）。
    */
   let lastConfigMtime = 0;
+  let lastMtimeError = "";
+  /**
+   * config.json 的 mtime。读不到时返回 0，但**不能静默** ——
+   * 返回 0 会让下面的 syncConfigIfChanged 直接 return，等于「热重载功能悄悄失效」，
+   * 面板从此显示过期快照（文件里全关，界面还显示 23 个启用），而且不留任何痕迹。
+   *
+   * 这里记一次 configError（按原因去重，避免每个请求刷一条），修好文件后
+   * reloadRuntime 成功会把 lastMtimeError 清空，下次再坏还能再报一次。
+   */
   const configMtime = (): number => {
     try {
       return statSync(configPath()).mtimeMs;
-    } catch {
+    } catch (e) {
+      const message = `config.json 读不到 mtime：${String((e as Error)?.message ?? e).slice(0, 200)}`;
+      if (message !== lastMtimeError) {
+        lastMtimeError = message;
+        configError = { at: new Date().toISOString(), path: configPath(), message };
+        logSystem("config_stat_failed", message, "error");
+      }
       return 0;
     }
   };
