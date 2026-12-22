@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Gateway } from "../src/gateway.ts";
-import type { InstanceConfig } from "../src/config.ts";
+import { DEFAULT_STICKY_CONFIG, type InstanceConfig } from "../src/config.ts";
 
 const insts: InstanceConfig[] = [
   { id: "a", template: "opencodezen", name: "直连", enabled: true, proxy: "" },
@@ -25,17 +25,68 @@ describe("Gateway：黏性", () => {
 });
 
 describe("Gateway：黏性缓存（学 cpa：TTL + 容量上限）", () => {
-  it("TTL 内 pin 复用同一实例；TTL 过后 pin 失效重选并刷新", async () => {
-    const g = new Gateway("sticky", 100, { ttlSeconds: 1, maxEntries: 100 });
-    // 只用一个健康实例，TTL 内重复命中仍是它
-    const one = insts.slice(0, 1);
-    const first = g.select("s", one)!.id;
-    expect(g.select("s", one)!.id).toBe(first);
-    // TTL=1s：等 1.1s 后 pin 过期，再次选择应重新打 pin（实例仍同一，但 pin 刷新）
-    await new Promise(r => setTimeout(r, 1100));
-    const after = g.select("s", one)!.id;
-    expect(after).toBe(first); // 单实例池：重选仍回到它
-    expect(Object.keys(g.status().sticky).length).toBe(1);
+  it("TTL 是空闲超时：命中续期，空闲超过 TTL 才重选", () => {
+    const g = new Gateway("sticky", 100, { ttlSeconds: 10, maxEntries: 100 });
+    const pool = insts.slice(0, 2); // a、b，pickWeighted 按 rrIndex 轮询（确定性）
+    const real = Date.now;
+    try {
+      let t = 1_000_000;
+      Date.now = () => t;
+      // 首次：rrIndex 0 → "a"
+      expect(g.select("s", pool)!.id).toBe("a");
+      // 5 秒后命中：TTL 内 → 沿用 "a"，不消耗 rrIndex
+      t += 5_000;
+      expect(g.select("s", pool)!.id).toBe("a");
+      // 距上次命中再过 11 秒（> TTL 10s）→ 过期重选 → rrIndex 1 → "b"
+      t += 11_000;
+      expect(g.select("s", pool)!.id).toBe("b");
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  it("TTL 内反复命中会续期：总寿命可远超 TTL", () => {
+    const g = new Gateway("sticky", 100, { ttlSeconds: 10, maxEntries: 100 });
+    const pool = insts.slice(0, 2);
+    const real = Date.now;
+    try {
+      let t = 1_000_000;
+      Date.now = () => t;
+      expect(g.select("s", pool)!.id).toBe("a");
+      // 每 9 秒命中一次，累计 90 秒（远超 TTL）仍不换
+      for (let i = 0; i < 10; i++) {
+        t += 9_000;
+        expect(g.select("s", pool)!.id).toBe("a");
+      }
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  it("容量满时先清过期 pin，再考虑淘汰活跃 pin", () => {
+    const g = new Gateway("sticky", 100, { ttlSeconds: 10, maxEntries: 2 });
+    const pool = insts.slice(0, 2);
+    const real = Date.now;
+    try {
+      let t = 1_000_000;
+      Date.now = () => t;
+      g.select("old1", pool);
+      g.select("old2", pool);
+      expect(g.stickyMap.size).toBe(2);
+      t += 20_000; // 两条都超过 TTL
+      g.select("new1", pool); // 容量满 → 先回收过期的
+      expect(g.stickyMap.has("old1")).toBe(false);
+      expect(g.stickyMap.has("old2")).toBe(false);
+      expect(g.stickyMap.has("new1")).toBe(true);
+      expect(g.stickyMap.size).toBe(1);
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  it("DEFAULT_STICKY_CONFIG：默认 1 天空闲超时 + 10000 条上限", () => {
+    expect(DEFAULT_STICKY_CONFIG.ttlSeconds).toBe(86400);
+    expect(DEFAULT_STICKY_CONFIG.maxEntries).toBe(10000);
   });
 
   it("容量上限：超过 maxEntries 淘汰最旧，缓存条目数不超限", () => {

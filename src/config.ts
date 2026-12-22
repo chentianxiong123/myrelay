@@ -181,15 +181,15 @@ export function normalizeMonitorConfig(raw?: Partial<MonitorConfig> | null): Mon
 
 /** 黏性会话缓存（学 cpa gateway/cache + routing：TTL 淘汰 + 容量上限，可配置）。 */
 export interface StickyConfig {
-  /** 会话 pin 有效期（秒）。超过后该会话重选实例并刷新 pin。默认 300（5 分钟）。 */
+  /** 会话 pin 空闲超时（秒）：距上次命中超过此值才重选实例。每次命中都会续期。默认 86400（1 天）。 */
   ttlSeconds: number;
-  /** 缓存条目上限；达到后淘汰最旧（按 pinnedAt）。默认 1000。 */
+  /** 缓存条目上限；达到后先清过期、再淘汰最旧（按 pinnedAt）。默认 10000。 */
   maxEntries: number;
 }
 
 export const DEFAULT_STICKY_CONFIG: Readonly<StickyConfig> = {
-  ttlSeconds: 300,
-  maxEntries: 1000,
+  ttlSeconds: 86400,
+  maxEntries: 10000,
 };
 
 export function normalizeStickyConfig(raw?: Partial<StickyConfig> | null): StickyConfig {

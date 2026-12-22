@@ -54,13 +54,18 @@ export class Gateway {
     /** 进入冷却时回调（instanceId, 规则名, 冷却毫秒）—— 由外部写系统日志 */
     private onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
   ) {
-    this.stickyCfg = { ttlSeconds: 300, maxEntries: 1000, ...sticky };
+    this.stickyCfg = { ttlSeconds: 86400, maxEntries: 10000, ...sticky };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
     if (seedSticky && seedSticky.size) this.sticky = new Map(seedSticky);
   }
 
   /** 导出 sticky 快照（供热重载保留会话绑定） */
   get stickyMap(): Map<string, StickyEntry> { return this.sticky; }
+
+  /** pin 是否已过期：距上次命中超过 ttlSeconds（空闲超时，不是绝对寿命） */
+  private expired(entry: StickyEntry | undefined, now: number): boolean {
+    return !!entry && now - entry.pinnedAt > this.stickyCfg.ttlSeconds * 1000;
+  }
 
   /** 当前健康（未冷却）的实例。被永久隔离的实例不参与路由。 */
   healthy(instances: InstanceConfig[]): InstanceConfig[] {
@@ -105,16 +110,23 @@ export class Gateway {
     return pool[pool.length - 1];
   }
 
-  /** 打 pin：容量满则淘汰最旧（按 pinnedAt），再写入并刷新时间戳 */
+  /** 打 pin：容量满则先清过期、再淘汰最旧（按 pinnedAt），最后写入并刷新时间戳 */
   private pin(session: string, instanceId: string): void {
     const now = Date.now();
     if (!this.sticky.has(session) && this.sticky.size >= this.stickyCfg.maxEntries) {
-      let oldestKey: string | undefined;
-      let oldestAt = Infinity;
+      // 先回收已过期的：过期条目本来就不该继续占额度
       for (const [k, v] of this.sticky) {
-        if (v.pinnedAt < oldestAt) { oldestAt = v.pinnedAt; oldestKey = k; }
+        if (this.expired(v, now)) this.sticky.delete(k);
       }
-      if (oldestKey !== undefined) this.sticky.delete(oldestKey);
+      // 仍然满 → 淘汰最旧的
+      if (this.sticky.size >= this.stickyCfg.maxEntries) {
+        let oldestKey: string | undefined;
+        let oldestAt = Infinity;
+        for (const [k, v] of this.sticky) {
+          if (v.pinnedAt < oldestAt) { oldestAt = v.pinnedAt; oldestKey = k; }
+        }
+        if (oldestKey !== undefined) this.sticky.delete(oldestKey);
+      }
     }
     this.sticky.set(session, { instanceId, pinnedAt: now });
   }
@@ -133,13 +145,18 @@ export class Gateway {
       chosen = this.pickWeighted(pool);
     } else {
       const bound = this.sticky.get(session);
-      // 黏性「一直」：已有 pin（未失败）且实例仍健康 → 沿用并续期，永久黏住，不回去试坏的
-      const inst = bound && !bound.failed ? pool.find(i => i.id === bound.instanceId) : undefined;
+      const now = Date.now();
+      // 黏性：pin 未失败、未过期、实例仍健康 → 沿用并续期（pinnedAt 刷新 = 空闲计时重置）
+      const inst =
+        bound && !bound.failed && !this.expired(bound, now)
+          ? pool.find(i => i.id === bound.instanceId)
+          : undefined;
       if (inst) {
-        this.sticky.set(session, { instanceId: inst.id, pinnedAt: Date.now() });
+        this.sticky.set(session, { instanceId: inst.id, pinnedAt: now });
         chosen = inst;
       } else {
-        // 新会话 / 故障待迁移（bound.failed，或 pin 实例已不在健康池）→ 加权轮询下一个（失败越多越少抽中）+ 打 pin（永久黏住）
+        // 无 pin / 已过期 / 故障待迁移（bound.failed，或 pin 实例已不在健康池）
+        // → 加权轮询下一个（失败越多越少抽中）+ 打 pin
         chosen = this.pickWeighted(pool);
         this.pin(session, chosen.id);
       }
