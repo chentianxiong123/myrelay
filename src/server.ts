@@ -258,6 +258,27 @@ export function createServer(cfg: AppConfig) {
    * 认两种头：Authorization: Bearer <key>（OpenAI 风格）和 x-api-key（Claude 风格）。
    * 面板与管理 API 不受限制，否则设了 key 就打不开面板了。
    */
+  /**
+   * 鉴权失败的痕迹。
+   *
+   * 以前 401 完全不留日志 —— 排查「某个渠道一直 401」时 myrelay 这边一条记录都
+   * 没有，只能靠猜（今天就被卡了一次：DB 里 key 是 A、进程内存里是 B，光看
+   * 两边配置根本看不出到底哪个在用）。这里按 30 秒节流记一次，只记「带了什么
+   * 形态的凭证」，**绝不记凭证本身**。
+   */
+  let authFailCount = 0;
+  let authFailReportedAt = 0;
+  const noteAuthFailure = (path: string, req: Request): void => {
+    authFailCount++;
+    const now = Date.now();
+    if (now - authFailReportedAt < 30_000) return;
+    authFailReportedAt = now;
+    const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    const xkey = (req.headers.get("x-api-key") ?? "").trim();
+    const shape = auth ? `authorization=${auth.length}位` : xkey ? `x-api-key=${xkey.length}位` : "无凭证";
+    logSystem("auth_failed", `${path} ${shape}（30 秒内累计 ${authFailCount} 次）`, "warn");
+  };
+
   const authed = (req: Request, path: string): boolean => {
     if (gatewayKeys.length === 0) return true;              // 未设密钥 → 全放行
     if (!path.startsWith("/v1/")) return true;               // 面板 / 管理 API 放行
@@ -401,7 +422,10 @@ export function createServer(cfg: AppConfig) {
       // 外部改了 config.json 就热重载，保证面板看到的是最新配置
       syncConfigIfChanged();
 
-      if (!authed(req, path)) return json(401, { error: { message: "invalid api key", type: "invalid_request_error" } });
+      if (!authed(req, path)) {
+        noteAuthFailure(path, req);
+        return json(401, { error: { message: "invalid api key", type: "invalid_request_error" } });
+      }
 
       // 面板登录：开启时，管理 API（/api/*）需先登录；登录/会话探测端点放行
       if (path.startsWith("/api/") && !["/api/login", "/api/session"].includes(path) && !panelAuthed(req)) {
