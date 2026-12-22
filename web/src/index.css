@@ -10,7 +10,7 @@ body {
 
 
 /* Theme: gray 色阶变量。dark 为默认，html.light 下反转。
-   这样所有 bg-gray-*/text-gray-*/border-gray-* 自动响应主题切换。 */
+   这样所有 bg-gray-* / text-gray-* / border-gray-* 自动响应主题切换。 */
 html.dark {
   --c-gray-50:  249 250 251;
   --c-gray-100: 243 244 246;
