@@ -5,7 +5,7 @@
  *   N=1 → 每请求都换（纯 round-robin）
  *   N=3 → 同一模型扛 3 个请求再轮换
  *
- * 注意这是**全局按 combo 名计数**，不是按会话。真正的按会话黏性在 session.ts。
+ * 注意这是**全局按 combo 名计数**，不是按会话。按会话的黏性在 gateway.ts（sticky pin）。
  */
 
 interface RotationState {

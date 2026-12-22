@@ -1,7 +1,6 @@
 import { loadConfig } from "./config.ts";
 import { createServer } from "./server.ts";
 import { configureStats, configureMonitor } from "./monitor.ts";
-import { cleanupExpiredStores, SESSION_CLEANUP_INTERVAL_MS } from "./session.ts";
 
 /**
  * myrelay 入口。
@@ -21,14 +20,6 @@ console.log(
     `strategy=${cfg.strategy} cooldownMs=${cfg.cooldownMs} ` +
     `stats=${cfg.stats.blockCount}x${cfg.stats.blockMinutes}m runtime=${rt}`,
 );
-
-// 会话 store 定期清理：4 个 store（runtime / assistant / firstUser / continuation）
-// 按 SESSION_TTL_MS 过期回收。不接的话 store 只增不减，长跑会一直涨。
-// 定时器 unref —— 不因为这个定时器而阻止进程退出。
-const sessionSweeper = setInterval(() => {
-  cleanupExpiredStores();
-}, SESSION_CLEANUP_INTERVAL_MS);
-sessionSweeper.unref?.();
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
