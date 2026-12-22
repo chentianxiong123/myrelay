@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -626,6 +626,40 @@ export function loadConfig(): AppConfig {
     instances,
     proxyPools: normalizeProxyPools(raw.proxyPools),
   };
+}
+
+/**
+ * 启动期的配置体检（纯函数，便于单测）。
+ *
+ * 规则：
+ *   - config.json **不存在** → 首次运行，0 实例是正常的（面板里加实例）。
+ *   - config.json **存在**但解析出 0 实例 → 事故，拒绝启动。
+ *
+ * 为什么「存在 + 0 实例」必是事故：面板上的「停用」只把 `enabled` 置 false，
+ * 实例条目仍然留在文件里；正常操作不可能把所有条目都删干净。
+ */
+export function assertStartupSane(configExisted: boolean, next: { instances?: unknown[] }): void {
+  if (!configExisted) return;
+  if ((next.instances?.length ?? 0) > 0) return;
+  throw new Error(
+    "config.json 解析出 0 个实例 —— 文件在，但内容不像一份配置",
+  );
+}
+
+/**
+ * 启动时读配置：**坏就抛、空就抛**，绝不带着一份「看起来能跑」的空配置起来。
+ *
+ * 与热重载的区别：热重载有旧配置可以继续用，所以只记错不退出；
+ * 启动时没有旧配置，只能大声失败 —— supervisor 会把它标成 FATAL，
+ * `bridge.err.log` 里留一行能直接看懂的原因。
+ *
+ * @returns existed = config.json 原本是否存在（不存在说明是首次运行）
+ */
+export function loadConfigForStartup(): { cfg: AppConfig; existed: boolean } {
+  const existed = existsSync(configPath());
+  const cfg = loadConfig();
+  assertStartupSane(existed, cfg);
+  return { cfg, existed };
 }
 
 /**
