@@ -59,6 +59,18 @@ export class Gateway {
     if (seedSticky && seedSticky.size) this.sticky = new Map(seedSticky);
   }
 
+  /**
+   * 无黏性选路：只做加权轮询，**不读也不写 sticky**。
+   *
+   * 给内部通道（/internal/*）用：测试/探活请求不该污染真实会话的 pin，
+   * 也不该因为测试失败就把别人的会话标记 failed。
+   */
+  selectRoundRobin(instances: InstanceConfig[]): InstanceConfig | null {
+    const pool = this.healthy(instances);
+    if (pool.length === 0) return null;
+    return this.pickWeighted(pool);
+  }
+
   /** 导出 sticky 快照（供热重载保留会话绑定） */
   get stickyMap(): Map<string, StickyEntry> { return this.sticky; }
 

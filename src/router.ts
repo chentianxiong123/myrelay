@@ -126,6 +126,23 @@ export class Router {
   }
 
   /** 为一个会话选一个实例（Gateway 的黏性/健康在此生效） */
+  /**
+   * 内部通道选路：**不参与黏性**（不读 pin、不写 pin），只做加权轮询。
+   * 给 /internal/* 用 —— 测试请求不影响真实会话的黏性，也不污染统计口径。
+   */
+  pickInternal(model: string): Resolved | null {
+    const found = this.templateFor(model);
+    if (!found) return null;
+    const instances = this.cfg.instances.filter(i => {
+      if (i.template !== found.name) return false;
+      if (i.enabled !== true) return false;
+      return !(i.disabledModels ?? []).includes(found.bare);
+    });
+    const instance = this.gateway.selectRoundRobin(instances);
+    if (!instance) return null;
+    return { template: found.tpl, instance, model: found.bare, publicId: model };
+  }
+
   pick(model: string, session: string): Resolved | null {
     const found = this.templateFor(model);
     if (!found) return null;

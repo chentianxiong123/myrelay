@@ -11,12 +11,17 @@
  *   POST /v1/responses         OpenAI Responses API 原生
  *   POST /v1/embeddings        OpenAI 兼容嵌入
  *   POST /v1/search            聚合搜索（provider 即选供应商）
+ *   POST /internal/chat/completions  内部通道：测试/探活，轮询选路，不参与黏性
+ *
+ * 会话粘性前提：chat / messages / responses 三个端点**必须**带 `x-session-id`，
+ * 缺了直接 400。不带会话的测试走 /internal/chat/completions。
  *
  * 鉴权、限流、冷却、实例选择都不在这里 —— 那是 router / gateway 的事。
  * 这里只做：协议解析 → 交给 router → 按协议回写响应。
  */
 
 import type { Router } from "../router.ts";
+import type { ChatResult } from "../provider.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "../protocols/claude.ts";
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "../protocols/responses.ts";
 import { SEARCH_PROVIDERS } from "../search/index.ts";
@@ -68,12 +73,82 @@ export interface V1Deps {
 }
 
 /**
+ * 会话 id 必须由客户端提供：**只认 `x-session-id`，没有就 400**。
+ *
+ * 为什么不猜：
+ *   - 历史上用「首条 user 文本」当键 → 所有以同一句开头的会话撞成一个 pin，
+ *     真实会话的黏性被冲掉（实测 126 条请求共享同一个 session）
+ *   - 认多个别名（x-opencode-session / x-session-affinity / session_id）时，
+ *     不同客户端发不同头，行为不可预期
+ *
+ * 需要不带会话的测试/探活 → 走 `/internal/chat/completions`（轮询，不碰 sticky）。
+ */
+function requireSession(
+  rawHeaders: Record<string, string>,
+): { ok: true; id: string } | { ok: false; response: Response } {
+  const id = (rawHeaders["x-session-id"] ?? "").trim();
+  if (!id) {
+    return {
+      ok: false,
+      response: json(400, {
+        error: "missing x-session-id header",
+        hint: "测试/探活请走 /internal/chat/completions（不参与黏性）",
+      }),
+    };
+  }
+  return { ok: true, id };
+}
+
+/** ChatResult → Response：成功透流，失败透错误体（不吞上游错误） */
+async function toChatResponse(result: ChatResult): Promise<Response> {
+  if (result.status === 200 && result.body) {
+    const headers: Record<string, string> = { ...(result.headers ?? {}) };
+    if (!headers["content-type"]) headers["content-type"] = "text/event-stream";
+    headers["cache-control"] = "no-cache";
+    return new Response(result.body, { status: 200, headers });
+  }
+  let text = "";
+  try {
+    text = result.body ? await new Response(result.body).text() : "";
+  } catch {
+    /* 读不到错误体时用下面的兜底文本 */
+  }
+  const outStatus = result.status;
+  const headers = upstreamErrorHeaders(result.headers, outStatus);
+  return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
+    status: outStatus, headers,
+  });
+}
+
+/**
  * 处理 /v1/* 对外端点。
  * 返回 null = 这个 path 不是 /v1 端点，交给上层继续匹配。
  */
 export async function handleV1(req: Request, path: string, deps: V1Deps): Promise<Response | null> {
   if (req.method === "GET" && path.startsWith("/v1/models")) {
     return json(200, { object: "list", data: deps.router.modelList() });
+  }
+
+  /* ── 内部通道：测试/探活用，不参与黏性 ── */
+  if (
+    req.method === "POST" &&
+    (path === "/internal/chat/completions" || path === "/internal/v1/chat/completions")
+  ) {
+    let body: Record<string, any>;
+    try {
+      body = (await req.json()) as Record<string, any>;
+    } catch {
+      return json(400, { error: "invalid json" });
+    }
+    const rawHeaders: Record<string, string> = {};
+    req.headers.forEach((v, k) => { rawHeaders[k] = v; });
+
+    // 轮询选路：不读 pin、不写 pin。session 传 undefined → 失败时不会标记任何会话的 pin。
+    const resolved = deps.router.pickInternal(String(body.model ?? ""));
+    if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
+
+    const result = await deps.router.chat(resolved, body, rawHeaders, undefined);
+    return toChatResponse(result);
   }
 
   if (req.method === "POST" && (path === "/v1/chat/completions" || path === "/chat/completions")) {
@@ -87,49 +162,17 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     // 小写键的原始 header：客户端自带的 session id 要靠它识别
     const rawHeaders: Record<string, string> = {};
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-    // content 可能是多模态数组/对象：直接当 session 会退化成字符串 "[object Object]"，
-    // 把所有会话压成同一个 pin。这里显式序列化。
-    const firstUserContent = Array.isArray(body.messages)
-      ? body.messages.find((x: any) => x?.role === "user")?.content
-      : undefined;
-    const firstUserText =
-      typeof firstUserContent === "string"
-        ? firstUserContent
-        : firstUserContent
-          ? JSON.stringify(firstUserContent)
-          : "";
-    const session =
-      rawHeaders["x-session-id"] ||
-      rawHeaders["x-opencode-session"] ||
-      rawHeaders["x-opencode-session-id"] ||
-      rawHeaders["x-session-affinity"] ||
-      firstUserText ||
-      "default";
 
-    const resolved = deps.router.pick(String(body.model ?? ""), String(session));
+    // 会话 id 必须由客户端提供。没有就 400 —— 不猜、不兜底。
+    // 猜出来的会话会让所有无头请求挤进同一个 pin，把真实会话的黏性冲掉。
+    const session = requireSession(rawHeaders);
+    if (!session.ok) return session.response;
+
+    const resolved = deps.router.pick(String(body.model ?? ""), session.id);
     if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
 
-    const result = await deps.router.chat(resolved, body, rawHeaders, String(session));
-
-    if (result.status === 200 && result.body) {
-      const headers: Record<string, string> = { ...(result.headers ?? {}) };
-      if (!headers["content-type"]) headers["content-type"] = "text/event-stream";
-      headers["cache-control"] = "no-cache";
-      return new Response(result.body, { status: 200, headers });
-    }
-
-    // 非 200：把上游的错误体透出来，别吞掉
-    let text = "";
-    try {
-      text = result.body ? await new Response(result.body).text() : "";
-    } catch {
-      /* ignore */
-    }
-    const outStatus = result.status;
-    const headers = upstreamErrorHeaders(result.headers, outStatus);
-    return new Response(text || JSON.stringify({ error: `upstream ${result.status}` }), {
-      status: outStatus, headers,
-    });
+    const result = await deps.router.chat(resolved, body, rawHeaders, session.id);
+    return toChatResponse(result);
   }
 
   /* ── /v1/messages：Claude Messages API 对外 ── */
@@ -139,14 +182,15 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     const rawHeaders: Record<string, string> = {};
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-    const session = rawHeaders["x-session-id"] || "claude-default";
+    const session = requireSession(rawHeaders);
+    if (!session.ok) return claudeError(400, "missing x-session-id header");
 
     const chat = claudeReqToChat(body);
     const wantStream = body.stream === true;
-    const resolved = deps.router.pick(String(chat.model ?? ""), session);
+    const resolved = deps.router.pick(String(chat.model ?? ""), session.id);
     if (!resolved) return claudeError(404, `unknown model: ${chat.model}`);
 
-    const result = await deps.router.chat(resolved, chat, rawHeaders, session);
+    const result = await deps.router.chat(resolved, chat, rawHeaders, session.id);
 
     if (result.status !== 200 || !result.body) {
       let text = "";
@@ -172,14 +216,15 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     const rawHeaders: Record<string, string> = {};
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
-    const session = rawHeaders["x-session-id"] || "responses-default";
+    const session = requireSession(rawHeaders);
+    if (!session.ok) return json(400, { error: { message: "missing x-session-id header", type: "invalid_request_error" } });
 
     const chat = responsesReqToChat(body);
     const wantStream = body.stream === true;
-    const resolved = deps.router.pick(String(chat.model ?? ""), session);
+    const resolved = deps.router.pick(String(chat.model ?? ""), session.id);
     if (!resolved) return json(404, { error: { message: `unknown model: ${chat.model}`, type: "invalid_request_error" } });
 
-    const result = await deps.router.chat(resolved, chat, rawHeaders, session);
+    const result = await deps.router.chat(resolved, chat, rawHeaders, session.id);
 
     if (result.status !== 200 || !result.body) {
       let text = "";
@@ -205,10 +250,10 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
   if (req.method === "POST" && (path === "/v1/embeddings" || path === "/embeddings")) {
     let body: Record<string, any>;
     try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
-    const session = "embeddings";
-    const resolved = deps.router.pick(String(body.model ?? ""), session);
+    // 嵌入没有「会话」概念：不参与黏性，轮询选路（否则所有嵌入请求共用一个 pin）
+    const resolved = deps.router.pickInternal(String(body.model ?? ""));
     if (!resolved) return json(404, { error: { message: `unknown model: ${body.model}`, type: "invalid_request_error" } });
-    const result = await deps.router.embed(resolved, body, session);
+    const result = await deps.router.embed(resolved, body, undefined);
     if (result.status === 200 && result.body) {
       const headers: Record<string, string> = { ...(result.headers ?? {}) };
       if (!headers["content-type"]) headers["content-type"] = "application/json";
