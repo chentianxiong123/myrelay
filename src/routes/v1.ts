@@ -99,6 +99,26 @@ function requireSession(
   return { ok: true, id };
 }
 
+/**
+ * 选路失败 → 响应。**两种失败要分开报**：
+ *   - `unknown_model`       → 404（客户端写错了模型名）
+ *   - `no_healthy_instance` → 503（模型存在，但该模型的实例全在冷却或被隔离）
+ *
+ * 以前两者都报 404「unknown model」，把「实例全挂了」伪装成「模型不存在」，
+ * 排查时完全看不出真相。
+ */
+function pickFailure(r: { reason: string }, model: unknown): Response {
+  if (r.reason === "unknown_model") {
+    return json(404, { error: { message: `unknown model: ${model}`, type: "invalid_request_error" } });
+  }
+  return json(503, {
+    error: {
+      message: `no healthy instance for model ${model}: all instances are cooling down or banned`,
+      type: "service_unavailable",
+    },
+  });
+}
+
 /** ChatResult → Response：成功透流，失败透错误体（不吞上游错误） */
 async function toChatResponse(result: ChatResult): Promise<Response> {
   if (result.status === 200 && result.body) {
@@ -144,10 +164,10 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     req.headers.forEach((v, k) => { rawHeaders[k] = v; });
 
     // 轮询选路：不读 pin、不写 pin。session 传 undefined → 失败时不会标记任何会话的 pin。
-    const resolved = deps.router.pickInternal(String(body.model ?? ""));
-    if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
+    const picked = deps.router.pickInternal(String(body.model ?? ""));
+    if (!picked.ok) return pickFailure(picked, body.model);
 
-    const result = await deps.router.chat(resolved, body, rawHeaders, undefined);
+    const result = await deps.router.chat(picked.resolved, body, rawHeaders, undefined);
     return toChatResponse(result);
   }
 
@@ -168,10 +188,10 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     const session = requireSession(rawHeaders);
     if (!session.ok) return session.response;
 
-    const resolved = deps.router.pick(String(body.model ?? ""), session.id);
-    if (!resolved) return json(404, { error: `unknown model: ${body.model}` });
+    const picked = deps.router.pick(String(body.model ?? ""), session.id);
+    if (!picked.ok) return pickFailure(picked, body.model);
 
-    const result = await deps.router.chat(resolved, body, rawHeaders, session.id);
+    const result = await deps.router.chat(picked.resolved, body, rawHeaders, session.id);
     return toChatResponse(result);
   }
 
@@ -187,10 +207,14 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     const chat = claudeReqToChat(body);
     const wantStream = body.stream === true;
-    const resolved = deps.router.pick(String(chat.model ?? ""), session.id);
-    if (!resolved) return claudeError(404, `unknown model: ${chat.model}`);
+    const picked = deps.router.pick(String(chat.model ?? ""), session.id);
+    if (!picked.ok) {
+      return picked.reason === "unknown_model"
+        ? claudeError(404, `unknown model: ${chat.model}`)
+        : claudeError(503, `no healthy instance for model ${chat.model}: all instances are cooling down or banned`);
+    }
 
-    const result = await deps.router.chat(resolved, chat, rawHeaders, session.id);
+    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, session.id);
 
     if (result.status !== 200 || !result.body) {
       let text = "";
@@ -221,10 +245,10 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
 
     const chat = responsesReqToChat(body);
     const wantStream = body.stream === true;
-    const resolved = deps.router.pick(String(chat.model ?? ""), session.id);
-    if (!resolved) return json(404, { error: { message: `unknown model: ${chat.model}`, type: "invalid_request_error" } });
+    const picked = deps.router.pick(String(chat.model ?? ""), session.id);
+    if (!picked.ok) return pickFailure(picked, chat.model);
 
-    const result = await deps.router.chat(resolved, chat, rawHeaders, session.id);
+    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, session.id);
 
     if (result.status !== 200 || !result.body) {
       let text = "";
@@ -251,9 +275,9 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     let body: Record<string, any>;
     try { body = (await req.json()) as Record<string, any>; } catch { return json(400, { error: "invalid json" }); }
     // 嵌入没有「会话」概念：不参与黏性，轮询选路（否则所有嵌入请求共用一个 pin）
-    const resolved = deps.router.pickInternal(String(body.model ?? ""));
-    if (!resolved) return json(404, { error: { message: `unknown model: ${body.model}`, type: "invalid_request_error" } });
-    const result = await deps.router.embed(resolved, body, undefined);
+    const picked = deps.router.pickInternal(String(body.model ?? ""));
+    if (!picked.ok) return pickFailure(picked, body.model);
+    const result = await deps.router.embed(picked.resolved, body, undefined);
     if (result.status === 200 && result.body) {
       const headers: Record<string, string> = { ...(result.headers ?? {}) };
       if (!headers["content-type"]) headers["content-type"] = "application/json";

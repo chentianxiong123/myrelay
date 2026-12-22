@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { handleV1 } from "../src/routes/v1.ts";
 import { Gateway } from "../src/gateway.ts";
+import { Router } from "../src/router.ts";
 import type { InstanceConfig } from "../src/config.ts";
 
 /**
@@ -18,7 +19,7 @@ const insts: InstanceConfig[] = [
 ];
 
 /** 假 router：只记录 pick / pickInternal / chat 的入参，chat 一律返回 200 空流 */
-function fakeRouter() {
+function fakeRouter(fail?: "unknown_model" | "no_healthy_instance") {
   const calls: { kind: "pick" | "pickInternal"; session?: string; model: string }[] = [];
   const chatSessions: (string | undefined)[] = [];
   const resolved = {
@@ -27,14 +28,15 @@ function fakeRouter() {
     model: "m",
     publicId: "t/m",
   } as any;
+  const ok = () => (fail ? ({ ok: false, reason: fail } as const) : ({ ok: true, resolved } as const));
   const router = {
     pick(model: string, session: string) {
       calls.push({ kind: "pick", session, model });
-      return resolved;
+      return ok();
     },
     pickInternal(model: string) {
       calls.push({ kind: "pickInternal", model });
-      return resolved;
+      return ok();
     },
     async chat(_r: any, _b: any, _h: any, session?: string) {
       chatSessions.push(session);
@@ -165,6 +167,55 @@ describe("内部通道：不参与黏性", () => {
   });
 });
 
+describe("选路失败：404 与 503 必须分开", () => {
+  it("模型不存在 → 404 unknown model", async () => {
+    const { router } = fakeRouter("unknown_model");
+    const res = await handleV1(
+      post("/v1/chat/completions", { model: "nope/x", messages: [] }, { "x-session-id": "s" }),
+      "/v1/chat/completions",
+      deps(router),
+    );
+    expect(res!.status).toBe(404);
+    const body = (await res!.json()) as any;
+    expect(body.error.type).toBe("invalid_request_error");
+    expect(body.error.message).toContain("unknown model");
+  });
+
+  it("实例全在冷却 → 503，不是 404（不把「实例全挂了」伪装成「模型不存在」）", async () => {
+    const { router, chatSessions } = fakeRouter("no_healthy_instance");
+    const res = await handleV1(
+      post("/v1/chat/completions", { model: "t/m", messages: [] }, { "x-session-id": "s" }),
+      "/v1/chat/completions",
+      deps(router),
+    );
+    expect(res!.status).toBe(503);
+    const body = (await res!.json()) as any;
+    expect(body.error.type).toBe("service_unavailable");
+    expect(body.error.message).toContain("no healthy instance");
+    expect(chatSessions.length).toBe(0); // 没进入转发
+  });
+
+  it("内部通道同样区分：实例全冷却 → 503", async () => {
+    const { router } = fakeRouter("no_healthy_instance");
+    const res = await handleV1(
+      post("/internal/chat/completions", { model: "t/m", messages: [] }),
+      "/internal/chat/completions",
+      deps(router),
+    );
+    expect(res!.status).toBe(503);
+  });
+
+  it("messages 端点：实例全冷却 → 503（Claude 错误体）", async () => {
+    const { router } = fakeRouter("no_healthy_instance");
+    const res = await handleV1(
+      post("/v1/messages", { model: "t/m", messages: [] }, { "x-session-id": "s" }),
+      "/v1/messages",
+      deps(router),
+    );
+    expect(res!.status).toBe(503);
+  });
+});
+
 describe("Gateway.selectRoundRobin：不碰 sticky", () => {
   it("多次轮询不产生任何 pin", () => {
     const g = new Gateway("sticky", 100);
@@ -181,5 +232,47 @@ describe("Gateway.selectRoundRobin：不碰 sticky", () => {
     for (let i = 0; i < 5; i++) g.selectRoundRobin(insts);
     expect(g.stickyMap.size).toBe(1);
     expect(g.stickyMap.get("s1")!.instanceId).toBe(pinned);
+  });
+});
+
+describe("Router.templateFor：未知模型不兜底默认模板", () => {
+  function makeRouter() {
+    const cfg = {
+      strategy: "sticky",
+      cooldownMs: 60_000,
+      quotaCooldownMs: 60_000,
+      templates: {
+        alpha: { type: "openai", upstream: "http://127.0.0.1:1", models: ["m1"] },
+      },
+      instances: [{ id: "a1", template: "alpha", name: "a1", enabled: true }],
+      default: "alpha",
+    } as any;
+    return new Router(cfg);
+  }
+
+  it("已声明模型（带前缀）能选到实例", () => {
+    const r = makeRouter();
+    const p = r.pick("alpha/m1", "s");
+    expect(p.ok).toBe(true);
+  });
+
+  it("裸名按声明匹配", () => {
+    const r = makeRouter();
+    expect(r.pick("m1", "s").ok).toBe(true);
+  });
+
+  it("未声明的模型 → unknown_model（以前会兜底丢给默认模板的实例）", () => {
+    const r = makeRouter();
+    const p = r.pick("nope/nope", "s");
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.reason).toBe("unknown_model");
+  });
+
+  it("模型存在但实例全冷却 → no_healthy_instance（不是 unknown_model）", () => {
+    const r = makeRouter();
+    r.gateway.fail(undefined, "a1");
+    const p = r.pick("alpha/m1", "s");
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.reason).toBe("no_healthy_instance");
   });
 });

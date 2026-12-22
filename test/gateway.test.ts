@@ -134,11 +134,14 @@ describe("Gateway：健康 + 黏性联动", () => {
     g.ok(id);
     expect(g.healthy(insts).map(i => i.id)).toContain(id);
   });
-  it("全部冷却时兜底放行（网关不彻底瘫痪）", () => {
+  it("全部冷却时返回空池，不放行（上层据此回 503，而不是把请求打到必然失败的实例）", () => {
     const g = new Gateway("sticky", 5000);
     const two = insts.slice(0, 2);
     g.fail(undefined, "a"); g.fail(undefined, "b");
-    expect(g.healthy(two).length).toBe(2); // 兜底全放行
+    expect(g.healthy(two).length).toBe(0);
+    // 选路也必须返回 null，不能「兜底」挑一个
+    expect(g.select("s", two)).toBeNull();
+    expect(g.selectRoundRobin(two)).toBeNull();
   });
 });
 

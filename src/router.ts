@@ -27,6 +27,19 @@ export interface Resolved {
   publicId: string;
 }
 
+/**
+ * 选路结果。**区分两种失败**：
+ *   - `unknown_model`      —— 模型不在配置里，是客户端错误 → 404
+ *   - `no_healthy_instance` —— 模型存在但实例全在冷却/被隔离 → 本地资源耗尽 → 503
+ *
+ * 以前两者都返回 `null`，上层统一报 404「unknown model」，
+ * 把「所有实例都在冷却」伪装成「模型不存在」，排查时完全看不出真相。
+ */
+export type PickResult =
+  | { ok: true; resolved: Resolved }
+  | { ok: false; reason: "unknown_model" }
+  | { ok: false; reason: "no_healthy_instance" };
+
 /** 按 type 创建模板实现。加新供应商就在这里加一行。 */
 function makeTemplate(type: string, cfg: any): Template {
   if (type === "opencodezen" || type === "zen") return new OpencodeZenTemplate(cfg);
@@ -120,32 +133,17 @@ export class Router {
     for (const [n, tpl] of this.templates) {
       if (tpl.models().includes(model)) return { tpl, name: n, bare: model };
     }
-    // 3) 兜底默认模板
-    const tpl = this.templates.get(this.cfg.default);
-    return tpl ? { tpl, name: this.cfg.default, bare: model } : null;
+    // 3) 到此为止：没声明就是没有。
+    // 以前这里会「兜底默认模板」，把任意未知模型名丢给 cfg.default 的实例 ——
+    // 结果是模型名写错（或已下线）时请求被转发到一个根本服务不了它的上游，
+    // 错误表现为上游的 400/404，本地完全看不出「这个名字压根不存在」。
+    return null;
   }
 
   /** 为一个会话选一个实例（Gateway 的黏性/健康在此生效） */
-  /**
-   * 内部通道选路：**不参与黏性**（不读 pin、不写 pin），只做加权轮询。
-   * 给 /internal/* 用 —— 测试请求不影响真实会话的黏性，也不污染统计口径。
-   */
-  pickInternal(model: string): Resolved | null {
+  pick(model: string, session: string): PickResult {
     const found = this.templateFor(model);
-    if (!found) return null;
-    const instances = this.cfg.instances.filter(i => {
-      if (i.template !== found.name) return false;
-      if (i.enabled !== true) return false;
-      return !(i.disabledModels ?? []).includes(found.bare);
-    });
-    const instance = this.gateway.selectRoundRobin(instances);
-    if (!instance) return null;
-    return { template: found.tpl, instance, model: found.bare, publicId: model };
-  }
-
-  pick(model: string, session: string): Resolved | null {
-    const found = this.templateFor(model);
-    if (!found) return null;
+    if (!found) return { ok: false, reason: "unknown_model" };
     // 模型颗粒度在实例级：只在该模型未被此实例禁用的实例中选（9router disabledModels）
     const instances = this.cfg.instances.filter(i => {
       if (i.template !== found.name) return false;
@@ -153,8 +151,25 @@ export class Router {
       return !(i.disabledModels ?? []).includes(found.bare);
     });
     const instance = this.gateway.select(session, instances);
-    if (!instance) return null;
-    return { template: found.tpl, instance, model: found.bare, publicId: model };
+    if (!instance) return { ok: false, reason: "no_healthy_instance" };
+    return { ok: true, resolved: { template: found.tpl, instance, model: found.bare, publicId: model } };
+  }
+
+  /**
+   * 内部通道选路：**不参与黏性**（不读 pin、不写 pin），只做加权轮询。
+   * 给 /internal/* 用 —— 测试请求不影响真实会话的黏性，也不污染统计口径。
+   */
+  pickInternal(model: string): PickResult {
+    const found = this.templateFor(model);
+    if (!found) return { ok: false, reason: "unknown_model" };
+    const instances = this.cfg.instances.filter(i => {
+      if (i.template !== found.name) return false;
+      if (i.enabled !== true) return false;
+      return !(i.disabledModels ?? []).includes(found.bare);
+    });
+    const instance = this.gateway.selectRoundRobin(instances);
+    if (!instance) return { ok: false, reason: "no_healthy_instance" };
+    return { ok: true, resolved: { template: found.tpl, instance, model: found.bare, publicId: model } };
   }
 
   /** 实际转发；失败时标记实例不健康 */

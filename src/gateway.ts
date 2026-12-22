@@ -79,10 +79,15 @@ export class Gateway {
     return !!entry && now - entry.pinnedAt > this.stickyCfg.ttlSeconds * 1000;
   }
 
-  /** 当前健康（未冷却）的实例。被永久隔离的实例不参与路由。 */
+  /**
+   * 当前健康（未冷却）的实例。被永久隔离的实例不参与路由。
+   *
+   * 全部冷却时**返回空**，不做「放行全部」的兜底 —— 放行只会把请求打到必然失败的
+   * 实例上，把「本地无可用实例」这个事实藏进上游的 429 里。上层据此直接回 503。
+   */
   healthy(instances: InstanceConfig[]): InstanceConfig[] {
     const now = Date.now();
-    const out = instances.filter(i => {
+    return instances.filter(i => {
       if (i.enabled !== true) return false;
       // 隔离状态两处都有：实例配置（持久化，重启仍在）+ 内存 health（本次运行命中）
       if (i.banned) return false;
@@ -90,12 +95,6 @@ export class Gateway {
       if (h?.banned) return false;
       return !h || h.cooldownUntil <= now;
     });
-    // 全部冷却时，放行全部（避免全挂）—— 这是网关兜底，不是模型健康管理
-    // 被 ban 的实例永不放行：那是人工隔离决定，兜底也不该复活它
-    const usable = out.length
-      ? out
-      : instances.filter(i => i.enabled === true && !i.banned && !this.health.get(i.id)?.banned);
-    return usable;
   }
 
   /** 失败惩罚权重：0 次失败 = 1，N 次失败 = 1/(1+N)。失败越多 → 权重越低 → 越不调用 */
