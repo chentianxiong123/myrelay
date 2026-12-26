@@ -27,7 +27,7 @@
 | **模型路由 + 黏性轮换** | `provider/model` 解析；`sticky`（默认）同一会话固定实例避免身份漂移，`round-robin` 分散出口；实例失败自动冷却、到期恢复、黏性坏实例自动解绑。 |
 | **命名代理池** | 一个池 = 一个出口：代理服务器（http/socks5）或「**本机**」（直连）。跨实例复用；删除前检查是否仍被引用；严格代理模式绝回退直连。 |
 | **多出口 / IP 版本** | 每个实例可选出口；本机自身也抽象成一个出口（`本机`）。 |
-| **面板** | Web UI：概览 / 供应商 / 代理池 / 日志 / 设置。可配面板登录；密钥只存本机 `config.json`，不进仓库。 |
+| **面板** | Web UI：概览 / 供应商 / 搜索供应商 / 代理池 / 日志 / 设置。供应商可整组一键启停（含搜索供应商）；可配面板登录；密钥只存本机 `config.json`，不进仓库。 |
 | **升级检测开关** | 只**检测** GitHub 新 commit（`autoCheckUpgrade`），**绝不自动升级**。 |
 | **请求日志** | `logs/requests.log` 轮转（5MB 保留 `.1`），系统事件落 `logs/system.log`；面板可视。 |
 | **零运行时依赖** | 只用 Bun（自带 fetch/TLS）；`bun install` 仅装 dev 依赖（TS 类型），秒级。 |
@@ -114,7 +114,7 @@ src/
   crypto/cosy.ts        签名算法
 
 web/                    面板前端（React + Vite）
-  src/pages/            概览 / 供应商 / 代理池 / 日志 / 设置 / 服务
+  src/pages/            概览 / 供应商 / 搜索供应商 / 代理池 / 日志 / 设置 / 服务
   dist/                 构建产物（已 gitignore，由 `bun run build` 生成）
 
 poc/                    Python/JS 消融实验 —— 429 结论的证据基线（见 poc/README.md）
@@ -218,6 +218,33 @@ tokenrouter, venice, llm7, blackbox, bluesminds, atria, mistral-paid, groq-paid,
 sambanova-paid, cerebras, together, volcengine-ark, huggingface, v1m, minimax,
 minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 ```
+
+### 供应商整体开关（含搜索供应商）
+
+两个入口等价，走同一个端点：
+
+- **设置 → 供应商管理**：一份列表里所有供应商一个开关（模型供应商和搜索供应商都在里面）。
+- **供应商页 / 搜索供应商页 → 模板详情页右上角**：「整体已启用 / 整体已停用」开关。
+
+`POST /api/provider/toggle { template, enabled }` —— 把该模板下**每个实例**的 `enabled` 置成同一个值，写 `config.json` 后热生效（不重启进程）。
+
+- 停用后：不进路由、不出现在 `/v1/models`、不占用出口；搜索供应商停用后 `POST /v1/search` 返回 `400 provider … 没有启用的实例`。
+- 语义提醒：**启用会一并启用此前单独停用的实例**（不是「恢复上次状态」）。
+- 「停用」只改 `enabled`，实例条目仍留在 `config.json`（所以「模板存在但 0 实例」按事故校验）。
+
+### 测试与测速（面板）
+
+批量任务全部是 **SSE 流式**（`stream: true`）：测一个推一条，界面边测边显示 + `3/12` 进度 + 可「停止」，
+不再一次性等全部跑完（27 个池 / 30 个实例要几十秒，以前界面就是一个「测速中…」）。
+
+| 端点 | 干什么 | 面板入口 |
+|---|---|---|
+| `POST /api/models/probe-all` | 问每个实例的上游 `/models`：模型数 + 耗时 | 供应商页 → 一键测试 |
+| `POST /api/models/test-all` | **真跑一次对话**（silent：不记统计/不触发冷却） | 供应商页 → 一键测试示例 |
+| `POST /api/search/test-all` | 对搜索实例真搜一次，回命中数 + 耗时 | 搜索供应商页 → 一键测试示例 |
+| `POST /api/proxy-pool/test-all` | 每个池跑一次 204 轻量探针，回延迟 | 代理池页 → 一键测速 |
+
+「探测」只证明 `/models` 列表接口通；「测试示例」才证明**模型/搜索真能用**。两者都是手动触发，不挂定时任务。
 
 ## 端到端流程
 

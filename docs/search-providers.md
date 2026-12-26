@@ -64,6 +64,17 @@ POST /v1/search
 - Settings 页「接口地址」：`POST /v1/search` 说明已更新为聚合端口文案
 - 独立 MCP 页已删（MCP 能力 = `/api/mcp` 端点 + search 工具 provider 参数）
 
+### 搜索供应商也能整组启停
+
+搜索实例的 `template` 就是供应商 id（`tavily` / `exa` / `duckduckgo` …），所以**复用同一个开关**，不需要新端点：
+
+- 设置 → 供应商管理：一份列表同时包含模型供应商和搜索供应商（合成模板也在其中）。
+- 搜索供应商页 → 模板详情页右上角：「整体已启用 / 整体已停用」。
+
+`POST /api/provider/toggle { template: "tavily", enabled: false }` → 把该供应商下所有实例 `enabled=false`，热生效。
+搜索路由只挑 `enabled === true` 的实例（`src/server.ts` 的 `runSearch`），全部停用后 `POST /v1/search` 返回
+`400 provider <id> 没有启用的实例（面板「供应商」页添加）`；与 `/v1/models` 无关（搜索不进模型路由）。
+
 ---
 
 ## 4. 公共 SearXNG 实例实测全记录（2026-12-05）

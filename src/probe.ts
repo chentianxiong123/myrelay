@@ -16,6 +16,11 @@
 import type { TemplateConfig, InstanceConfig } from "./config.ts";
 import { fetchVia } from "./net.ts";
 
+/** 探测时的出口选项：直连出口 IP 族（有代理时由代理决定，这里忽略） */
+export interface ProbeOpts {
+  ipFamily?: "auto" | "ipv4" | "ipv6";
+}
+
 /** 探测结果 */
 export interface ProbeResult {
   ok: boolean;
@@ -26,6 +31,8 @@ export interface ProbeResult {
   status?: number;
   /** 该上游不支持 /models，需要手工填模型名 */
   unsupported?: boolean;
+  /** 探测耗时（毫秒）。面板「测速」用它比较同一模板下各实例 / 出口的快慢 */
+  elapsedMs?: number;
 }
 
 /**
@@ -158,7 +165,12 @@ export function sanitizeError(text: string, key: string): string {
 }
 
 /** 执行探测 */
-export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig, proxyUrl?: string): Promise<ProbeResult> {
+export async function probeUpstream(
+  tpl: TemplateConfig,
+  inst: InstanceConfig,
+  proxyUrl?: string,
+  opts?: ProbeOpts,
+): Promise<ProbeResult> {
   const { url, unsupported } = buildModelsUrl(tpl, inst);
   if (!url) return { ok: false, url: "", error: "该上游没有配置 endpoint", unsupported: true };
   if (unsupported) {
@@ -167,31 +179,35 @@ export async function probeUpstream(tpl: TemplateConfig, inst: InstanceConfig, p
 
   const headers = buildProbeHeaders(tpl, inst);
   const key = (inst.apiKey ?? "").trim();
+  const t0 = performance.now();
+  const elapsed = () => Math.round(performance.now() - t0);
 
   try {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 15000);
-    const resp = proxyUrl
-      ? await fetchVia(url, { headers, signal: ac.signal }, proxyUrl)
-      : await fetch(url, { headers, signal: ac.signal });
+    // 一律走 fetchVia：直连（含 ipFamily 钉扎）、ECH、http/socks5 代理都由它分流。
+    // 以前直连分支走裸 fetch，面板里选的「本机直连 IPv6」被静默忽略。
+    const resp = await fetchVia(url, { headers, signal: ac.signal }, proxyUrl || undefined, {
+      ipFamily: opts?.ipFamily ?? "auto",
+    });
     clearTimeout(timer);
 
     const text = await resp.text();
     if (!resp.ok) {
-      return { ok: false, status: resp.status, url, error: sanitizeError(text, key) || `HTTP ${resp.status}` };
+      return { ok: false, status: resp.status, url, error: sanitizeError(text, key) || `HTTP ${resp.status}`, elapsedMs: elapsed() };
     }
 
     let data: any;
     try { data = JSON.parse(text); } catch {
-      return { ok: false, url, error: "上游返回的不是 JSON" };
+      return { ok: false, url, error: "上游返回的不是 JSON", elapsedMs: elapsed() };
     }
     const models = extractModelIds(data, tpl.type);
     if (models.length === 0) {
-      return { ok: false, url, error: "上游返回 200 但模型列表为空（可能需要更高权限或该账号无可用模型）" };
+      return { ok: false, url, error: "上游返回 200 但模型列表为空（可能需要更高权限或该账号无可用模型）", elapsedMs: elapsed() };
     }
-    return { ok: true, url, count: models.length, models };
+    return { ok: true, url, count: models.length, models, elapsedMs: elapsed() };
   } catch (e: any) {
     const msg = e?.name === "AbortError" ? "请求超时（15s）" : String(e?.message ?? e);
-    return { ok: false, url, error: sanitizeError(msg, key) };
+    return { ok: false, url, error: sanitizeError(msg, key), elapsedMs: elapsed() };
   }
 }

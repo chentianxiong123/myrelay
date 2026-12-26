@@ -32,7 +32,7 @@ export default function ModelManager({
   const [draft, setDraft] = useState<Record<string, any>>({ ...instance })
   const [loading, setLoading] = useState(false)
   const [probeEgress, setProbeEgress] = useState('local:auto')
-  const [result, setResult] = useState<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean } | null>(null)
+  const [result, setResult] = useState<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean; elapsedMs?: number } | null>(null)
   /** 最终要写入模板清单的模型集合 */
   const [selected, setSelected] = useState<string[]>(() => instance.templateModels ?? [])
   const [search, setSearch] = useState('')
@@ -45,6 +45,9 @@ export default function ModelManager({
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [testMsg, setTestMsg] = useState('')
+  /** 测速：重复次数（1 = 单次测试，3 = 连测三次看最快/平均） */
+  const [testRuns, setTestRuns] = useState(1)
+  const [speed, setSpeed] = useState<{ fastest: number; avg: number } | null>(null)
 
   const savePrompt = async () => {
     try {
@@ -55,9 +58,21 @@ export default function ModelManager({
 
   const runTest = async () => {
     if (!testModelId || testing) return
-    setTesting(true); setTestResult(null); setTestMsg('')
+    setTesting(true); setTestResult(null); setTestMsg(''); setSpeed(null)
+    const times: number[] = []
+    let last: TestResult | null = null
     try {
-      setTestResult(await api.testModel(instance.id, testModelId, prompt))
+      // 连测多次：只看成功的那几次，失败立即停（没必要把同一个错误重复三遍）
+      for (let i = 0; i < testRuns; i++) {
+        const r = await api.testModel(instance.id, testModelId, prompt)
+        last = r
+        times.push(r.elapsedMs)
+        setTestResult(r)
+        if (!r.ok) break
+      }
+      if (last?.ok && times.length > 1) {
+        setSpeed({ fastest: Math.min(...times), avg: Math.round(times.reduce((a, b) => a + b, 0) / times.length) })
+      }
     } catch (e: any) {
       setTestResult({ ok: false, status: 0, elapsedMs: 0, content: '', error: e.message })
     } finally { setTesting(false) }
@@ -66,25 +81,37 @@ export default function ModelManager({
   /** 模板清单里已有的模型（保存前的基线，用来算增删） */
   const configured: string[] = useMemo(() => instance.templateModels ?? [], [instance])
 
-  const resolveEgress = (egress: string, pools: Record<string, any>): string | undefined => {
-    if (egress.startsWith('local:')) return undefined; // 直连
-    if (egress === 'ech') return 'ECH';
-    return pools[egress]?.proxyUrl;
+  /**
+   * 出口下拉 → 实际出站参数。
+   * local:auto|ipv4|ipv6 是直连时钉扎的 IP 族（以前这三个选项都返回 undefined，
+   * 等于三个选项完全等价，选了 IPv6 也不生效）。
+   */
+  const resolveEgress = (egress: string, pools: Record<string, any>): { proxyUrl?: string; ipFamily: 'auto' | 'ipv4' | 'ipv6' } => {
+    if (egress.startsWith('local:')) {
+      const fam = egress.slice('local:'.length)
+      return { ipFamily: fam === 'ipv4' || fam === 'ipv6' ? fam : 'auto' }
+    }
+    if (egress === 'ech') return { proxyUrl: 'ECH', ipFamily: 'auto' }
+    return { proxyUrl: pools[egress]?.proxyUrl, ipFamily: 'auto' }
   }
 
   const fetchModels = async () => {
     setLoading(true); setResult(null)
     try {
+      const egress = resolveEgress(probeEgress, pools)
       const r = await api.probeModels(instance.id, {
         apiKey: draft.apiKey ?? '',
         accountId: draft.accountId ?? '',
-        proxyUrl: resolveEgress(probeEgress, pools),
+        proxyUrl: egress.proxyUrl,
+        ipFamily: egress.ipFamily,
       })
       setResult(r)
       if (r.ok && r.models) {
+        // 探测只展示，不自动勾选：自动勾选等于把上游全部模型默默加进模板清单，
+        // 保存时才发现一次加了几百个。要全加请用「全选上游」。
         const probed: string[] = r.models
-        setSelected(s => [...new Set([...s, ...probed])])
-        toast('success', t('探测成功：找到') + ' ' + r.models.length + ' ' + t('个模型'))
+        const fresh = probed.filter(m => !configured.includes(m)).length
+        toast('success', `${t('探测成功：上游')} ${probed.length} ${t('个模型')}（${t('新增')} ${fresh} · ${t('模板已有')} ${probed.length - fresh}）`)
       } else {
         toast('error', t('探测失败：') + (r.error || t('未知错误')))
       }
@@ -205,6 +232,9 @@ export default function ModelManager({
         {result?.url && (
           <span className="text-xs text-gray-500 font-mono truncate">{result.url}</span>
         )}
+        {typeof result?.elapsedMs === 'number' && (
+          <span className="text-xs text-gray-600 whitespace-nowrap">{result.elapsedMs}ms</span>
+        )}
         <span className="ml-auto text-xs text-gray-400 whitespace-nowrap" title={`${t('模板原有 ')}${configured.length}${t(' 个模型')}`}>{t('已选')}{selected.length}{t('个')}</span>
       </div>
 
@@ -237,6 +267,12 @@ export default function ModelManager({
             {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
             {testing ? t('测试中…') : t('发送测试')}
           </button>
+          <select value={testRuns} onChange={e => setTestRuns(Number(e.target.value))}
+            title={t('重复发送次数，用来看最快 / 平均延迟')}
+            className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs text-gray-300">
+            <option value={1}>{t('单次')}</option>
+            <option value={3}>{t('连测 3 次')}</option>
+          </select>
         </div>
         <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={2} placeholder={t('手配要发送的话…')}
           className="mt-2 w-full resize-y rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm text-gray-200" />
@@ -247,6 +283,11 @@ export default function ModelManager({
               <span className={testResult.ok ? 'text-emerald-400' : 'text-red-400'}>{testResult.ok ? t('成功') : t('失败')}</span>
               <span className="text-gray-400">HTTP {testResult.status}</span>
               <span className="text-gray-400">{testResult.elapsedMs} ms</span>
+              {speed && (
+                <span className="text-gray-500" title={t('多次测试的延迟')}>
+                  {t('最快')} {speed.fastest}ms · {t('平均')} {speed.avg}ms
+                </span>
+              )}
               <span className="font-mono text-gray-500">{testModelId}</span>
             </div>
             {testResult.error && <pre className="whitespace-pre-wrap break-all text-red-300">{testResult.error}</pre>}

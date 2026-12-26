@@ -8,6 +8,7 @@ import {
   configureStats,
   resetMonitor,
   wipeCounters,
+  runSilent,
   scrubSecrets,
   setLogPath,
   logSystem,
@@ -114,6 +115,33 @@ describe("监控（内存态计数，重启清零）", () => {
     wipeCounters();
     expect(getOverview().total_requests).toBe(0);
     expect(getProviderStats().length).toBe(0);
+  });
+});
+
+/**
+ * 静默记账：面板「测试示例」期间的请求不进统计。
+ *
+ * 以前是一个全局布尔：批量测试并发时，先结束的那条测试会把开关提前关掉，
+ * 后面的测试反而把 4xx 记进监控（测试污染统计，正好是它要防的东西）。
+ * 现在按异步作用域隔离。
+ */
+describe("静默记账（测试示例不污染统计）", () => {
+  it("静默作用域内的 record 不计入统计", async () => {
+    wipeCounters();
+    await runSilent(async () => { record(500, "silent-probe"); });
+    expect(getOverview().total_requests).toBe(0);
+  });
+
+  it("并发：静默作用域不泄漏到其它异步链", async () => {
+    wipeCounters();
+    const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+    await Promise.all([
+      runSilent(async () => { await sleep(20); record(500, "silent-late"); }),
+      (async () => { await sleep(5); record(200, "real-user"); })(),
+    ]);
+    // 只有真实请求那条记账；静默那条（更晚结束）不算
+    expect(getOverview().total_requests).toBe(1);
+    expect(getOverview().success_count).toBe(1);
   });
 });
 

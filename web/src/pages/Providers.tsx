@@ -1,14 +1,15 @@
 import { useApp } from '@/ThemeProvider'
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   AlertCircle, ArrowLeft, Ban, CheckCircle, ChevronRight, Layers, MoreHorizontal,
-  Clock, PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle, Zap,
+  Clock, FlaskConical, PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, X, XCircle, Zap,
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import GrowthCenter from '@/components/GrowthCenter'
 import OAuthLogin from '@/components/OAuthLogin'
 import { PageHeader } from '@/components/PageHeader'
 import ModelManager from '@/components/ModelManager'
+import TemplateToggle from '@/components/TemplateToggle'
 import { api } from '@/lib/api'
 import {
   filterInstances, filterTemplateSummaries, isInstanceConfigured,
@@ -278,7 +279,7 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe, test }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
@@ -286,7 +287,8 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
   onToggle: () => void
   onDelete: () => void
   onUnban?: () => void
-  probe?: { ok: boolean; count?: number; error?: string }
+  probe?: { ok: boolean; count?: number; error?: string; elapsedMs?: number }
+  test?: { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }
 }) {
   const { t } = useApp()
   const stats = instance.stats
@@ -309,7 +311,19 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
                   probe.ok ? 'bg-emerald-900/40 text-emerald-300' : 'bg-red-900/40 text-red-300'
                 }`}
               >
-                {probe.ok ? `✓ ${probe.count ?? 0}` : '✗'}
+                {probe.ok ? `✓ ${probe.count ?? 0}` : '✗'}{typeof probe.elapsedMs === 'number' ? ` · ${probe.elapsedMs}ms` : ''}
+              </span>
+            )}
+            {test && (
+              <span
+                title={test.ok
+                  ? `${test.model} · HTTP ${test.status} · ${test.elapsedMs}ms\n${test.content || t('（空回复）')}`
+                  : `${test.model || t('未选模型')}${test.status ? ` · HTTP ${test.status}` : ''}\n${test.error || t('测试失败')}`}
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                  test.ok ? 'bg-sky-900/40 text-sky-300' : 'bg-red-900/40 text-red-300'
+                }`}
+              >
+                {test.ok ? `测试 ✓ ${test.elapsedMs}ms` : '测试 ✗'}
               </span>
             )}
           </div>
@@ -392,8 +406,13 @@ export default function Providers() {
   }
   const [modelMgr, setModelMgr] = useState<InstanceInfo | null>(null)
   /** 批量探测结果：instanceId -> { ok, count?, error? } */
-  const [batchProbe, setBatchProbe] = useState<Record<string, { ok: boolean; count?: number; error?: string }> | null>(null)
-  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchProbe, setBatchProbe] = useState<Record<string, { ok: boolean; count?: number; error?: string; elapsedMs?: number }> | null>(null)
+  /** 一键测试示例（真实对话）结果：成功 / HTTP / 耗时 / 回复摘要 */
+  const [batchTest, setBatchTest] = useState<Record<string, { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }> | null>(null)
+  const [batchBusy, setBatchBusy] = useState<false | 'probe' | 'test'>(false)
+  /** 流式进度：边测边出结果，不阻塞成一片空白 */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
   const [adding, setAdding] = useState(false)
   const [addTemplate, setAddTemplate] = useState('')
   const [newDraft, setNewDraft] = useState<Record<string, any>>({ name: '', proxy: '', apiKey: '', enabled: false })
@@ -437,23 +456,75 @@ export default function Providers() {
     [activeSummary, activeTemplateInfo, instanceQuery, instanceFilter],
   )
 
-  /** 批量探测该模板下所有实例：一次点完，看哪些实例可用 */
+  /** 批量探测该模板下所有实例（模型清单）：流式逐条回，测一个显示一个 */
   const runBatchProbe = async () => {
     const tplName = activeTemplateInfo?.name
-    if (!tplName) return
-    setBatchBusy(true)
+    if (!tplName || batchBusy) return
+    const ac = new AbortController()
+    abortRef.current = ac
+    setBatchBusy('probe')
+    setBatchProbe({})
+    setProgress(null)
+    setMsg('')
     try {
-      const d = await api.probeAllModels(tplName)
-      const next: Record<string, { ok: boolean; count?: number; error?: string }> = {}
-      for (const [id, r] of Object.entries(d.results ?? {})) {
-        next[id] = { ok: r.ok, count: r.count, error: r.error }
-      }
-      setBatchProbe(next)
-      setMsg(`批量测试完成：${d.reachable}/${d.total} 个实例可用`)
+      await api.probeAllModelsStream(tplName, ev => {
+        if (ev.type === 'start') {
+          setProgress({ done: 0, total: Number(ev.total) || 0 })
+        } else if (ev.type === 'result') {
+          setBatchProbe(prev => ({ ...(prev ?? {}), [String(ev.instanceId)]: { ok: !!ev.ok, count: ev.count, error: ev.error, elapsedMs: ev.elapsedMs } }))
+          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
+        } else if (ev.type === 'done') {
+          setMsg(`模型清单探测完成：${ev.reachable}/${ev.total} 个实例可达`)
+        } else if (ev.type === 'error') {
+          setMsg(`批量测试失败：${ev.error}`)
+        }
+      }, ac.signal)
     } catch (e: unknown) {
-      setMsg(`批量测试失败：${e instanceof Error ? e.message : String(e)}`)
+      const name = (e as { name?: string })?.name
+      setMsg(name === 'AbortError' ? '已停止（已出的结果保留）' : `批量测试失败：${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setBatchBusy(false)
+      setProgress(null)
+      abortRef.current = null
+    }
+  }
+
+  /**
+   * 一键测试示例：对模板下每个启用实例**真跑一次对话**（不只是问 /models 列清单）。
+   * 流式返回，测一个显示一个；silent 不记统计、不触发冷却。
+   */
+  const runBatchTest = async () => {
+    const tplName = activeTemplateInfo?.name
+    if (!tplName || batchBusy) return
+    const ac = new AbortController()
+    abortRef.current = ac
+    setBatchBusy('test')
+    setBatchTest({})
+    setProgress(null)
+    setMsg('')
+    try {
+      await api.testAllModelsStream({ template: tplName, prompt: cfg?.testPrompt ?? '请只回复：OK', onlyEnabled: (activeSummary?.enabled.length ?? 0) > 0 }, ev => {
+        if (ev.type === 'start') {
+          setProgress({ done: 0, total: Number(ev.total) || 0 })
+        } else if (ev.type === 'result') {
+          setBatchTest(prev => ({ ...(prev ?? {}), [String(ev.instanceId)]: {
+            ok: !!ev.ok, status: Number(ev.status) || 0, elapsedMs: Number(ev.elapsedMs) || 0,
+            model: String(ev.model ?? ''), content: String(ev.content ?? ''), error: String(ev.error ?? ''),
+          } }))
+          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
+        } else if (ev.type === 'done') {
+          setMsg(`测试示例完成：${ev.ok}/${ev.total} 个实例可用`)
+        } else if (ev.type === 'error') {
+          setMsg(`测试示例失败：${ev.error}`)
+        }
+      }, ac.signal)
+    } catch (e: unknown) {
+      const name = (e as { name?: string })?.name
+      setMsg(name === 'AbortError' ? '已停止（已出的结果保留）' : `测试示例失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBatchBusy(false)
+      setProgress(null)
+      abortRef.current = null
     }
   }
 
@@ -581,6 +652,12 @@ export default function Providers() {
             hint={t('实例独立配置代理与密钥；开关立即生效。')}
             actions={
               <>
+                <TemplateToggle
+                  template={activeTemplateInfo.name}
+                  total={activeSummary.instances.length}
+                  enabled={activeSummary.enabled.length}
+                  onDone={m => { setMsg(m); load() }}
+                />
                 <button onClick={load} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
                   <RefreshCw className="h-4 w-4" />{t('刷新')}</button>
                 <button
@@ -590,10 +667,29 @@ export default function Providers() {
                   <Radar className="h-4 w-4" />{t('模型清单')}</button>
                 <button
                   onClick={runBatchProbe}
-                  disabled={batchBusy || !activeSummary.instances.length}
+                  disabled={!!batchBusy || !activeSummary.instances.length}
                   className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700 disabled:opacity-50"
+                  title={t('探测每个实例的上游 /models，看模型数 + 耗时')}
                 >
-                  <Zap className="h-4 w-4" />{batchBusy ? t('测试中…') : t('一键测试')}</button>
+                  <Zap className="h-4 w-4" />{batchBusy === 'probe'
+                    ? (progress ? `${t('探测中')} ${progress.done}/${progress.total}` : t('探测中…'))
+                    : t('一键测试')}</button>
+                <button
+                  onClick={runBatchTest}
+                  disabled={!!batchBusy || !activeSummary.instances.length}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-600 disabled:opacity-50"
+                  title={t('对每个启用实例真跑一次对话（走真实链路，不记统计、不触发冷却）')}
+                >
+                  <FlaskConical className="h-4 w-4" />{batchBusy === 'test'
+                    ? (progress ? `${t('测试中')} ${progress.done}/${progress.total}` : t('测试中…'))
+                    : t('一键测试示例')}</button>
+                {batchBusy && (
+                  <button
+                    onClick={() => abortRef.current?.abort()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-red-300 transition hover:bg-red-900/40"
+                  >
+                    <X className="h-4 w-4" />{t('停止')}</button>
+                )}
                 <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
                   <Plus className="h-4 w-4" />{t('实例')}</button>
                 <button onClick={() => {
@@ -664,6 +760,7 @@ export default function Providers() {
                 onDelete={() => remove(instance)}
                 onUnban={instance.banned || instance.health?.banned ? () => unbanInstance(instance.id) : undefined}
                 probe={batchProbe?.[instance.id]}
+                test={batchTest?.[instance.id]}
               />
             ))}
           </div>

@@ -6,7 +6,7 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { projectRoot, normalizeStatsConfig, loadConfig, assertInstancesSurvived, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, readConfigFile, writeConfigFile, configPath } from "./config.ts";
 import type { AppConfig } from "./config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, configureMonitor, getLogIoFailures } from "./monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, configureStats, configureLogLevel, getLogLevel, readLogTail, clearLogs, setLogPath, logSystem, configureMonitor, getLogIoFailures } from "./monitor.ts";
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
@@ -343,6 +343,42 @@ export function createServer(cfg: AppConfig) {
   };
 
   /**
+   * 面板「一键测试示例（搜索）」：只打指定实例，不走选路、不记统计。
+   * 面板拿它来逐条显示「这个搜索供应商/出口现在还能不能出结果」。
+   */
+  const searchProbeOne = async (inst: any, query: string) => {
+    const provider = getSearchProvider(inst.template);
+    if (!provider) return { ok: false, elapsedMs: 0, error: `未知搜索供应商：${inst.template}` };
+    const t0 = performance.now();
+    // 单个实例最多等 20s：一个挂死的上游不能把整批测试拖成「永远在测」
+    const TIMEOUT_MS = 20000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const out = await Promise.race([
+        provider.search(query, 5, {
+          egress: searchEgressFor(inst),
+          apiKey: searchKeyFor(inst),
+          extra: { ...(inst as Record<string, unknown>) },
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`搜索超时（${TIMEOUT_MS / 1000}s）`)), TIMEOUT_MS);
+        }),
+      ]);
+      return {
+        ok: true,
+        hits: out.results?.length ?? 0,
+        totalResults: out.totalResults,
+        answer: out.answer ?? null,
+        elapsedMs: Math.round(performance.now() - t0),
+      };
+    } catch (e: any) {
+      return { ok: false, elapsedMs: Math.round(performance.now() - t0), error: String(e?.message ?? e).slice(0, 200) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  /**
    * MCP 工具：单工具 + 渐进式「先查用法，再搜索」（方案 4）。
    *
    * tools/list 只暴露一个 search 工具，描述里列出全部供应商名（模型用前就知道有哪些供应商）。
@@ -468,6 +504,7 @@ export function createServer(cfg: AppConfig) {
         randToken,
         mcpTools,
         authed,
+        searchProbe: searchProbeOne,
       });
       if (panel) return panel;
 

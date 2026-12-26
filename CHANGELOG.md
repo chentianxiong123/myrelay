@@ -2,6 +2,33 @@
 
 本项目变更日志。日期格式 YYYY-MM-DD，按日期倒序。
 
+## 2026-12-26
+
+- **feat(panel)**：供应商页 / 搜索供应商页的模板详情页加「整体启停」开关（复用 `POST /api/provider/toggle`，
+  启停该模板下全部实例、写 `config.json` 后热生效）。搜索供应商同样适用，之前只有设置页一个入口。
+  README 与 `docs/search-providers.md` 补上这块说明（此前功能存在但零文档）。
+- **fix(web, proxies)**：单个池「测试连接」的延迟一直显示不出来（后端返回 `latencyMs`，前端读的是 `elapsedMs`，
+  `api.ts` 的类型声明也跟着错）。顺带显示真实出口 IP。
+- **feat(web, proxies)**：一键测速后自动按延迟排序（可达的升序在前）+ 标记「最快」池，结果消息里直接报最快池与延迟。
+- **fix(web, ModelManager)**：「本机直连（IPv4 / IPv6 / 自动）」三个选项此前**完全等价**——出口解析对 `local:*`
+  一律返回 `undefined`，IP 族根本没往下传。现在 `ipFamily` 透传到 `/api/models/probe` → `fetchVia` 直连钉扎；
+  直连分支也不再绕过 `fetchVia` 走裸 `fetch`。
+- **fix(web, ModelManager)**：探测上游后不再自动勾选全部模型（原来点一次「探测」等于把上游所有模型默默塞进
+  模板清单，保存时才一次性加几百个）。改为提示「新增 N / 模板已有 M」，要全加用「全选上游」。
+- **feat(probe)**：`probeUpstream` 返回 `elapsedMs`；「一键测试」在实例行显示耗时，消息里报最快实例。
+- **feat(web, ModelManager)**：模型测试支持「连测 3 次」，显示最快 / 平均延迟。
+- **feat(panel)**：批量测试 / 测速全部改成 **SSE 流式**逐条返回（`/api/models/probe-all`、`/api/models/test-all`、
+  `/api/search/test-all`、`/api/proxy-pool/test-all` 均支持 `stream:true`），前端边测边显示、带 `3/12` 进度、可「停止」。
+  之前是一次性 `json()` 返回：27 个池 / 30 个实例要跑几十秒，界面只有一个「测速中…」，看着像卡死。
+- **feat(panel)**：新增「一键测试示例」：供应商页对模板下每个启用实例**真跑一次对话**
+  （`/api/models/test-all`，走真实链路但 silent，不记统计/不触发冷却），行内显示 `测试 ✓ 1.2s` 与回复摘要；
+  搜索供应商页对每个启用实例**真搜一次**（`/api/search/test-all`，query=myrelay），显示命中数 + 耗时。
+  之前只有「探测 /models」——只能证明列表接口通，不能证明模型真能用。
+- **test**：新增 `test/panel-stream.test.ts`（SSE 协议、并发限流、模型选取）。
+- **fix(monitor)**：`setSilentRecord` 的全局布尔改成 `runSilent` 异步作用域（AsyncLocalStorage）。
+  批量测试是并发的，全局开关会被先结束的那条测试提前关掉 —— 剩下的测试反而把 4xx 记进监控，
+  同时测试进行中的真实用户请求会被吞掉。现在两边都不会错。
+
 ## 2026-12-16
 
 - **chore(维护)**：补 `scripts/` 运维脚本（9 个）、`docs/DEPLOYMENT.md` / `docs/DEPLOYMENT_DOCKER.md`、

@@ -5,6 +5,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot, normalizeLogLevel, normalizeMonitorConfig, DEFAULT_MONITOR_CONFIG } from "./config.ts";
 import type { StatsConfig, LogLevel, MonitorConfig } from "./config.ts";
 
@@ -177,12 +178,27 @@ function ensureDir(): void {
 
 
 /** 记一次请求。provider = 供应商(模板)名；instanceId = 具体实例 id（可选，用于实例级红绿灯）。 */
-/** 静默记账开关：面板「测试模型」调用期间置 true，record 不写入任何统计（避免测试污染监控） */
-let silentRecord = false;
-export function setSilentRecord(v: boolean): void { silentRecord = v; }
+/**
+ * 「静默记账」作用域：面板测试示例期间的 record() 不写统计（避免测试污染监控）。
+ *
+ * 为什么用 AsyncLocalStorage 而不是一个全局布尔：批量测试是并发的，全局开关会被
+ * 先结束的那条测试提前关掉，后面的测试反而把 4xx 记进统计；反过来，测试进行中
+ * 的真实用户请求也会被吞掉。作用域版两边都不会错。
+ */
+const silentCtx = new AsyncLocalStorage<boolean>();
+
+/** 在「不记统计」的作用域里跑 fn（fn 内部及其下游的 record() 全部静默） */
+export function runSilent<T>(fn: () => Promise<T>): Promise<T> {
+  return silentCtx.run(true, fn);
+}
+
+/** 当前是否处在静默作用域内（测试用） */
+export function isSilent(): boolean {
+  return silentCtx.getStore() === true;
+}
 
 export function record(status: number, provider: string, error?: string, instanceId?: string): void {
-  if (silentRecord) return;
+  if (silentCtx.getStore() === true) return;
   const failed = status !== 200;
   overview.total_requests++;
   if (failed) overview.error_count++; else overview.success_count++;

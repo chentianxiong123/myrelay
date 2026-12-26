@@ -18,6 +18,48 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
   return res.json()
 }
 
+/**
+ * 流式 POST（SSE）：批量测试/测速逐条回，前端能边测边显示。
+ * 用 fetch + ReadableStream 而不是 EventSource（后者只能 GET，带不了 body）。
+ * 服务端约定：`data: {...}\n\n`，结束标记 `data: [DONE]`。
+ */
+async function postSSE(
+  path: string,
+  body: unknown,
+  onEvent: (ev: Record<string, any>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+  if (!res.body) throw new Error('stream unavailable')
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += dec.decode(value, { stream: true })
+    let idx = buf.indexOf('\n\n')
+    while (idx >= 0) {
+      const chunk = buf.slice(0, idx)
+      buf = buf.slice(idx + 2)
+      for (const line of chunk.split('\n')) {
+        const s = line.trim()
+        if (!s.startsWith('data:')) continue
+        const payload = s.slice(5).trim()
+        if (payload === '[DONE]') return
+        try { onEvent(JSON.parse(payload)) } catch { /* 坏行直接跳过，不让它打断整批 */ }
+      }
+      idx = buf.indexOf('\n\n')
+    }
+  }
+}
+
 export const api = {
   getStats: () => fetchJSON<StatsSummary>('/api/stats/summary'),
   getBlocks: () => fetchJSON<StatusBlocksResponse>('/api/stats/blocks'),
@@ -49,13 +91,31 @@ export const api = {
   /** 完整重启：退出进程，由 Supervisor / 启动脚本拉起 */
   restartServer: () =>
     postJSON<{ ok: boolean; note: string }>('/api/server/restart', {}),
-  probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string; proxyUrl?: string }) =>
-    postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean }>(
+  probeModels: (instanceId: string, creds?: { apiKey?: string; accountId?: string; proxyUrl?: string; ipFamily?: string }) =>
+    postJSON<{ ok: boolean; url: string; count?: number; models?: string[]; error?: string; status?: number; unsupported?: boolean; elapsedMs?: number }>(
       '/api/models/probe', { instanceId, ...(creds ?? {}) }),
   /** 批量探测某模板下所有实例（template 空 = 全部实例） */
   probeAllModels: (template?: string) =>
-    postJSON<{ ok: boolean; total: number; reachable: number; results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean }> }>(
+    postJSON<{ ok: boolean; total: number; reachable: number; results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean; elapsedMs?: number }> }>(
       '/api/models/probe-all', { template: template ?? '' }),
+  /** 批量探测（流式）：逐条回调，界面能边测边显示 */
+  probeAllModelsStream: (template: string | undefined, onEvent: (ev: Record<string, any>) => void, signal?: AbortSignal) =>
+    postSSE('/api/models/probe-all', { template: template ?? '', stream: true }, onEvent, signal),
+  /**
+   * 一键测试示例（流式）：对模板下实例真跑一次对话。
+   * 走真实链路但 silent：不记统计、不触发冷却。
+   */
+  testAllModelsStream: (
+    opts: { template?: string; instanceId?: string; model?: string; prompt?: string; maxTokens?: number; onlyEnabled?: boolean; concurrency?: number },
+    onEvent: (ev: Record<string, any>) => void,
+    signal?: AbortSignal,
+  ) => postSSE('/api/models/test-all', { ...opts, stream: true }, onEvent, signal),
+  /** 一键测试示例（搜索，流式）：每个实例真跑一次搜索，回命中数 + 耗时 */
+  searchTestAllStream: (
+    opts: { template: string; query?: string; onlyEnabled?: boolean },
+    onEvent: (ev: Record<string, any>) => void,
+    signal?: AbortSignal,
+  ) => postSSE('/api/search/test-all', { ...opts, stream: true }, onEvent, signal),
   saveTemplateModels: (template: string, models: string[]) =>
     postJSON<{ ok: boolean; template: string; count: number; added?: number; removed?: number; note: string }>('/api/template/models', { template, models }),
   getTestPrompt: () => fetchJSON<{ prompt: string }>('/api/test-prompt'),
@@ -92,11 +152,15 @@ export const api = {
     fetchJSON<{ mode: string; path: string; url: string; controller: string; secret: string; host: string; prefix: string; overwrite: boolean }>('/api/proxy-pool/sync-mihomo'),
   deleteProxyPool: (name: string) =>
     postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
+  /** 单个池测速：后端返回真实出口 IP + 延迟（走 testProxy，字段是 latencyMs） */
   testProxyPool: (proxyUrl: string, type?: string) =>
-    postJSON<{ ok: boolean; elapsedMs?: number; error?: string; ip?: string }>('/api/proxy-pool/test', { proxyUrl, type }),
+    postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/proxy-pool/test', { proxyUrl, type }),
   /** 一键测全部池：只问通不通（后端 204 轻量探针，不拉 IP 回显） */
   testAllPools: () =>
     postJSON<{ ok: boolean; total: number; reachable: number; results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> }>('/api/proxy-pool/test-all', {}),
+  /** 一键测全部池（流式）：只问通不通（后端 204 轻量探针，不拉 IP 回显） */
+  testAllPoolsStream: (onEvent: (ev: Record<string, any>) => void, signal?: AbortSignal) =>
+    postSSE('/api/proxy-pool/test-all', { stream: true }, onEvent, signal),
   /** 把某个池应用到所选模板的实例（UI 操作，代替逐实例改配置） */
   applyProxyPool: (pool: string, templates: string[]) =>
     postJSON<{ ok: boolean; pool: string; applied: number }>('/api/proxy-pool/apply', { pool, templates }),

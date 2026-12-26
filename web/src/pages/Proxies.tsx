@@ -1,5 +1,5 @@
 import { useApp } from '@/ThemeProvider'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
@@ -12,7 +12,12 @@ export default function ProxiesPage() {
   const [pools, setPools] = useState<Record<string, Pool>>({})
   const [poolNames, setPoolNames] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
-  const [testRes, setTestRes] = useState<Record<string, { elapsedMs?: number; error?: string; ok?: boolean }>>({})
+  const [testRes, setTestRes] = useState<Record<string, { latencyMs?: number; ip?: string; error?: string; ok?: boolean }>>({})
+  /** 测速结果按延迟排序（默认按池名，保留用户配置顺序） */
+  const [sortByLatency, setSortByLatency] = useState(false)
+  /** 一键测速进度（流式逐条回，边测边显示） */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
 
   // 新建/编辑弹窗
   const [showForm, setShowForm] = useState(false)
@@ -175,35 +180,69 @@ export default function ProxiesPage() {
     }
     setBusy(name)
     try {
+      // 后端 /api/proxy-pool/test 走的是 testProxy：返回真实出口 IP + latencyMs
       const d = await api.testProxyPool(p.proxyUrl, p.type)
       setTestRes(t => ({ ...t, [name]: d }))
     } catch (e: any) {
-      setTestRes(t => ({ ...t, [name]: { error: e.message } }))
+      setTestRes(t => ({ ...t, [name]: { ok: false, error: e.message } }))
     } finally {
       setBusy(null)
     }
   }
 
-  // 一键测全部：只问通不通（后端走 204 轻量探针，不拉 IP 回显，省流量）
+  // 一键测速：流式逐条回（后端串行探，但一条通一条推），边测边出结果，不阻塞成一片空白
   const testAll = async () => {
+    const ac = new AbortController()
+    abortRef.current = ac
     setBusy('__all__')
     setMsg('')
+    setTestRes({})
+    setProgress(null)
+    let reachable = 0
     try {
-      const d = await api.testAllPools()
-      const next: Record<string, { elapsedMs?: number; error?: string; ok?: boolean }> = {}
-      for (const [n, r] of Object.entries(d.results ?? {})) {
-        next[n] = r.ok
-          ? { ok: true, elapsedMs: r.latencyMs }
-          : { ok: false, error: r.error ?? '不通' }
-      }
-      setTestRes(next)
-      setMsg(`测速完成：${d.reachable}/${d.total} 个池可达`)
+      await api.testAllPoolsStream(ev => {
+        if (ev.type === 'start') {
+          setProgress({ done: 0, total: Number(ev.total) || 0 })
+        } else if (ev.type === 'result') {
+          const name = String(ev.name)
+          setTestRes(t => ({ ...t, [name]: ev.ok ? { ok: true, latencyMs: ev.latencyMs } : { ok: false, error: ev.error ?? '不通' } }))
+          if (ev.ok) reachable++
+          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
+        } else if (ev.type === 'done') {
+          setMsg(`测速完成：${ev.reachable ?? reachable}/${ev.total} 个池可达`)
+          setSortByLatency(true)
+        } else if (ev.type === 'error') {
+          setMsg(`测速失败：${ev.error}`)
+        }
+      }, ac.signal)
     } catch (e: unknown) {
-      setMsg(`测速失败：${e instanceof Error ? e.message : String(e)}`)
+      const name = (e as { name?: string })?.name
+      setMsg(name === 'AbortError' ? '测速已取消（已出的结果保留）' : `测速失败：${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setBusy(null)
+      setProgress(null)
+      abortRef.current = null
     }
   }
+
+  /** 延迟排序：可达的按 ms 升序在前，不达/未测的沉底（默认保持配置顺序） */
+  const shownNames = useMemo(() => {
+    if (!sortByLatency) return poolNames
+    const rank = (n: string) => {
+      const r = testRes[n]
+      if (!r || r.ok !== true || typeof r.latencyMs !== 'number') return Number.POSITIVE_INFINITY
+      return r.latencyMs
+    }
+    return [...poolNames].sort((a, b) => rank(a) - rank(b))
+  }, [sortByLatency, poolNames, testRes])
+
+  const fastestName = useMemo(() => {
+    let best: { name: string; ms: number } | null = null
+    for (const [n, r] of Object.entries(testRes)) {
+      if (r.ok === true && typeof r.latencyMs === 'number' && (!best || r.latencyMs < best.ms)) best = { name: n, ms: r.latencyMs }
+    }
+    return best
+  }, [testRes])
 
   return (
     <div className="h-full overflow-y-auto">
@@ -219,12 +258,32 @@ export default function ProxiesPage() {
                 disabled={busy !== null || !poolNames.length}
                 className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
               >
-                <Zap className="h-3.5 w-3.5" />{busy === '__all__' ? t('测速中…') : t('一键测速')}</button>
+                <Zap className="h-3.5 w-3.5" />{busy === '__all__'
+                  ? (progress ? `${t('测速中')} ${progress.done}/${progress.total}` : t('测速中…'))
+                  : t('一键测速')}</button>
+              {busy === '__all__' && (
+                <button
+                  onClick={() => abortRef.current?.abort()}
+                  className="inline-flex items-center gap-1.5 rounded border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-900/40"
+                >
+                  <X className="h-3.5 w-3.5" />{t('停止')}</button>
+              )}
               <button
                 onClick={() => setShowSettings(true)}
                 className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
               >
                 <Settings className="h-3.5 w-3.5" />{t('高级')}</button>
+              <button
+                onClick={() => setSortByLatency(v => !v)}
+                disabled={!Object.keys(testRes).length}
+                title={t('按测速结果排序：可达的按延迟升序在前')}
+                className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs disabled:opacity-50 ${
+                  sortByLatency
+                    ? 'border-emerald-700 bg-emerald-900/30 text-emerald-300'
+                    : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
+                }`}
+              >
+                <ChevronDown className="h-3.5 w-3.5" />{t('按延迟排序')}</button>
               <button
                 onClick={() => {
                   setEditing(null)
@@ -252,7 +311,7 @@ export default function ProxiesPage() {
           <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">{t('还没有代理池。点击「新建池」创建，或在「高级」中批量导入。')}</div>
         ) : (
           <div className="space-y-2">
-            {poolNames.map(name => {
+            {shownNames.map(name => {
               const p = pools[name]
               const tr = testRes[name]
               return (
@@ -260,6 +319,10 @@ export default function ProxiesPage() {
                   <div className="flex items-center gap-3 px-4 py-3">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${p?.isActive === false ? 'bg-gray-600' : 'bg-emerald-400'}`} />
                     <span className="font-medium text-gray-100">{name}</span>
+                    {fastestName?.name === name && (
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300" title={t('测速最快')}>
+                        {t('最快')} {fastestName.ms}ms</span>
+                    )}
                     <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">
                       {p?.type === 'socks5' ? 'socks5' : 'http'}
                     </span>
@@ -306,7 +369,10 @@ export default function ProxiesPage() {
                       ) : tr.error ? (
                         <span className="text-red-400">{t('测试失败：')}{tr.error}</span>
                       ) : (
-                        <span className="text-emerald-400">{t('通 ·')}{tr.elapsedMs}ms</span>
+                        <span className="text-emerald-400">
+                          {t('通 ·')}{typeof tr.latencyMs === 'number' ? `${tr.latencyMs}ms` : '—'}
+                          {tr.ip ? <span className="ml-2 font-mono text-gray-500">{tr.ip}</span> : null}
+                        </span>
                       )}
                     </div>
                   )}

@@ -1,14 +1,15 @@
 import { useApp } from '@/ThemeProvider'
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
-  AlertCircle, ArrowLeft, CheckCircle, ChevronRight, Layers, MoreHorizontal,
-  PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, XCircle,
+  AlertCircle, ArrowLeft, CheckCircle, ChevronRight, FlaskConical, Layers, MoreHorizontal,
+  PauseCircle, Pencil, Plus, Radar, RefreshCw, Search, Server, Trash2, X, XCircle,
 } from 'lucide-react'
 import { Dialog } from '@/components/ui/dialog'
 import GrowthCenter from '@/components/GrowthCenter'
 import OAuthLogin from '@/components/OAuthLogin'
 import { PageHeader } from '@/components/PageHeader'
 import ModelManager from '@/components/ModelManager'
+import TemplateToggle from '@/components/TemplateToggle'
 import { api } from '@/lib/api'
 import {
   filterInstances, filterTemplateSummaries, isInstanceConfigured,
@@ -268,7 +269,7 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, onDelete }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, onDelete, test }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
@@ -276,6 +277,7 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, 
   onToggle: () => void
   onModels: () => void
   onDelete: () => void
+  test?: { ok: boolean; hits?: number; totalResults?: number | null; elapsedMs: number; error?: string }
 }) {
   const { t } = useApp()
   const models = openModelCount(instance, template)
@@ -293,6 +295,18 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onModels, 
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate text-sm font-medium text-gray-100">{instance.name || instance.id}</span>
             <StatusPill instance={instance} template={template} />
+            {test && (
+              <span
+                title={test.ok
+                  ? `${t('命中')} ${test.hits ?? 0}${test.totalResults ? ` / ${test.totalResults}` : ''} · ${test.elapsedMs}ms`
+                  : `${test.elapsedMs}ms\n${test.error || t('搜索失败')}`}
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                  test.ok ? 'bg-sky-900/40 text-sky-300' : 'bg-red-900/40 text-red-300'
+                }`}
+              >
+                {test.ok ? `测试 ✓ ${test.hits ?? 0} · ${test.elapsedMs}ms` : '测试 ✗'}
+              </span>
+            )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
             <span className="max-w-40 truncate font-mono" title={instance.proxy || t('直连')}>{instance.proxy || t('直连')}</span>
@@ -366,6 +380,11 @@ export default function SearchPage() {
   const [newDraft, setNewDraft] = useState<Record<string, any>>({ name: '', proxy: '', apiKey: '', enabled: false })
   const [pendingToggle, setPendingToggle] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
+  /** 一键测试示例（搜索）：逐实例真跑一次搜索，流式回命中数 + 耗时 */
+  const [batchTest, setBatchTest] = useState<Record<string, { ok: boolean; hits?: number; totalResults?: number | null; elapsedMs: number; error?: string }> | null>(null)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
   // 命名代理池（供实例选择引用）
   const [poolNames, setPoolNames] = useState<string[]>([])
   const [pools, setPools] = useState<Record<string, { proxyUrl: string; isActive: boolean; }>>({})
@@ -473,6 +492,44 @@ export default function SearchPage() {
     }
   }
 
+  /**
+   * 一键测试示例：每个启用实例真跑一次搜索（走真实出口 + key），流式逐条回。
+   * 搜索供应商没有 /models 清单，所以「测试」= 真搜一把、看命中数。
+   */
+  const runBatchTest = async () => {
+    const tplName = activeTemplateInfo?.name
+    if (!tplName || batchBusy) return
+    const ac = new AbortController()
+    abortRef.current = ac
+    setBatchBusy(true)
+    setBatchTest({})
+    setProgress(null)
+    setMsg('')
+    try {
+      await api.searchTestAllStream({ template: tplName, query: 'myrelay', onlyEnabled: (activeSummary?.enabled.length ?? 0) > 0 }, ev => {
+        if (ev.type === 'start') {
+          setProgress({ done: 0, total: Number(ev.total) || 0 })
+        } else if (ev.type === 'result') {
+          setBatchTest(prev => ({ ...(prev ?? {}), [String(ev.instanceId)]: {
+            ok: !!ev.ok, hits: ev.hits, totalResults: ev.totalResults, elapsedMs: Number(ev.elapsedMs) || 0, error: ev.error,
+          } }))
+          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
+        } else if (ev.type === 'done') {
+          setMsg(`测试示例完成：${ev.ok}/${ev.total} 个实例能出结果`)
+        } else if (ev.type === 'error') {
+          setMsg(`测试示例失败：${ev.error}`)
+        }
+      }, ac.signal)
+    } catch (e: unknown) {
+      const name = (e as { name?: string })?.name
+      setMsg(name === 'AbortError' ? '已停止（已出的结果保留）' : `测试示例失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBatchBusy(false)
+      setProgress(null)
+      abortRef.current = null
+    }
+  }
+
   const openAdd = (template?: string) => {
     const name = template ?? activeTemplate ?? summaries[0]?.template.name ?? ''
     if (!name) return
@@ -518,8 +575,30 @@ export default function SearchPage() {
             hint={t('实例独立配置代理与密钥；开关立即生效。')}
             actions={
               <>
+                <TemplateToggle
+                  template={activeTemplateInfo.name}
+                  total={activeSummary.instances.length}
+                  enabled={activeSummary.enabled.length}
+                  onDone={m => { setMsg(m); load() }}
+                />
                 <button onClick={load} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
                   <RefreshCw className="h-4 w-4" />{t('刷新')}</button>
+                <button
+                  onClick={runBatchTest}
+                  disabled={batchBusy || !activeSummary.instances.length}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-600 disabled:opacity-50"
+                  title={t('对每个启用实例真搜一次（query=myrelay），看命中数 + 耗时；没有启用的实例就测全部')}
+                >
+                  <FlaskConical className="h-4 w-4" />{batchBusy
+                    ? (progress ? `${t('测试中')} ${progress.done}/${progress.total}` : t('测试中…'))
+                    : t('一键测试示例')}</button>
+                {batchBusy && (
+                  <button
+                    onClick={() => abortRef.current?.abort()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-red-300 transition hover:bg-red-900/40"
+                  >
+                    <X className="h-4 w-4" />{t('停止')}</button>
+                )}
                 <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
                   <Plus className="h-4 w-4" />{t('实例')}</button>
               </>
@@ -579,6 +658,7 @@ export default function SearchPage() {
                 onToggle={() => toggleInstance(instance, instance.enabled !== true)}
                 onModels={() => setModelMgr(instance)}
                 onDelete={() => remove(instance)}
+                test={batchTest?.[instance.id]}
               />
             ))}
           </div>

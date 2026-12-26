@@ -25,7 +25,7 @@ import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, setSilentRecord, setLogPath, logSystem, getMonitorConfig } from "../monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, logSystem, getMonitorConfig } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
 import { checkUpgrade } from "../upgrade.ts";
 import { probeUpstream } from "../probe.ts";
@@ -113,6 +113,132 @@ export function countDistinctModels(models: { id: string; owned_by: string }[]):
  * 所以必须是 **getter** 而不是快照 —— 否则 config.json 被外部改动后热重载了，
  * 面板读到的还是旧配置。
  */
+/**
+ * SSE 流式返回：每完成一项立刻推一条，前端逐条渲染。
+ *
+ * 为什么必须有：27 个代理池、30+ 个实例的批量探测/测速要跑几十秒，
+ * 一次性 `json()` 返回 = 界面长时间只有「测速中…」，看着像卡死。
+ */
+export function sseStream(run: (emit: (obj: unknown) => void) => Promise<void>): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      let closed = false;
+      const emit = (obj: unknown) => {
+        if (closed) return;
+        try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { closed = true; }
+      };
+      try {
+        await run(emit);
+      } catch (e) {
+        emit({ type: "error", error: String((e as Error)?.message ?? e).slice(0, 300) });
+      } finally {
+        if (!closed) {
+          try { controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); } catch { /* 客户端已断开 */ }
+        }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+      connection: "keep-alive",
+    },
+  });
+}
+
+/** 固定并发跑一批任务：谁先完成先回调（不攒到最后一次性返回） */
+export async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
+  let cursor = 0;
+  const n = Math.max(1, Math.min(limit, items.length));
+  const workers = Array.from({ length: n }, async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      await task(item);
+    }
+  });
+  await Promise.all(workers);
+}
+
+/** 「测试示例」选哪个模型：显式指定优先，否则模板清单里第一个未被禁用的 */
+export function pickTestModel(tpl: any, inst: any, wanted?: string): string {
+  if (wanted) return String(wanted);
+  const disabled: string[] = inst.disabledModels ?? [];
+  const models: string[] = (tpl?.models ?? []).filter((m: string) => !disabled.includes(m));
+  return models[0] ?? "";
+}
+
+/**
+ * 面板「测试示例」：走真实转发链路跑一次对话，但**不记统计、不触发冷却**。
+ * 单实例测试与批量测试共用这一份解析逻辑（SSE / JSON 上游都得能吐正文）。
+ */
+async function runChatTest(
+  router: import("../router.ts").Router,
+  tpl: any,
+  inst: import("../config.ts").InstanceConfig,
+  model: string,
+  prompt: string,
+  maxTokens: number,
+): Promise<{ ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }> {
+  const bare = String(model ?? "").replace(/^[^/]+\//, "");
+  const full = `${inst.template}/${bare}`;
+  if (!bare) return { ok: false, status: 0, elapsedMs: 0, model: full, content: "", error: "没有可测的模型（模板模型清单为空）" };
+  const resolved = { template: tpl, instance: inst, model: bare, publicId: full };
+  const t0 = performance.now();
+  // 单个实例最多等 60s：挂死的上游不能把整批「一键测试示例」拖成永远在测
+  const TIMEOUT_MS = 60000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    let result: any;
+    result = await runSilent(async () => Promise.race([
+      router.chat(resolved as any, {
+        model: bare,
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: maxTokens,
+        stream: false,
+      } as any, undefined, undefined, { silent: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`超时（${TIMEOUT_MS / 1000}s）`)), TIMEOUT_MS);
+      }),
+    ]));
+    const elapsedMs = Math.round(performance.now() - t0);
+    let text = "";
+    if (result.body) {
+      try { text = await new Response(result.body).text(); } catch { text = ""; }
+    }
+    let content = "";
+    let error = "";
+    // 有些上游忽略 stream:false，仍返回 SSE —— 逐 data: 行解析，拼出正文
+    if (text.includes("data:")) {
+      for (const line of text.split("\n")) {
+        const t = line.trim();
+        if (!t.startsWith("data:")) continue;
+        const raw = t.slice(5).trim();
+        if (raw === "[DONE]") break;
+        try {
+          const d = JSON.parse(raw);
+          if (d.error) { error = typeof d.error === "string" ? d.error : (d.error.message ?? JSON.stringify(d.error)); continue; }
+          const piece = d.choices?.[0]?.delta?.content ?? d.choices?.[0]?.message?.content ?? d.choices?.[0]?.text ?? "";
+          if (piece) content += piece;
+        } catch { /* 非 JSON data 行忽略 */ }
+      }
+    } else {
+      try {
+        const data = JSON.parse(text);
+        if (data.error) error = typeof data.error === "string" ? data.error : (data.error.message ?? JSON.stringify(data.error));
+        else content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? text;
+      } catch { content = text; }
+    }
+    return { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000) };
+  } catch (e) {
+    return { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, content: "", error: String(e).slice(0, 300) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export interface PanelDeps {
   /** 当前生效的配置（热重载后是新对象） */
   cfg: () => AppConfig;
@@ -145,6 +271,14 @@ export interface PanelDeps {
   mcpTools: () => McpTool[];
   /** 网关鉴权 */
   authed: (req: Request, path: string) => boolean;
+  /**
+   * 单实例搜索探测（面板「搜索供应商 → 一键测试示例」用）：
+   * 直接打指定实例，不走选路、不记统计，返回命中数 + 耗时。
+   */
+  searchProbe?: (
+    instance: import("../config.ts").InstanceConfig,
+    query: string,
+  ) => Promise<{ ok: boolean; hits?: number; totalResults?: number | null; answer?: string | null; elapsedMs: number; error?: string }>;
 }
 
 /**
@@ -551,16 +685,33 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   // 池级操作（参考 9router 的 proxy-pool 模型）：save / import / delete / test。
   // 一个池 = 一条出口代理连接串。delete 时若被实例引用则 409 拒删（不静默回退）。
   if (req.method === "POST" && path === "/api/proxy-pool/test-all") {
+    let body: any = {};
+    try { body = await req.json(); } catch { /* 允许空 body：默认一次性返回 */ }
+    const wantStream = body?.stream === true;
     let raw: any;
     try { raw = readConfigFile(); } catch { return json(500, { error: "config unreadable" }); }
     const pools: Record<string, { proxyUrl: string }> = raw.proxyPools ?? {};
     const names = Object.keys(pools);
     // 串行探测：避免 27 个池并发把出口带宽打满，也避免互相干扰测出不准的延迟
     const results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> = {};
-    for (const n of names) {
+    const probeOne = async (n: string) => {
       const url = isLocalProxy(String(pools[n].proxyUrl ?? "")) ? "" : String(pools[n].proxyUrl ?? "").trim();
-      results[n] = await probeAlive(url);
+      const r = await probeAlive(url);
+      results[n] = r;
+      return r;
+    };
+
+    if (wantStream) {
+      return sseStream(async (emit) => {
+        emit({ type: "start", total: names.length });
+        for (const n of names) {
+          const r = await probeOne(n);
+          emit({ type: "result", name: n, ...r });
+        }
+        emit({ type: "done", total: names.length, reachable: names.filter(n => results[n].ok).length });
+      });
     }
+    for (const n of names) await probeOne(n);
     const okCount = names.filter(n => results[n].ok).length;
     return json(200, { ok: true, total: names.length, reachable: okCount, results });
   }
@@ -755,41 +906,140 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       : inst;
 
     const proxyUrl = body.proxyUrl ? String(body.proxyUrl) : undefined;
-    return json(200, await probeUpstream(tpl, probeInst, proxyUrl));
+    const ipFamily = body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto";
+    return json(200, await probeUpstream(tpl, probeInst, proxyUrl, { ipFamily }));
   }
 
 
   if (req.method === "POST" && path === "/api/models/probe-all") {
-    // 批量探测模板下所有实例：串行执行，避免并发打满上游/出口带宽
+    // 批量探测模板下所有实例（模型清单 /models）。
+    // stream:true → SSE 逐条返回（前端边测边看）；否则一次性返回（脚本/兼容）。
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     const tplFilter = String(body.template ?? "").trim();
+    const wantStream = body.stream === true;
     const targets = deps.cfg().instances.filter(i => !tplFilter || i.template === tplFilter);
-    if (!targets.length) return json(200, { ok: true, total: 0, reachable: 0, results: {} });
     const pools = deps.cfg().proxyPools ?? {};
-    const results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean }> = {};
+    const results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean; elapsedMs?: number }> = {};
     // 手动点「一键测试」才跑。并发 4 路，但每个请求前随机等 200~1500ms，
     // 避免所有请求同一时刻齐发把上游打挂。失败就是失败，不重试、不掩盖。
     const CONCURRENCY = 4;
     const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < targets.length) {
-        const inst = targets[cursor++];
+    const runAll = async (onResult?: (id: string, r: (typeof results)[string]) => void) => {
+      await runWithConcurrency(targets, CONCURRENCY, async (inst) => {
         const tpl = deps.cfg().templates[inst.template];
-        if (!tpl) { results[inst.id] = { ok: false, url: "", error: `未知模板：${inst.template}` }; continue; }
+        if (!tpl) {
+          const r = { ok: false, url: "", error: `未知模板：${inst.template}` };
+          results[inst.id] = r;
+          onResult?.(inst.id, r);
+          return;
+        }
         // 出口：命名代理池优先，其次内联代理串，空 = 直连
         const poolUrl = inst.proxyPool ? pools[inst.proxyPool]?.proxyUrl : undefined;
         const proxyUrl = poolUrl || inst.proxies?.[0]?.trim() || undefined;
         await sleep(200 + Math.floor(Math.random() * 1300));
         const r = await probeUpstream(tpl, inst, proxyUrl);
-        // 批量只要「通不通 + 模型数」，不带完整模型清单（响应体小得多）
-        results[inst.id] = { ok: r.ok, url: r.url, count: r.count, error: r.error, status: r.status, unsupported: r.unsupported };
-      }
+        // 批量只要「通不通 + 模型数 + 耗时」，不带完整模型清单（响应体小得多）
+        const item = { ok: r.ok, url: r.url, count: r.count, error: r.error, status: r.status, unsupported: r.unsupported, elapsedMs: r.elapsedMs };
+        results[inst.id] = item;
+        onResult?.(inst.id, item);
+      });
     };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker));
+
+    if (wantStream) {
+      return sseStream(async (emit) => {
+        emit({ type: "start", total: targets.length });
+        await runAll((instanceId, r) => emit({ type: "result", instanceId, ...r }));
+        emit({ type: "done", total: targets.length, reachable: targets.filter(i => results[i.id]?.ok).length });
+      });
+    }
+    await runAll();
     const reachable = targets.filter(i => results[i.id]?.ok).length;
     return json(200, { ok: true, total: targets.length, reachable, results });
+  }
+
+  if (req.method === "POST" && path === "/api/models/test-all") {
+    // 一键测试示例：对模板下每个实例**真实跑一次对话**（不只是问 /models 列清单）。
+    // body: { template?, instanceId?, model?, prompt?, maxTokens?, onlyEnabled?, concurrency?, stream? }
+    // 走真实转发链路，但 silent：不记统计、不触发冷却。
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const tplFilter = String(body.template ?? "").trim();
+    const instFilter = String(body.instanceId ?? "").trim();
+    const onlyEnabled = body.onlyEnabled !== false;
+    const prompt = typeof body.prompt === "string" && body.prompt.trim() ? body.prompt : "请只回复：OK";
+    const maxTokens = Math.min(1024, Math.max(1, Number(body.maxTokens) || 64));
+    const CONCURRENCY = Math.min(8, Math.max(1, Number(body.concurrency) || 3));
+    const wantStream = body.stream === true;
+    const targets = deps.cfg().instances.filter(i =>
+      (!tplFilter || i.template === tplFilter)
+      && (!instFilter || i.id === instFilter)
+      && (!onlyEnabled || i.enabled === true));
+
+    const results: Record<string, { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }> = {};
+    const runAll = async (onResult?: (id: string, r: (typeof results)[string]) => void) => {
+      await runWithConcurrency(targets, CONCURRENCY, async (inst) => {
+        // 模型清单在 config 模板上，chat 在 router 模板上 —— 两个都要，别混用
+        const cfgTpl = deps.cfg().templates[inst.template];
+        const rtTpl = deps.router().templates.get(inst.template);
+        if (!cfgTpl || !rtTpl) {
+          const r = { ok: false, status: 0, elapsedMs: 0, model: "", content: "", error: `未知模板：${inst.template}` };
+          results[inst.id] = r;
+          onResult?.(inst.id, r);
+          return;
+        }
+        const model = pickTestModel(cfgTpl, inst, body.model ? String(body.model) : undefined);
+        const r = await runChatTest(deps.router(), rtTpl, inst, model, prompt, maxTokens);
+        results[inst.id] = r;
+        onResult?.(inst.id, r);
+      });
+    };
+
+    if (wantStream) {
+      return sseStream(async (emit) => {
+        emit({ type: "start", total: targets.length, prompt, maxTokens });
+        // 批量时正文只回摘要：30 个实例各 4KB 正文会让 SSE 变胖，面板也只显示一两行
+        await runAll((instanceId, r) => emit({ type: "result", instanceId, ...r, content: r.content.slice(0, 600) }));
+        emit({ type: "done", total: targets.length, ok: targets.filter(i => results[i.id]?.ok).length });
+      });
+    }
+    await runAll();
+    return json(200, { ok: true, total: targets.length, okCount: targets.filter(i => results[i.id]?.ok).length, results });
+  }
+
+  if (req.method === "POST" && path === "/api/search/test-all") {
+    // 一键测试示例（搜索）：每个实例真跑一次搜索，回命中数 + 耗时。
+    // body: { template, query?, maxResults?, onlyEnabled?, stream? }
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const providerId = String(body.template ?? "").trim();
+    const provider = getSearchProvider(providerId);
+    if (!provider) return json(400, { error: `unknown search provider: ${providerId}` });
+    if (!deps.searchProbe) return json(501, { error: "searchProbe not wired" });
+    const query = typeof body.query === "string" && body.query.trim() ? body.query : "myrelay";
+    const onlyEnabled = body.onlyEnabled !== false;
+    const wantStream = body.stream === true;
+    const targets = deps.cfg().instances.filter(i => i.template === providerId && (!onlyEnabled || i.enabled === true));
+    const results: Record<string, { ok: boolean; hits?: number; totalResults?: number | null; elapsedMs: number; error?: string }> = {};
+    const searchProbe = deps.searchProbe;
+
+    const runAll = async (onResult?: (id: string, r: (typeof results)[string]) => void) => {
+      await runWithConcurrency(targets, 3, async (inst) => {
+        const r = await searchProbe(inst, query);
+        results[inst.id] = r;
+        onResult?.(inst.id, r);
+      });
+    };
+
+    if (wantStream) {
+      return sseStream(async (emit) => {
+        emit({ type: "start", total: targets.length, query });
+        await runAll((instanceId, r) => emit({ type: "result", instanceId, ...r }));
+        emit({ type: "done", total: targets.length, ok: targets.filter(i => results[i.id]?.ok).length });
+      });
+    }
+    await runAll();
+    return json(200, { ok: true, total: targets.length, okCount: targets.filter(i => results[i.id]?.ok).length, results });
   }
 
   if (path === "/api/test-prompt" && req.method === "POST") {
@@ -817,56 +1067,11 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     if (!inst) return json(404, { error: `unknown instance: ${instId}` });
     const tpl = deps.router().templates.get(inst.template);
     if (!tpl) return json(404, { error: `unknown template: ${inst.template}` });
-    const bare = String(body.model ?? "").replace(/^[^/]+\//, "");
-    if (!bare) return json(400, { error: "model required" });
+    if (!String(body.model ?? "").trim()) return json(400, { error: "model required" });
     const prompt = typeof body.prompt === "string" ? body.prompt : "Reply with OK";
     const maxTokens = Math.min(1024, Math.max(1, Number(body.maxTokens) || 64));
-    const full = `${inst.template}/${bare}`;
-    const resolved = { template: tpl, instance: inst, model: bare, publicId: full };
-    const t0 = performance.now();
-    try {
-      setSilentRecord(true);
-      let result;
-      try {
-        result = await deps.router().chat(resolved, {
-          model: bare,
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: maxTokens,
-          stream: false,
-        }, undefined, undefined, { silent: true });
-      } finally { setSilentRecord(false); }
-      const elapsedMs = Math.round(performance.now() - t0);
-      let text = "";
-      if (result.body) {
-        try { text = await new Response(result.body).text(); } catch { text = ""; }
-      }
-      let content = "";
-      let error = "";
-      // 有些上游忽略 stream:false，仍返回 SSE —— 逐 data: 行解析，拼出正文
-      if (text.includes("data:")) {
-        for (const line of text.split("\n")) {
-          const t = line.trim();
-          if (!t.startsWith("data:")) continue;
-          const raw = t.slice(5).trim();
-          if (raw === "[DONE]") break;
-          try {
-            const d = JSON.parse(raw);
-            if (d.error) { error = typeof d.error === "string" ? d.error : (d.error.message ?? JSON.stringify(d.error)); continue; }
-            const piece = d.choices?.[0]?.delta?.content ?? d.choices?.[0]?.message?.content ?? d.choices?.[0]?.text ?? "";
-            if (piece) content += piece;
-          } catch { /* 非 JSON data 行忽略 */ }
-        }
-      } else {
-        try {
-          const data = JSON.parse(text);
-          if (data.error) error = typeof data.error === "string" ? data.error : (data.error.message ?? JSON.stringify(data.error));
-          else content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? text;
-        } catch { content = text; }
-      }
-      return json(200, { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, instanceId: inst.id, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000) });
-    } catch (e) {
-      return json(200, { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, instanceId: inst.id, content: "", error: String(e).slice(0, 300) });
-    }
+    const r = await runChatTest(deps.router(), tpl, inst, String(body.model), prompt, maxTokens);
+    return json(200, { ...r, instanceId: inst.id });
   }
 
 
