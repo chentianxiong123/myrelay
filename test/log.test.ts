@@ -50,6 +50,42 @@ describe("日志轮转（两个文件都轮）", () => {
   });
 });
 
+/**
+ * endpoint 字段：一个中转同时说 OpenAI / Anthropic / Responses 三套协议，
+ * 日志里没有 path 就分不清「这条 200 是哪个端点打来的」。
+ */
+describe("请求日志带端点 path", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+    writeFileSync(join(tmpPath(), "requests.log"), "");
+    writeFileSync(join(tmpPath(), "system.log"), "");
+  });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+
+  it("传了 path 就写进日志行", () => {
+    configureLogLevel("info");
+    logRequest(200, "m", "i", 12, "p", "s", undefined, undefined, "/v1/messages");
+    const line = reqLines()[0];
+    expect(line).toContain("path=/v1/messages");
+    expect(line).toMatch(/level=info path=\/v1\/messages status=200/);
+  });
+
+  it("debug 的请求体行也带同一个 path", () => {
+    configureLogLevel("debug");
+    logRequest(200, "m", "i", 12, "p", "s", undefined, { a: 1 }, "/v1/responses");
+    const lines = reqLines();
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toMatch(/level=debug path=\/v1\/responses/);
+  });
+
+  it("没传 path（旧调用方）不写出空字段", () => {
+    configureLogLevel("info");
+    logRequest(200, "m", "i", 12, "p");
+    expect(reqLines()[0]).not.toContain("path=");
+  });
+});
+
 describe("日志等级阈值", () => {
   beforeEach(() => {
     setLogPath(TMP_DIR);

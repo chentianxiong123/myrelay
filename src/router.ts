@@ -189,7 +189,7 @@ export class Router {
   }
 
   /** 实际转发；失败时标记实例不健康 */
-  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string, opts?: { silent?: boolean }): Promise<ChatResult> {
+  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string, opts?: { silent?: boolean; path?: string }): Promise<ChatResult> {
     // 从账号池/代理池各选一个（兼容旧单值字段；命名池优先于内联）
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
     // 命名池 = 一个出口；「本机」= 直连（本机自身出口）。"__none__" 表示显式不走代理
@@ -209,7 +209,7 @@ export class Router {
       if (!opts?.silent) {
         // 失败时先取错误文本（tee 分流，不影响原 body 透传），日志与冷却规则链共用
         const errText = result.status === 200 ? undefined : await extractErrorText(result);
-        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, body);
+        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, body, opts?.path);
         if (result.status === 200) this.gateway.ok(resolved.instance.id);
         else {
           this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
@@ -232,7 +232,7 @@ export class Router {
     if (!opts?.silent) {
       // 失败时先取错误文本（tee 分流，不影响原 body 透传），日志与冷却规则链共用
       const errText = result.status === 200 ? undefined : await extractErrorText(result);
-      logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText);
+      logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, undefined, opts?.path);
       if (result.status === 200) this.gateway.ok(resolved.instance.id);
       else {
         this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
@@ -242,7 +242,7 @@ export class Router {
   }
 
   /** 实际嵌入转发；出口/key 解析同 chat。模板不支持嵌入 → 400。 */
-  async embed(resolved: Resolved, body: Record<string, unknown>, session?: string): Promise<ChatResult> {
+  async embed(resolved: Resolved, body: Record<string, unknown>, session?: string, opts?: { path?: string }): Promise<ChatResult> {
     if (!resolved.template.embed) return { status: 400, body: null };
     const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
     const name = resolved.instance.proxyPool;
@@ -264,7 +264,7 @@ export class Router {
     const result = await resolved.template.embed(resolved.model, body, inst);
     const ms = Math.round(performance.now() - t0);
     const errText = result.status === 200 ? undefined : await extractErrorText(result);
-    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText);
+    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, undefined, opts?.path);
     if (result.status === 200) this.gateway.ok(resolved.instance.id);
     else {
       this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);

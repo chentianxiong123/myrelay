@@ -24,6 +24,10 @@
     并顺手覆盖「绝对路径」回归。
 - **feat(web, logs)**：日志查看器加**等级过滤**（只过滤显示，不改落盘等级）；设置里显示生效的绝对目录；
   `debug` 等级加「会落盘用户消息正文」的提醒。
+- **feat(log)**：`requests.log` 新增 `path=` 字段（`/v1/chat/completions` / `/v1/messages` /
+  `/v1/responses` / `/v1/embeddings` / `/internal/chat/completions`）。一个中转同时说三套协议，
+  以前日志里分不清一条 200 是哪个端点打来的。旧调用方不传就不写这个字段。
+- **ops**：生产 `logLevel` 从 `debug` 降回 `info` —— debug 会把用户消息正文落盘。
 
 - **feat(panel)**：供应商页 / 搜索供应商页的模板详情页加「整体启停」开关（复用 `POST /api/provider/toggle`，
   启停该模板下全部实例、写 `config.json` 后热生效）。搜索供应商同样适用，之前只有设置页一个入口。

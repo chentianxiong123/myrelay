@@ -292,8 +292,11 @@ function levelForStatus(status: number): LogLevel {
 /**
  * 逐请求结构化日志。等级由状态码决定：5xx=error、4xx=warn、2xx/3xx=info；
  * debug 是独立等级（请求体单独一行 level=debug）。阈值：只写 ≥ logLevel 的行。
+ *
+ * path = 客户端真正打的端点（/v1/chat/completions、/v1/messages、/v1/responses…）。
+ * 以前没有这个字段：一个中转同时说三种协议，日志里却分不清这条是哪个端点来的。
  */
-export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string, error?: string, body?: any): void {
+export function logRequest(status: number, model: string, instanceId: string, latencyMs: number, provider?: string, session?: string, error?: string, body?: any, path?: string): void {
   if (logLevel === "off") return;
   const level = levelForStatus(status);
   // 等级阈值：只写「等级 ≥ 阈值」的行。
@@ -305,7 +308,8 @@ export function logRequest(status: number, model: string, instanceId: string, la
     rotateIfNeeded(REQUEST_LOG());
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
     const ts = new Date().toISOString();
-    const head = `${ts} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}`;
+    const ep = path ? ` path=${path}` : "";
+    const head = `${ts} level=${level}${ep} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}`;
     const errorDetail = error ? ` error=${scrubSecrets(error.slice(0, 200))}` : "";
     appendFileSync(REQUEST_LOG(), `${head}${errorDetail}\n`);
     // debug 是独立等级：请求体单独一行 level=debug，而不是拼在成功行尾。
@@ -313,7 +317,7 @@ export function logRequest(status: number, model: string, instanceId: string, la
     if (logLevel === "debug" && body) {
       try {
         appendFileSync(REQUEST_LOG(),
-          `${ts} level=debug status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess} body=${scrubSecrets(JSON.stringify(body).slice(0, 500))}\n`);
+          `${ts} level=debug${ep} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess} body=${scrubSecrets(JSON.stringify(body).slice(0, 500))}\n`);
       } catch (e) { noteLogIoFailure("logRequest/debug", e); }
     }
   } catch (e) { noteLogIoFailure("logRequest", e); }

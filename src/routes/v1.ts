@@ -221,7 +221,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     const picked = deps.router.pickInternal(String(body.model ?? ""));
     if (!picked.ok) return pickFailure(picked, body.model);
 
-    const result = await deps.router.chat(picked.resolved, body, rawHeaders, undefined);
+    const result = await deps.router.chat(picked.resolved, body, rawHeaders, undefined, { path });
     return toChatResponse(result);
   }
 
@@ -245,7 +245,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     const picked = pickFor(deps, String(body.model ?? ""), session);
     if (!picked.ok) return pickFailure(picked, body.model);
 
-    const result = await deps.router.chat(picked.resolved, body, rawHeaders, sidOf(session));
+    const result = await deps.router.chat(picked.resolved, body, rawHeaders, sidOf(session), { path });
     return toChatResponse(result);
   }
 
@@ -268,7 +268,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
         : claudeError(503, `no healthy instance for model ${chat.model}: all instances are cooling down or banned`);
     }
 
-    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, sidOf(session));
+    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, sidOf(session), { path });
 
     if (result.status !== 200 || !result.body) {
       const text = await readUpstreamBody(result);
@@ -306,7 +306,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     const picked = pickFor(deps, String(chat.model ?? ""), session);
     if (!picked.ok) return pickFailure(picked, chat.model);
 
-    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, sidOf(session));
+    const result = await deps.router.chat(picked.resolved, chat, rawHeaders, sidOf(session), { path });
 
     if (result.status !== 200 || !result.body) {
       const text = await readUpstreamBody(result);
@@ -341,7 +341,7 @@ export async function handleV1(req: Request, path: string, deps: V1Deps): Promis
     // 嵌入没有「会话」概念：不参与黏性，轮询选路（否则所有嵌入请求共用一个 pin）
     const picked = deps.router.pickInternal(String(body.model ?? ""));
     if (!picked.ok) return pickFailure(picked, body.model);
-    const result = await deps.router.embed(picked.resolved, body, undefined);
+    const result = await deps.router.embed(picked.resolved, body, undefined, { path });
     if (result.status === 200 && result.body) {
       const headers: Record<string, string> = { ...(result.headers ?? {}) };
       if (!headers["content-type"]) headers["content-type"] = "application/json";
