@@ -66,6 +66,7 @@
   "panelPassword": "",
   "autoCheckUpgrade": false,
   "logLevel": "warn",
+  "logPath": "logs",
   "proxyPools": {},
   "templates": {
     "baidu": {

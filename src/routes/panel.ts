@@ -25,7 +25,7 @@ import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, logSystem, getMonitorConfig } from "../monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, getLogDir, logSystem, getMonitorConfig } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
 import { checkUpgrade } from "../upgrade.ts";
 import { probeUpstream } from "../probe.ts";
@@ -459,17 +459,35 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
 
   if (path === "/api/logs") {
     const fileParam = url.searchParams.get("file") || "requests";
-    const file: "requests" | "system" = fileParam === "system" ? "system" : "requests";
-    const lines = Math.min(2000, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
+    // 以前未知 file 会静默回退成 requests：传 file=errors 看到的是请求日志，
+    // 面板标签与实际内容对不上。宁可报错。
+    if (fileParam !== "requests" && fileParam !== "system") {
+      return json(400, { error: `unknown log file: ${fileParam}（只有 requests / system）` });
+    }
+    const file: "requests" | "system" = fileParam;
+    // 上限与面板输入框一致（之前后端 clamp 2000、前端允许 5000，超了静默变少）
+    const lines = Math.min(5000, Math.max(1, Number(url.searchParams.get("lines") ?? 200)));
     const startDate = url.searchParams.get("start");
     const endDate = url.searchParams.get("end");
-    if (startDate || endDate) { // /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      const startMs = startDate ? Date.parse(startDate + "T00:00:00.000Z") : 0;
-      const endMs = endDate ? Date.parse(endDate + "T23:59:59.999Z") : Date.now();
+    /** `YYYY-MM-DD` 按**本机时区**解析。以前拼 "T00:00:00.000Z" 当成 UTC，
+     *  非 UTC 机器上选「今天」会漏掉当天前几小时（或混进前一天）的日志。 */
+    const dayStart = (s: string): number => {
+      const [y, m, d] = s.split("-").map(Number);
+      return new Date(y, (m ?? 1) - 1, d ?? 1, 0, 0, 0, 0).getTime();
+    };
+    const dayEnd = (s: string): number => {
+      const [y, m, d] = s.split("-").map(Number);
+      return new Date(y, (m ?? 1) - 1, d ?? 1, 23, 59, 59, 999).getTime();
+    };
+    if (startDate || endDate) {
+      const startMs = startDate ? dayStart(startDate) : 0;
+      const endMs = endDate ? dayEnd(endDate) : Date.now();
+      if (Number.isNaN(startMs) || Number.isNaN(endMs)) return json(400, { error: "invalid date（要 YYYY-MM-DD）" });
       const filtered = readLogByDate(file, startMs, endMs);
-      return json(200, { file: `logs/${file}.log`, lines: filtered, truncated: false, level: getLogLevel() });
+      return json(200, { file: `${file}.log`, dir: getLogDir(), lines: filtered, truncated: false, level: getLogLevel() });
     }
-    return json(200, { ...readLogTail(file, lines), level: getLogLevel() });
+    // dir 是实际生效的目录：面板标题要显示真路径，而不是写死的 logs/
+    return json(200, { ...readLogTail(file, lines), file: `${file}.log`, dir: getLogDir(), level: getLogLevel() });
   }
 
   if (path === "/api/session") {
@@ -582,7 +600,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (req.method === "GET" && path === "/api/config/log-path") {
     try {
       const raw = readConfigFile();
-      return json(200, { ok: true, path: raw.logPath || "logs" });
+      // dir 是真正生效的绝对目录（相对路径按项目根展开）
+      return json(200, { ok: true, path: raw.logPath || "logs", dir: getLogDir() });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -599,7 +618,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         return { raw };
       });
       setLogPath(newPath);
-      return json(200, { ok: true, path: newPath });
+      deps.reloadRuntime(); // 让 liveCfg.logPath 与运行时一致（否则重启又回到默认目录）
+      return json(200, { ok: true, path: newPath, dir: getLogDir() });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }

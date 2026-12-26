@@ -336,6 +336,9 @@ export interface AppConfig {
   autoCheckUpgrade: boolean;
   /** 日志等级阈值：error=只记错误(5xx)；warn=错误+4xx(默认)；info=再加成功(2xx)；debug=最全。 */
   logLevel: LogLevel;
+  /** 日志目录：相对项目根或绝对路径。以前这个字段只存在 config.json 里，
+   *  运行时（AppConfig）不带着，所以重启后就回到默认 logs/。 */
+  logPath: string;
   /** 默认模板名（裸模型名走它） */
   default: string;
   /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
@@ -625,6 +628,7 @@ export function loadConfig(): AppConfig {
     panelPassword: raw.panelPassword ?? "",
     autoCheckUpgrade: raw.autoCheckUpgrade === true,
     logLevel: normalizeLogLevel(raw.logLevel),
+    logPath: typeof raw.logPath === "string" && raw.logPath.trim() ? raw.logPath.trim() : "logs",
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,

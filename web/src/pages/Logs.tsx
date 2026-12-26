@@ -14,8 +14,12 @@ export default function LogsPage() {
   const [endDate, setEndDate] = useState<string>('')
   const [showSettings, setShowSettings] = useState(false)
   const [logPath, setLogPath] = useState('logs')
-  const [data, setData] = useState<{ file: string; lines: string[]; truncated: boolean; level: string } | null>(null)
+  const [data, setData] = useState<{ file: string; dir?: string; lines: string[]; truncated: boolean; level: string } | null>(null)
   const [level, setLevel] = useState('warn')
+  /** 生效中的日志绝对目录（相对路径按项目根展开） */
+  const [logDir, setLogDir] = useState('')
+  /** 查看器内的等级过滤：'' = 全部（只过滤显示，不影响落盘） */
+  const [viewLevel, setViewLevel] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -75,7 +79,8 @@ export default function LogsPage() {
       const r = await fetch('/api/config/log-path')
       const d = await r.json()
       if (d.path) setLogPath(d.path)
-    } catch {}
+      if (d.dir) setLogDir(d.dir)
+    } catch { /* 读不到目录不影响看日志 */ }
   }
 
   const saveLogPath = async () => {
@@ -85,16 +90,26 @@ export default function LogsPage() {
       const r = await fetch('/api/config/log-path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: logPath }) })
       const d = await r.json()
       if (!d.ok) { setErr(d.error ?? '保存失败'); return }
+      if (d.dir) setLogDir(d.dir)
       setShowSettings(false)
       await load()
     } catch (e: unknown) { setErr(`保存失败：${(e as Error).message}`) } finally { setBusy(false) }
   }
 
+  /** 行 → 等级（请求日志 `level=xxx`；系统日志 `[TAG]`） */
+  const lineLevel = (line: string): string => {
+    const m = /\blevel=(\w+)/.exec(line)
+    if (m) return m[1]
+    const tag = /\[(OFF|ERROR|WARN|INFO|DEBUG)\]/.exec(line)
+    return tag ? tag[1].toLowerCase() : ''
+  }
+  const shown = (data?.lines ?? []).filter(l => !viewLevel || lineLevel(l) === viewLevel)
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl">
       <PageHeader icon={FileText} title={t('日志')} subtitle={t('转发与错误')}
-        hint={t('请求日志逐条记录 API 调用；系统日志记录启动、配置变更、冷却与隔离事件。等级：off=关闭, error=仅5xx, warn=错误+4xx, info=全部请求, debug=含请求体。超过 5MB 自动轮转。')} />
+        hint={t('请求日志逐条记录 API 调用；系统日志记录启动、配置变更、冷却与隔离事件。等级：off=关闭, error=仅5xx, warn=错误+4xx, info=全部请求, debug=含请求体。超过 5MB 自动轮转。注意：debug 会落盘用户消息正文。')} />
 
       {err && <div className="mb-4 p-3 bg-rose-950/40 border border-rose-900/60 text-rose-200 rounded text-sm">{err}</div>}
 
@@ -145,6 +160,16 @@ export default function LogsPage() {
             className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300" title={t('结束日期')}
             style={{colorScheme: 'dark'}} />
 
+          <span className="ml-2">{t('查看：')}</span>
+          <select value={viewLevel} onChange={e => setViewLevel(e.target.value)}
+            className="rounded border border-gray-700 bg-gray-800 px-1 py-1 text-xs text-gray-300" title={t('只影响当前显示，不改落盘等级')}>
+            <option value="">{t('全部')}</option>
+            <option value="error">error</option>
+            <option value="warn">warn</option>
+            <option value="info">info</option>
+            <option value="debug">debug</option>
+          </select>
+
           <span className="ml-2">{t('日志等级：')}</span>
           <select value={level} onChange={e => changeLevel(e.target.value)}
             className="rounded border border-gray-700 bg-gray-800 px-1 py-1 text-xs" title="日志等级：只记录 ≥ 该级别（error < warn < info < debug）">
@@ -187,13 +212,13 @@ export default function LogsPage() {
       {/* 日志内容 */}
       <div className="rounded-lg border border-gray-800 bg-gray-950">
         <div className="flex items-center justify-between border-b border-gray-800 px-3 py-2">
-          <span className="font-mono text-xs text-gray-500">logs/{kind}.log</span>
-          <span className="text-xs text-gray-600">{data?.lines.length ?? 0}{t('行')}</span>
+          <span className="font-mono text-xs text-gray-500" title={data?.dir}>{data?.file ?? `${kind}.log`}</span>
+          <span className="text-xs text-gray-600">{shown.length}{viewLevel ? ` / ${data?.lines.length ?? 0}` : ''}{t('行')}</span>
         </div>
         <pre className="max-h-[65vh] overflow-auto p-3 font-mono text-xs leading-5 text-gray-300">
-          {data && data.lines.length > 0
-            ? data.lines.join('\n')
-            : <span className="text-gray-600">{kind === 'system' ? t('（暂无系统日志）') : t('（暂无请求日志）')}</span>}
+          {data && shown.length > 0
+            ? shown.join('\n')
+            : <span className="text-gray-600">{viewLevel ? t('该等级暂无日志') : kind === 'system' ? t('（暂无系统日志）') : t('（暂无请求日志）')}</span>}
         </pre>
       </div>
 
@@ -213,7 +238,8 @@ export default function LogsPage() {
                 <input type="text" value={logPath} onChange={e => setLogPath(e.target.value)}
                   placeholder="logs"
                   className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100" />
-                <p className="mt-1 text-xs text-gray-600">{t('相对路径或绝对路径，修改后立即生效')}</p>
+                <p className="mt-1 text-xs text-gray-600">{t('相对路径或绝对路径，保存后立即生效，重启后依然生效')}</p>
+                {logDir && <p className="mt-1 break-all font-mono text-[11px] text-gray-500">{t('生效目录：')}{logDir}</p>}
               </div>
             </div>
             <div className="mt-4 flex justify-end gap-2">

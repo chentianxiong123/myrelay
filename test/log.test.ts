@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { projectRoot } from "../src/config.ts";
 import {
@@ -20,6 +20,36 @@ const tmpPath = (): string => join(projectRoot(), TMP_DIR);
 const reqLines = (): string[] => readLogTail("requests", 100000).lines;
 const sysLines = (): string[] => readLogTail("system", 100000).lines;
 
+/**
+ * 轮转：requests.log 与 system.log 都该在 5MB 处滚成 .1。
+ * 以前只有 requests.log 有这段逻辑，system.log 无限增长（debug 档 + 429 风暴下迟早撑爆盘）。
+ */
+describe("日志轮转（两个文件都轮）", () => {
+  beforeEach(() => {
+    setLogPath(TMP_DIR);
+    mkdirSync(tmpPath(), { recursive: true });
+  });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+
+  const big = "x".repeat(5 * 1024 * 1024 + 10);
+
+  it("system.log 超 5MB → 滚成 .1，新行写进新文件", () => {
+    configureLogLevel("info");
+    writeFileSync(join(tmpPath(), "system.log"), big);
+    logSystem("after_rotate", "应该写进新文件");
+    expect(existsSync(join(tmpPath(), "system.log.1"))).toBe(true);
+    expect(readFileSync(join(tmpPath(), "system.log"), "utf8")).toContain("after_rotate");
+  });
+
+  it("requests.log 超 5MB → 同样滚成 .1", () => {
+    configureLogLevel("info");
+    writeFileSync(join(tmpPath(), "requests.log"), big);
+    logRequest(200, "m", "i", 1, "p");
+    expect(existsSync(join(tmpPath(), "requests.log.1"))).toBe(true);
+    expect(readFileSync(join(tmpPath(), "requests.log"), "utf8")).toContain("status=200");
+  });
+});
+
 describe("日志等级阈值", () => {
   beforeEach(() => {
     setLogPath(TMP_DIR);
@@ -27,7 +57,7 @@ describe("日志等级阈值", () => {
     writeFileSync(join(tmpPath(), "requests.log"), "");
     writeFileSync(join(tmpPath(), "system.log"), "");
   });
-  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
 
   it("warn 等级：2xx 不落盘，4xx/5xx 落盘", () => {
     configureLogLevel("warn");
@@ -75,7 +105,7 @@ describe("日志等级分明", () => {
     writeFileSync(join(tmpPath(), "requests.log"), "");
     writeFileSync(join(tmpPath(), "system.log"), "");
   });
-  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
 
   it("system.log 四档标签互不相同，且不再出现 [SYSTEM]", () => {
     configureLogLevel("debug");
@@ -126,7 +156,7 @@ describe("readLogTail 按文件读取", () => {
     writeFileSync(join(tmpPath(), "requests.log"), "");
     writeFileSync(join(tmpPath(), "system.log"), "");
   });
-  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
 
   it("system 与 requests 读的是不同文件", () => {
     configureLogLevel("info");
@@ -150,7 +180,7 @@ describe("日志脱敏落盘", () => {
     writeFileSync(join(tmpPath(), "requests.log"), "");
     writeFileSync(join(tmpPath(), "system.log"), "");
   });
-  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); configureLogLevel("warn"); });
 
   it("错误文本里的密钥不会写进 requests.log", () => {
     configureLogLevel("warn");
@@ -184,7 +214,7 @@ describe("清空日志按类型隔离（面板清空按钮）", () => {
       `${ts} [SYSTEM] SYS_MARKER_1 event\n` +
       `${ts} [SYSTEM] SYS_MARKER_2 event\n`);
   });
-  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); });
 
   it("clearLogs('system') 只清系统日志，请求日志不受影响", () => {
     const r = clearLogs("system");
@@ -234,7 +264,7 @@ describe("日志时间戳解析（按时间清空 / 日期筛选）", () => {
       `${old} [SYSTEM] OLD_SYS event\n` +
       `${recent} [SYSTEM] NEW_SYS event\n`);
   });
-  afterEach(() => { setLogPath(""); rmSync(tmpPath(), { recursive: true, force: true }); });
+  afterEach(() => { setLogPath(process.env.MYRELAY_TEST_LOG_DIR || ""); rmSync(tmpPath(), { recursive: true, force: true }); });
 
   it("按时间清空：老的行真的被删掉，新的留下", () => {
     const r = clearLogsBefore(Date.now() - 3600_000, "system");

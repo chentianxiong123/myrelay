@@ -1,10 +1,14 @@
 /**
  * 监控（学 cpa）：成功/失败计数 + 按供应商的红黄绿状态。
  * 计数为纯内存态，重启清零（不持久化）。
- * 只记成功/失败次数（不记 token）；非 200 额外落盘到 logs/errors.log。
+ * 只记成功/失败次数（不记 token）。
+ *
+ * 日志：requests.log（逐请求，按等级阈值过滤）、system.log（系统事件）。
+ * 两个文件都是 5MB 轮转、保留一份 .1。以前只有 requests.log 会轮转。
+ * （早期文档里说非 200 另落 logs/errors.log —— 那个文件从来没实现过，已删除此说法。）
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, renameSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { join, isAbsolute } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { DEFAULT_STATS_CONFIG, normalizeStatsConfig, projectRoot, normalizeLogLevel, normalizeMonitorConfig, DEFAULT_MONITOR_CONFIG } from "./config.ts";
 import type { StatsConfig, LogLevel, MonitorConfig } from "./config.ts";
@@ -54,7 +58,15 @@ interface Persisted {
 }
 
 let customLogPath: string | null = null;
-const LOG_DIR = () => customLogPath ? join(projectRoot(), customLogPath) : join(projectRoot(), "logs");
+/**
+ * 日志目录。logPath 可写相对（相对项目根）或**绝对**路径。
+ * 以前一律 `join(projectRoot(), p)`：传 `/var/log/myrelay` 会变成
+ * `<项目根>/var/log/myrelay`，绝对路径静默失效。
+ */
+const LOG_DIR = () => {
+  const p = customLogPath || "logs";
+  return isAbsolute(p) ? p : join(projectRoot(), p);
+};
 const SYSTEM_LOG = () => join(LOG_DIR(), "system.log");
 
 /**
@@ -119,6 +131,7 @@ export function logSystem(event: string, details?: string, level: LogLevel = "in
   if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
   try {
     mkdirSync(LOG_DIR(), { recursive: true });
+    rotateIfNeeded(SYSTEM_LOG());
     const ts = new Date().toISOString();
     // 标签直接用真实等级：以前 info/warn/error 全压成 [SYSTEM]，等级在写盘时就丢了。
     const tag = LEVEL_TAG[level];
@@ -231,7 +244,24 @@ export function record(status: number, provider: string, error?: string, instanc
 }
 
 const REQUEST_LOG = () => join(LOG_DIR(), "requests.log");
-const REQUEST_LOG_MAX = 5 * 1024 * 1024; // 5MB 触发轮转，保留一份 .1
+/** 单个日志文件的轮转上限：超了就滚成 .1（保留一份），requests.log 与 system.log 共用 */
+const LOG_ROTATE_MAX = 5 * 1024 * 1024;
+
+/**
+ * 超 5MB 就把 file 滚成 file.1（旧的 .1 先删）。
+ * 以前只有 requests.log 有这个逻辑，system.log 无上限增长。
+ */
+function rotateIfNeeded(file: string): void {
+  try {
+    if (!existsSync(file)) return;
+    if (statSync(file).size <= LOG_ROTATE_MAX) return;
+    const backup = file + ".1";
+    if (existsSync(backup)) unlinkSync(backup);
+    renameSync(file, backup);
+  } catch (e) {
+    noteLogIoFailure("rotate", e);
+  }
+}
 
 // —— 日志等级阈值：error < warn < info < debug；只写 ≥ 阈值的行 ——
 const LEVEL_ORDER: Record<LogLevel, number> = { off: -1, error: 0, warn: 1, info: 2, debug: 3 };
@@ -239,10 +269,17 @@ let logLevel: LogLevel = "warn";
 
 export function configureLogLevel(level?: unknown): void { logLevel = normalizeLogLevel(level); }
 
-/** 设置日志目录路径（相对或绝对），立即生效。 */
+/** 设置日志目录路径（相对项目根或绝对），立即生效。 */
 export function setLogPath(path: string): void {
   customLogPath = path || null;
+  // 路径变了，目录就未必建过：ensureDir 的缓存必须作废
+  dirReady = false;
   try { mkdirSync(LOG_DIR(), { recursive: true }); } catch (e) { noteLogIoFailure("setLogPath", e); }
+}
+
+/** 当前生效的日志目录（绝对路径），供面板显示 */
+export function getLogDir(): string {
+  return LOG_DIR();
 }
 export function getLogLevel(): LogLevel { return logLevel; }
 
@@ -265,12 +302,7 @@ export function logRequest(status: number, model: string, instanceId: string, la
   if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
   try {
     ensureDir();
-    try {
-      if (existsSync(REQUEST_LOG()) && statSync(REQUEST_LOG()).size > REQUEST_LOG_MAX) {
-        if (existsSync(REQUEST_LOG() + ".1")) unlinkSync(REQUEST_LOG() + ".1");
-        renameSync(REQUEST_LOG(), REQUEST_LOG() + ".1");
-      }
-    } catch (e) { noteLogIoFailure("logRequest/rotate", e); }
+    rotateIfNeeded(REQUEST_LOG());
     const sess = session && session.length > 40 ? session.slice(0, 40) + "…" : (session ?? "-");
     const ts = new Date().toISOString();
     const head = `${ts} level=${level} status=${status} provider=${provider ?? "-"} instance=${instanceId} model=${model} ms=${latencyMs} session=${sess}`;

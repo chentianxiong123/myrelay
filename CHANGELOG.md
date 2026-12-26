@@ -4,6 +4,27 @@
 
 ## 2026-12-26
 
+- **fix(log)**：日志系统审计（当前生产 `logLevel=debug`）修掉的真 bug：
+  - **`logPath` 启动即丢**：以前只有面板保存那一刻调 `setLogPath`，`AppConfig` 里根本没有这个字段，
+    重启就回到默认 `logs/`；而且绝对路径被 `join(projectRoot(), p)` 拼成 `<项目根>/var/log/...`。
+    现在 `logPath` 进配置，启动与热重载都应用，绝对路径原样使用。
+  - **`system.log` 从不轮转**：只有 `requests.log` 有 5MB 轮转逻辑，系统日志无上限增长。
+    抽出 `rotateIfNeeded()` 两个文件共用（都保留一份 `.1`）。
+  - **`session_missing` 计数是假的**：日志写「30 秒内 N 次」，但 `sessionlessCount` 从不清零（实际是
+    「自启动以来」）；且每 30 秒一条 warn，warn 档下每天几千行噪音。改成 info、5 分钟一条、报完清零。
+  - **`freepi_warm_failed` 无节流**：一个坏出口能刷出上百条同文警告（实测 105 条）。改成每实例 60 秒一条，
+    期间被压掉的次数在下次报告里带上。
+  - **`logs/errors.log` 是幽灵**：注释/文档写着「非 200 落 errors.log」，代码从没实现；
+    `/api/logs?file=errors` 还静默回退成请求日志（面板标签与内容对不上）。删掉说法，未知 file 直接 400。
+  - **日期筛选按 UTC 解释**：面板传 `YYYY-MM-DD` 被拼成 `T00:00:00.000Z`，非 UTC 机器上选「今天」
+    会漏掉当天前几小时。改成按本机时区解析。
+  - **行数上限前后端不一致**：前端允许 5000，后端 clamp 2000（超了静默变少）。统一 5000。
+  - **测试污染生产日志**：`test/monitor.test.ts` 的「能写进去」用例直接写真实 `logs/system.log`，
+    在生产机跑一次测试就留下一条 `[ERROR] probe_ok`（面板上看像真出过故障）。改用临时目录，
+    并顺手覆盖「绝对路径」回归。
+- **feat(web, logs)**：日志查看器加**等级过滤**（只过滤显示，不改落盘等级）；设置里显示生效的绝对目录；
+  `debug` 等级加「会落盘用户消息正文」的提醒。
+
 - **feat(panel)**：供应商页 / 搜索供应商页的模板详情页加「整体启停」开关（复用 `POST /api/provider/toggle`，
   启停该模板下全部实例、写 `config.json` 后热生效）。搜索供应商同样适用，之前只有设置页一个入口。
   README 与 `docs/search-providers.md` 补上这块说明（此前功能存在但零文档）。

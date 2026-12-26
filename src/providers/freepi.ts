@@ -38,6 +38,14 @@ import { logSystem } from "../monitor.ts";
 const log = providerLog("freepi");
 
 /**
+ * warm 失败日志节流：同一实例 60 秒内只报一条，期间被压掉的次数在下次报告时带上。
+ * 一个坏出口（实测 freepi-v4）能刷出上百条同文警告，把 system.log 淹没。
+ */
+const WARM_FAIL_REPORT_MS = 60_000;
+const warmFailReportedAt = new Map<string, number>();
+const warmFailSuppressed = new Map<string, number>();
+
+/**
  * 可注入的请求函数。默认走 netFetch（Bun 原生 fetch + 出口解析）；
  * 单测可替换为 mock 以避免打真实上游（AGENTS.md 约定）。
  */
@@ -475,7 +483,17 @@ export class FreepiTemplate implements Template {
     } catch (e) {
       // warm 失败不阻塞 chat（上游会自己拦），但必须留痕：
       // 否则「warm 一直失败」在日志里完全看不见，只能看到后续 chat 莫名其妙的门限
-      logSystem("freepi_warm_failed", `instance=${inst.id}: ${String((e as Error)?.message ?? e).slice(0, 160)}`, "warn");
+      const id = inst.id;
+      const now = Date.now();
+      if (now - (warmFailReportedAt.get(id) ?? 0) < WARM_FAIL_REPORT_MS) {
+        warmFailSuppressed.set(id, (warmFailSuppressed.get(id) ?? 0) + 1);
+      } else {
+        const suppressed = warmFailSuppressed.get(id) ?? 0;
+        warmFailSuppressed.set(id, 0);
+        warmFailReportedAt.set(id, now);
+        const extra = suppressed ? `（期间另有 ${suppressed} 次同类失败未记录）` : "";
+        logSystem("freepi_warm_failed", `instance=${id}: ${String((e as Error)?.message ?? e).slice(0, 160)}${extra}`, "warn");
+      }
     }
   }
 

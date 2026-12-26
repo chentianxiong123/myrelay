@@ -29,7 +29,7 @@
 | **多出口 / IP 版本** | 每个实例可选出口；本机自身也抽象成一个出口（`本机`）。 |
 | **面板** | Web UI：概览 / 供应商 / 搜索供应商 / 代理池 / 日志 / 设置。供应商可整组一键启停（含搜索供应商）；可配面板登录；密钥只存本机 `config.json`，不进仓库。 |
 | **升级检测开关** | 只**检测** GitHub 新 commit（`autoCheckUpgrade`），**绝不自动升级**。 |
-| **请求日志** | `logs/requests.log` 轮转（5MB 保留 `.1`），系统事件落 `logs/system.log`；面板可视。 |
+| **请求日志** | `logs/requests.log`（逐请求，按等级阈值过滤）与 `logs/system.log`（系统事件）**都**在 5MB 处轮转、保留一份 `.1`；等级 `off/error/warn/info/debug`（debug 含请求体，**会落盘用户消息正文**）；`logPath` 可写相对或绝对路径，重启后依然生效；面板可视（含等级过滤 / 按时间清空）。 |
 | **零运行时依赖** | 只用 Bun（自带 fetch/TLS）；`bun install` 仅装 dev 依赖（TS 类型），秒级。 |
 
 ## 快速开始

@@ -110,6 +110,9 @@ export function createServer(cfg: AppConfig) {
   // 启动时就应用日志等级：以前只在热重载/面板保存时才调用，
   // 导致启动瞬间及整个运行期都用模块默认值（warn），面板里的等级设置形同虚设。
   configureLogLevel(cfg.logLevel);
+  // 同理：logPath 以前只有面板保存那一刻生效，重启就丢（回到默认 logs/），
+  // 而且绝对路径会被 join 成 <项目根>/<绝对路径>。
+  setLogPath(cfg.logPath || "logs");
   configureStats(cfg.stats);
   configureMonitor(cfg.monitor);
 
@@ -198,6 +201,7 @@ export function createServer(cfg: AppConfig) {
     configureStats(next.stats);
     configureMonitor(next.monitor);
     configureLogLevel(next.logLevel);
+    setLogPath(next.logPath || "logs");
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;
     router = buildRouter(next, seedSticky, persistBan, logCooldown);

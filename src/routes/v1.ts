@@ -100,12 +100,18 @@ type SessionResolve =
 
 let sessionlessCount = 0;
 let sessionlessReportedAt = 0;
+/** 无 session 请求的报告间隔：这类请求（上下文压缩/playground/探活）是常态，
+ *  不是降级信号。以前 30 秒一条 + warn 级别，在 warn 档下就是每天几千行噪音。 */
+const SESSIONLESS_REPORT_MS = 5 * 60_000;
 function noteSessionless(): void {
   sessionlessCount++;
   const now = Date.now();
-  if (now - sessionlessReportedAt < 30_000) return;
+  if (now - sessionlessReportedAt < SESSIONLESS_REPORT_MS) return;
   sessionlessReportedAt = now;
-  logSystem("session_missing", `无 x-session-id 的请求按轮询处理（30 秒内 ${sessionlessCount} 次）`, "warn");
+  // 计数必须清零：以前从不清零，日志写的是「30 秒内 N 次」，实际是「自启动以来 N 次」
+  const n = sessionlessCount;
+  sessionlessCount = 0;
+  logSystem("session_missing", `无 x-session-id 的请求按轮询处理（最近 ${Math.round(SESSIONLESS_REPORT_MS / 60_000)} 分钟 ${n} 次）`, "info");
 }
 
 function resolveSession(rawHeaders: Record<string, string>, require: boolean): SessionResolve {

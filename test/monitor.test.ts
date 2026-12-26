@@ -9,6 +9,7 @@ import {
   resetMonitor,
   wipeCounters,
   runSilent,
+  getLogDir,
   scrubSecrets,
   setLogPath,
   logSystem,
@@ -16,8 +17,9 @@ import {
   __resetLogIoFailures,
 } from "../src/monitor.ts";
 import { projectRoot } from "../src/config.ts";
-import { writeFileSync, rmSync } from "node:fs";
+import { writeFileSync, rmSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 describe("日志脱敏（防止 API key 明文落盘）", () => {
   it("抹掉 sk- 开头的密钥", () => {
@@ -165,7 +167,7 @@ describe("日志 I/O 失败上报（不再静默）", () => {
   });
 
   afterEach(() => {
-    setLogPath("");              // 恢复默认 logs/ 目录
+    setLogPath(process.env.MYRELAY_TEST_LOG_DIR || "");              // 恢复默认 logs/ 目录
     rmSync(blocker, { recursive: true, force: true });
     __resetLogIoFailures();
   });
@@ -184,10 +186,21 @@ describe("日志 I/O 失败上报（不再静默）", () => {
     expect(getLogIoFailures()).toBe(1);
   });
 
-  it("日志路径正常时计数保持 0", () => {
-    setLogPath("");
-    __resetLogIoFailures();
-    logSystem("probe_ok", "能写进去", "error");
-    expect(getLogIoFailures()).toBe(0);
+  it("日志路径正常时计数保持 0，且真的写进该目录（用临时目录，不污染生产 logs/）", () => {
+    // 以前这条用例写的是真实 logs/system.log —— 跑一次测试就往生产日志里塞一条
+    // [ERROR] probe_ok，面板上看就像真出过故障。
+    const tmp = mkdtempSync(join(tmpdir(), "myrelay-log-"));
+    try {
+      setLogPath(tmp);           // 绝对路径：顺手覆盖「绝对路径被 join 拼坏」的回归
+      __resetLogIoFailures();
+      expect(getLogIoFailures()).toBe(0);
+      logSystem("probe_ok", "能写进去", "error");
+      expect(getLogIoFailures()).toBe(0);
+      expect(getLogDir()).toBe(tmp);
+      expect(readFileSync(join(tmp, "system.log"), "utf8")).toContain("probe_ok");
+    } finally {
+      setLogPath(process.env.MYRELAY_TEST_LOG_DIR || "");
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
