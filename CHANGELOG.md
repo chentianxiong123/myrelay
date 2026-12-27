@@ -14,6 +14,15 @@
   hours 参数、实例菜单冻结项）。那套东西和现有冷却机制并行，属于重复造轮子。
 - **test**：`test/instance-cooldown.test.ts`（5 条：429 命中 24h 规则、502 未命中走默认、ok() 清零、
   规则 templates 作用域、空输入）。
+- **feat(panel)**：新增**每日任务**（按模板每天测一次 → 自动排除坏实例）。`dailyTest` 全局默认 +
+  `templates.<name>.dailyTest` 覆盖（enabled / hour / minute / concurrency / prompt），到点复用一键测试
+  的同一条执行路径，失败仍走 `gateway.fail` → 冷却规则链。一天只跑一次，启动时不补跑（避免重启风暴），
+  调度参数每 tick 现读配置。面板模板详情加「每日任务」按钮（启用/时间/立即跑一次/上次结果）。
+  新端点：`GET /api/daily-test`、`POST /api/template/daily-test`、`POST /api/daily-test/run`。
+- **refactor**：把 `runChatTest` / `pickTestModel` / `runWithConcurrency` / `applyTestOutcomes` 从
+  `routes/panel.ts` 抽到 `src/test-run.ts` —— 一键测试和每日任务必须走同一份逻辑，否则两边判定会漂移。
+- **test**：`test/daily-test.test.ts`（13 条：调度时间/时区、模板覆盖、只测启用实例、结果进冷却、
+  一天一次、启动不补跑、enabled=false 不跑、runNow 无视时间）。
 
 ## 2026-12-26
 

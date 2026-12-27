@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { pickTestModel, runWithConcurrency, sseStream } from "../src/routes/panel.ts";
+import { sseStream } from "../src/routes/panel.ts";
+import { pickTestModel, runWithConcurrency } from "../src/test-run.ts";
 
 /**
  * 面板批量测试 / 测速的流式出口。

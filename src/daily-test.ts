@@ -1,0 +1,180 @@
+/**
+ * 每日任务：按模板每天定时跑一次「测试示例」，失败的实例按**现有冷却规则链**处理
+ * （gateway.fail → config.cooldownRules），于是坏实例被自动排除，到期自动回来。
+ *
+ * 设计约束：
+ *   - 不新增任何状态：判定好坏、冷却多久全走已有机制；这里只是一个定时器 + 复用 test-run。
+ *   - 按本机时区跑；同一模板一天只跑一次（跨重启不补跑，避免重启风暴）。
+ *   - 与面板「一键测试示例」走完全相同的执行路径，避免两边判定漂移。
+ */
+import { normalizeDailyTest, type AppConfig, type ResolvedDailyTest } from "./config.ts";
+import { logSystem } from "./monitor.ts";
+import type { Router } from "./router.ts";
+import { applyTestOutcomes, pickTestModel, runChatTest, runWithConcurrency } from "./test-run.ts";
+
+export interface DailyTestSummary {
+  at: string;
+  template: string;
+  total: number;
+  ok: number;
+  cooled: number;
+  failed: string[];
+}
+
+/** 某一天（由 nowMs 决定）的调度时间点，epoch ms；按本机时区 */
+export function scheduledAt(nowMs: number, hour: number, minute: number): number {
+  const d = new Date(nowMs);
+  d.setHours(hour, minute, 0, 0);
+  return d.getTime();
+}
+
+/** 到点了吗：现在已过今天的调度点，且上次跑在调度点之前 */
+export function isDue(nowMs: number, sched: { hour: number; minute: number }, lastRunAt: number): boolean {
+  const at = scheduledAt(nowMs, sched.hour, sched.minute);
+  return nowMs >= at && lastRunAt < at;
+}
+
+/** 模板的生效调度：模板级覆盖 → 全局默认 */
+export function effectiveSchedule(cfg: Pick<AppConfig, "dailyTest" | "templates">, template: string): ResolvedDailyTest {
+  const base = cfg.dailyTest ?? DEFAULT_FALLBACK;
+  return normalizeDailyTest(cfg.templates?.[template]?.dailyTest, base);
+}
+
+const DEFAULT_FALLBACK: ResolvedDailyTest = { enabled: false, hour: 4, minute: 0, concurrency: 3 };
+
+export interface DailyTestDeps {
+  cfg: () => AppConfig;
+  router: () => Router;
+  /** 日志出口（默认 logSystem），测试可注入 */
+  log?: (event: string, detail: string) => void;
+}
+
+/** 跑一个模板的每日任务：测所有**启用**的实例，失败喂给冷却引擎 */
+export async function runDailyTest(deps: DailyTestDeps, template: string): Promise<DailyTestSummary> {
+  const cfg = deps.cfg();
+  const router = deps.router();
+  const sched = effectiveSchedule(cfg, template);
+  const prompt = sched.prompt ?? (cfg.testPrompt?.trim() ? cfg.testPrompt : "请只回复：OK");
+  const tpl = cfg.templates?.[template];
+  const rtTpl = router.templates.get(template);
+  const targets = cfg.instances.filter(i => i.template === template && i.enabled === true);
+
+  const results: Record<string, { ok: boolean; status: number; error: string }> = {};
+  await runWithConcurrency(targets, sched.concurrency, async (inst) => {
+    if (!tpl || !rtTpl) {
+      results[inst.id] = { ok: false, status: 0, error: `未知模板：${template}` };
+      return;
+    }
+    const model = pickTestModel(tpl, inst);
+    const r = await runChatTest(router, rtTpl, inst, model, prompt, 64);
+    results[inst.id] = { ok: r.ok, status: r.status, error: r.error };
+  });
+
+  // 失败 → gateway.fail（走冷却规则）；成功 → gateway.ok（清冷却）
+  applyTestOutcomes(router, cfg, targets.map(i => ({
+    id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error,
+  })));
+
+  const health = router.status().health;
+  const failed = targets.filter(i => !results[i.id]?.ok).map(i => i.id);
+  const summary: DailyTestSummary = {
+    at: new Date().toISOString(),
+    template,
+    total: targets.length,
+    ok: targets.length - failed.length,
+    cooled: failed.filter(id => (health[id]?.cooldownLeftMs ?? 0) > 0 || health[id]?.banned).length,
+    failed,
+  };
+  const log = deps.log ?? ((e, d) => logSystem(e, d, "info"));
+  log("daily_test", `template=${template} total=${summary.total} ok=${summary.ok} cooled=${summary.cooled}`
+    + (failed.length ? ` failed=${failed.join(",")}` : ""));
+  return summary;
+}
+
+export interface DailyTestScheduler {
+  start: (intervalMs?: number) => void;
+  stop: () => void;
+  /** 手动跑一轮检查（测试用；生产由 start 起的定时器调用） */
+  tick: () => Promise<void>;
+  /** 立即跑某个模板（面板按钮） */
+  runNow: (template: string) => Promise<DailyTestSummary>;
+  status: () => {
+    templates: Record<string, { schedule: ResolvedDailyTest; lastRunAt: number; last: DailyTestSummary | null }>;
+    running: boolean;
+  };
+}
+
+/**
+ * 建调度器。内部只记「上次跑在哪天」和「上次结果」，都是内存态；
+ * 调度参数每次 tick 现读 cfg，所以改配置/热重载立刻生效。
+ */
+export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestScheduler {
+  const lastRunAt = new Map<string, number>();
+  const lastSummary = new Map<string, DailyTestSummary>();
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let running = false;
+
+  /** 启动时把「今天已经过去的点」记成已跑：重启不该补跑一批测试 */
+  const seed = (now = Date.now()): void => {
+    const cfg = deps.cfg();
+    for (const t of Object.keys(cfg.templates ?? {})) {
+      const s = effectiveSchedule(cfg, t);
+      if (!s.enabled) continue;
+      const at = scheduledAt(now, s.hour, s.minute);
+      if (now >= at) lastRunAt.set(t, at);
+    }
+  };
+
+  const runNow = async (template: string): Promise<DailyTestSummary> => {
+    const s = await runDailyTest(deps, template);
+    lastRunAt.set(template, scheduledAt(Date.now(), effectiveSchedule(deps.cfg(), template).hour,
+      effectiveSchedule(deps.cfg(), template).minute));
+    lastSummary.set(template, s);
+    return s;
+  };
+
+  const tick = async (): Promise<void> => {
+    if (running) return;
+    const now = Date.now();
+    const cfg = deps.cfg();
+    for (const t of Object.keys(cfg.templates ?? {})) {
+      const s = effectiveSchedule(cfg, t);
+      if (!s.enabled) continue;
+      if (!isDue(now, s, lastRunAt.get(t) ?? 0)) continue;
+      running = true;
+      try {
+        await runNow(t);
+      } catch (e) {
+        (deps.log ?? ((ev, d) => logSystem(ev, d, "warn")))("daily_test_failed",
+          `template=${t} error=${String((e as Error)?.message ?? e).slice(0, 160)}`);
+      } finally {
+        running = false;
+      }
+    }
+  };
+
+  return {
+    start(intervalMs = 60_000) {
+      seed();
+      timer = setInterval(() => { void tick(); }, intervalMs);
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+    tick,
+    runNow,
+    status() {
+      const cfg = deps.cfg();
+      const templates: Record<string, { schedule: ResolvedDailyTest; lastRunAt: number; last: DailyTestSummary | null }> = {};
+      for (const t of Object.keys(cfg.templates ?? {})) {
+        templates[t] = {
+          schedule: effectiveSchedule(cfg, t),
+          lastRunAt: lastRunAt.get(t) ?? 0,
+          last: lastSummary.get(t) ?? null,
+        };
+      }
+      return { templates, running };
+    },
+  };
+}

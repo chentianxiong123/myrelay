@@ -37,6 +37,49 @@ export interface CredentialField {
   };
 }
 
+/**
+ * 每日任务（定时测一次，失败按冷却规则处理 → 自动排除坏实例）。
+ *
+ * 两级配置：全局 `dailyTest` 给默认值，模板里 `templates.<name>.dailyTest` 覆盖。
+ * 只有 enabled=true 的模板才会被调度；时间按**本机时区**。
+ */
+export interface DailyTestConfig {
+  enabled?: boolean;
+  /** 几点跑（0-23），默认 4 点 */
+  hour?: number;
+  /** 几分跑（0-59），默认 0 */
+  minute?: number;
+  /** 测试并发（1-8），默认 3 */
+  concurrency?: number;
+  /** 测试提示语；缺省用 config.testPrompt */
+  prompt?: string;
+}
+
+export interface ResolvedDailyTest {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  concurrency: number;
+  prompt?: string;
+}
+
+export const DEFAULT_DAILY_TEST: ResolvedDailyTest = { enabled: false, hour: 4, minute: 0, concurrency: 3 };
+
+/** 规范化：非法值一律回退到 base（模板级覆盖 → 全局默认 → 硬默认） */
+export function normalizeDailyTest(raw: unknown, base: ResolvedDailyTest = DEFAULT_DAILY_TEST): ResolvedDailyTest {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const hour = Number(r.hour);
+  const minute = Number(r.minute);
+  const conc = Number(r.concurrency);
+  return {
+    enabled: r.enabled === undefined ? base.enabled : r.enabled === true,
+    hour: Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : base.hour,
+    minute: Number.isInteger(minute) && minute >= 0 && minute <= 59 ? minute : base.minute,
+    concurrency: Number.isFinite(conc) && conc >= 1 && conc <= 8 ? Math.round(conc) : base.concurrency,
+    prompt: typeof r.prompt === "string" && r.prompt.trim() ? r.prompt : base.prompt,
+  };
+}
+
 export interface TemplateConfig {
   /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
   type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic" | "codex" | "trae" | "cursor" | "dumate" | "freepi" | "deveco";
@@ -61,6 +104,8 @@ export interface TemplateConfig {
   ide_version?: string;
   /** 该模板暴露的模型列表 */
   models?: string[];
+  /** 每日任务（本模板的覆盖项，见 DailyTestConfig）：定时测一次，失败按冷却规则处理 */
+  dailyTest?: DailyTestConfig;
   /**
    * 模板级「成长中心」动作（签到 / 积分 / 额度 / 任务领奖）。
    * 面板据此在实例卡片上渲染按钮 → 调 /api/provider/action（providerActions 里同名实现）。
@@ -336,6 +381,8 @@ export interface AppConfig {
   autoCheckUpgrade: boolean;
   /** 日志等级阈值：error=只记错误(5xx)；warn=错误+4xx(默认)；info=再加成功(2xx)；debug=最全。 */
   logLevel: LogLevel;
+  /** 每日任务的全局默认（模板可用 templates.<name>.dailyTest 覆盖） */
+  dailyTest: ResolvedDailyTest;
   /** 日志目录：相对项目根或绝对路径。以前这个字段只存在 config.json 里，
    *  运行时（AppConfig）不带着，所以重启后就回到默认 logs/。 */
   logPath: string;
@@ -628,6 +675,7 @@ export function loadConfig(): AppConfig {
     panelPassword: raw.panelPassword ?? "",
     autoCheckUpgrade: raw.autoCheckUpgrade === true,
     logLevel: normalizeLogLevel(raw.logLevel),
+    dailyTest: normalizeDailyTest(raw.dailyTest),
     logPath: typeof raw.logPath === "string" && raw.logPath.trim() ? raw.logPath.trim() : "logs",
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",

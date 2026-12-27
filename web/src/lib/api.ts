@@ -70,6 +70,18 @@ export const api = {
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
   unbanInstance: (instanceId: string) => postJSON<{ ok: boolean }>('/api/instance/unban', { instanceId }),
+  /** 每日任务现状（全局默认 + 每模板生效调度与上次结果） */
+  getDailyTest: () => fetchJSON<{
+    ok: boolean; global: any; running: boolean;
+    templates: Record<string, { schedule: { enabled: boolean; hour: number; minute: number; concurrency: number }; lastRunAt: number; last: any }>;
+  }>('/api/daily-test'),
+  /** 写模板级每日任务（enabled/hour/minute） */
+  saveTemplateDailyTest: (template: string, patch: { enabled?: boolean; hour?: number; minute?: number; concurrency?: number }) =>
+    postJSON<{ ok: boolean; template: string; schedule: any }>('/api/template/daily-test', { template, ...patch }),
+  /** 立即跑一次（与定时任务同一条路径） */
+  runDailyTestNow: (template: string) =>
+    postJSON<{ ok: boolean; summary: { total: number; ok: number; cooled: number; failed: string[] } }>('/api/daily-test/run', { template }),
+
   /** 把一批失败结果喂给现有冷却机制（时长由 cooldownRules 决定） */
   cooldownInstances: (results: Array<{ id: string; status: number; error?: string }>) =>
     postJSON<{ ok: boolean; count: number; applied: Array<{ id: string; status: number; cooldownLeftMs: number; banned: boolean }>; note: string }>(

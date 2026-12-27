@@ -246,6 +246,26 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 
 「探测」只证明 `/models` 列表接口通；「测试示例」才证明**模型/搜索真能用**。两者都是手动触发，不挂定时任务。
 
+### 每日任务（按模板，每天测一次 → 自动排除坏实例）
+
+两级配置，模板级覆盖全局默认（时间按**本机时区**）：
+
+```jsonc
+"dailyTest": { "enabled": true, "hour": 4, "minute": 0, "concurrency": 3 },
+"templates": {
+  "opencodezen": { "dailyTest": { "enabled": true, "hour": 5 } }
+}
+```
+
+到点自动跑一次「测试示例」，失败的实例喂给 `gateway.fail()` → **你的冷却规则链**
+（和手动一键测试、真实请求失败是同一条路），于是「429 → 24h」这类规则会自动把坏实例排除掉，
+到期自动恢复。
+
+- 面板：供应商页模板详情 → 「每日任务」按钮（启用 / 时:分 / 立即跑一次 / 上次结果）。
+- 一天只跑一次；**启动时如果今天的点已经过了，不补跑**（避免重启风暴）。
+- 调度参数每次 tick 现读配置，改完或热重载立即生效。
+- API：`GET /api/daily-test`、`POST /api/template/daily-test`、`POST /api/daily-test/run`。
+
 ### 测试失败也记冷却（复用现有冷却规则，不是另一套机制）
 
 供应商页「一键测试示例」旁边有个「**不过就记冷却**」勾选（默认勾上）：测完把不过的实例按

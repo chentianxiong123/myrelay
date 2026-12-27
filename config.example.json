@@ -67,6 +67,7 @@
   "autoCheckUpgrade": false,
   "logLevel": "warn",
   "logPath": "logs",
+  "dailyTest": { "enabled": false, "hour": 4, "minute": 0, "concurrency": 3 },
   "proxyPools": {},
   "templates": {
     "baidu": {

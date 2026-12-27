@@ -413,6 +413,11 @@ export default function Providers() {
   const [batchBusy, setBatchBusy] = useState<false | 'probe' | 'test'>(false)
   /** 一键测试示例：测试不过的实例按真实失败处理（走 cooldownRules，时长由规则决定） */
   const [cooldownOn, setCooldownOn] = useState(true)
+  /** 每日任务：每个模板的生效调度 + 上次结果（后端定时器状态） */
+  const [daily, setDaily] = useState<{ templates: Record<string, any> } | null>(null)
+  const [dailyOpen, setDailyOpen] = useState(false)
+  const [dailyDraft, setDailyDraft] = useState({ enabled: false, hour: 4, minute: 0 })
+  const [dailyBusy, setDailyBusy] = useState(false)
   /** 流式进度：边测边出结果，不阻塞成一片空白 */
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -438,6 +443,8 @@ export default function Providers() {
     try {
       const next = await api.getConfig()
       setCfg(next)
+      // 每日任务状态拿不到不影响主流程
+      api.getDailyTest().then(setDaily).catch(() => { /* 忽略：只是状态展示 */ })
       return next
     } catch (e: any) {
       setMsg(`加载失败：${e.message}`)
@@ -707,6 +714,18 @@ export default function Providers() {
                 )}
                 <button onClick={() => openAdd(activeTemplateInfo.name)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white transition hover:bg-emerald-500">
                   <Plus className="h-4 w-4" />{t('实例')}</button>
+                <button onClick={() => {
+                  const st = daily?.templates?.[activeTemplateInfo.name]?.schedule
+                  setDailyDraft({ enabled: !!st?.enabled, hour: st?.hour ?? 4, minute: st?.minute ?? 0 })
+                  setDailyOpen(true)
+                }} className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-sm text-gray-300 transition hover:bg-gray-700">
+                  <Clock className="h-4 w-4" />{t('每日任务')}
+                  <span className="text-xs text-gray-500">
+                    {daily?.templates?.[activeTemplateInfo.name]?.schedule?.enabled
+                      ? `${String(daily.templates[activeTemplateInfo.name].schedule.hour).padStart(2, '0')}:${String(daily.templates[activeTemplateInfo.name].schedule.minute).padStart(2, '0')}`
+                      : t('关')}
+                  </span>
+                </button>
                 <button onClick={() => {
                   const t = cfg?.templates.find(t => t.name === activeTemplateInfo.name)
                   setTplCfgDraft({
@@ -1079,6 +1098,68 @@ export default function Providers() {
           </div>
         </div>
       </Dialog>
+      {dailyOpen && activeTemplateInfo && (
+        <Dialog open onClose={() => setDailyOpen(false)} title={`${t('每日任务：')}${activeTemplateInfo.name}`} width="max-w-md">
+          <div className="space-y-4">
+            <p className="text-xs text-gray-500">
+              {t('每天定时跑一次「测试示例」；不过的实例按你的冷却规则链处理（自动排除，到期自动恢复）。时间按本机时区。')}
+            </p>
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">
+              <span>{t('启用每日任务')}</span>
+              <input type="checkbox" checked={dailyDraft.enabled} onChange={e => setDailyDraft({ ...dailyDraft, enabled: e.target.checked })} />
+            </label>
+            <div className="flex items-end gap-2">
+              <label className="block">
+                <span className="mb-1 block text-xs text-gray-400">{t('时')}</span>
+                <input type="number" min={0} max={23} value={dailyDraft.hour}
+                  onChange={e => setDailyDraft({ ...dailyDraft, hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)) })}
+                  className="w-20 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm font-mono" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-gray-400">{t('分')}</span>
+                <input type="number" min={0} max={59} value={dailyDraft.minute}
+                  onChange={e => setDailyDraft({ ...dailyDraft, minute: Math.max(0, Math.min(59, Number(e.target.value) || 0)) })}
+                  className="w-20 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm font-mono" />
+              </label>
+              <span className="pb-2 text-xs text-gray-600">
+                {t('每天')} {String(dailyDraft.hour).padStart(2, '0')}:{String(dailyDraft.minute).padStart(2, '0')}
+              </span>
+            </div>
+            {(() => {
+              const st = daily?.templates?.[activeTemplateInfo.name]
+              if (!st?.last) return <p className="text-xs text-gray-600">{t('还没跑过')}</p>
+              return (
+                <p className="text-xs text-gray-500">
+                  {t('上次')}{String(st.last.at).slice(5, 16).replace('T', ' ')}：
+                  {t('通过')} {st.last.ok}/{st.last.total} · {t('冷却')} {st.last.cooled}
+                </p>
+              )
+            })()}
+            <div className="flex justify-end gap-2">
+              <button disabled={dailyBusy} onClick={async () => {
+                setDailyBusy(true)
+                try {
+                  const r = await api.runDailyTestNow(activeTemplateInfo.name)
+                  setMsg(`${t('立即跑完')}：${r.summary.ok}/${r.summary.total} ${t('通过')}，${t('冷却')} ${r.summary.cooled}`)
+                  const d = await api.getDailyTest()
+                  setDaily(d)
+                } catch (e: any) { setMsg(t('跑失败：') + e.message) } finally { setDailyBusy(false) }
+              }} className="rounded bg-gray-800 px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700 disabled:opacity-50">
+                {dailyBusy ? t('跑着呢…') : t('立即跑一次')}</button>
+              <button onClick={() => setDailyOpen(false)} className="rounded bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700">{t('取消')}</button>
+              <button disabled={dailyBusy} onClick={async () => {
+                setDailyBusy(true)
+                try {
+                  await api.saveTemplateDailyTest(activeTemplateInfo.name, dailyDraft)
+                  setMsg(t('每日任务已保存'))
+                  setDailyOpen(false)
+                  await load()
+                } catch (e: any) { setMsg(t('保存失败：') + e.message) } finally { setDailyBusy(false) }
+              }} className="rounded bg-emerald-600 px-3 py-1.5 text-sm text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
       {tplCfgOpen && activeTemplateInfo && (
         <Dialog open onClose={() => setTplCfgOpen(false)} title={`${t('冷却配置：')}${activeTemplateInfo.name}`} width="max-w-md">
           <div className="space-y-4">

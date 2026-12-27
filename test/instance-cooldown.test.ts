@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Gateway } from "../src/gateway.ts";
-import { applyTestOutcomes } from "../src/routes/panel.ts";
+import { applyTestOutcomes } from "../src/test-run.ts";
 import type { InstanceConfig } from "../src/config.ts";
 
 /**

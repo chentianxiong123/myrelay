@@ -1,6 +1,7 @@
 import { handlePanel } from "./routes/panel.ts";
 import { handleV1 } from "./routes/v1.ts";
 import { json } from "./http.ts";
+import { createDailyTestScheduler } from "./daily-test.ts";
 import { Router } from "./router.ts";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -444,6 +445,13 @@ export function createServer(cfg: AppConfig) {
   const stickySaver = setInterval(() => { flushSticky(); }, 30_000);
   stickySaver.unref?.();
 
+  // 每日任务调度器：每分钟看一眼「到点没」，到点就按模板跑一次测试示例，
+  // 失败的实例交给现有冷却规则链处理（自动排除坏实例）。
+  const dailyTest = createDailyTestScheduler({
+    cfg: () => liveCfg,
+    router: () => router,
+  });
+
   const server = Bun.serve({
     hostname: liveCfg.bind,
     port: liveCfg.port,
@@ -509,6 +517,7 @@ export function createServer(cfg: AppConfig) {
         mcpTools,
         authed,
         searchProbe: searchProbeOne,
+        dailyTest,
       });
       if (panel) return panel;
 
@@ -529,6 +538,7 @@ export function createServer(cfg: AppConfig) {
     },
   });
 
+  dailyTest.start();
   return server;
 }
 
