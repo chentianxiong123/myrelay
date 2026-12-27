@@ -246,15 +246,22 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 
 「探测」只证明 `/models` 列表接口通；「测试示例」才证明**模型/搜索真能用**。两者都是手动触发，不挂定时任务。
 
-### 冻结（测不过就凉一段时间）
+### 测试失败也记冷却（复用现有冷却规则，不是另一套机制）
 
-供应商页「一键测试示例」旁边有个「**不过就冻结**」开关（默认开，24 小时）：跑完把不过的实例
-写 `cooldownUntil = now + N 小时` 进 `config.json`，**冻结期内不参与路由**，到期**自动恢复**，不需要人工解冻。
+供应商页「一键测试示例」旁边有个「**不过就记冷却**」勾选（默认勾上）：测完把不过的实例按
+**真实失败**喂进 `gateway.fail()`，时长/策略完全由 `config.cooldownRules` 决定。
 
-- 实例菜单里也能手动「冻结 24 小时 / 解除冻结」：`POST /api/instance/cooldown { id | ids, hours }`，`hours=0` = 解冻。
-- 与 `banned` 的区别：`banned` 是永久隔离（需人工解除），`cooldownUntil` 是限时冻结；两者都不参与路由，互不覆盖。
-- 与失败冷却的区别：失败冷却在内存里，重启就忘；冻结写配置，重启后依然生效（面板仍显示「冷却 Ns」）。
-- 冻结状态会在面板实例行显示剩余时间，过期后自动消失（不需要重启或点任何按钮）。
+以前测试是 silent 的（不记统计、不触发冷却），所以「测出 429」对运行态毫无影响 —— 实例照样
+留在池子里被真实请求继续打。现在把这条线接上即可，仓库里那条规则就够用：
+
+```jsonc
+{ "name": "opencodezen 429 冻结24小时（特例）", "status": [429],
+  "templates": ["opencodezen"], "cooldownMs": 86400000, "strategy": "fixed" }
+```
+
+- 想改时长就改规则（`cooldownMs` / `strategy`），不要改代码。
+- 没命中任何规则的失败走默认冷却（`cooldownMs` 起，按 `cooldownStrategy` 递增，封顶 `cooldownMaxMs`）。
+- 手动把一批失败结果喂进冷却引擎：`POST /api/instance/cooldown { results: [{ id, status, error }] }`。
 
 ## 端到端流程
 

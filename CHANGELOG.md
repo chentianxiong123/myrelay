@@ -4,14 +4,16 @@
 
 ## 2026-12-27
 
-- **feat(panel)**：「一键测试示例」支持「**不过就冻结 N 小时**」（默认开、24h）。测完把不过的实例写
-  `cooldownUntil = now + N 小时` 进 `config.json`：冻结期内不参与路由，**到期自动恢复**，不需要人工解冻。
-  以前只有两种状态——失败冷却（内存态，重启就忘）和 `banned`（永久，要人工解除），都不适合「测不过就凉一天」。
-- **feat(panel)**：新增 `POST /api/instance/cooldown { id | ids, hours }`（`hours=0` 解冻）；实例菜单加
-  「冻结 24 小时 / 解除冻结」。
-- **fix(gateway)**：`healthy()` 尊重 config 里的 `cooldownUntil`；`status()` 把它折算成 `cooldownLeftMs`——
-  否则实例被冻住不参与路由，面板却显示「就绪」，排查时会被误导。
-- **test**：新增 `test/instance-freeze.test.ts`（10 条：写/清字段、路由过滤、到期自动恢复、banned 互不覆盖、状态展示）。
+- **feat(panel)**：一键测试示例的失败结果**接入现有失败冷却机制**（`gateway.fail()` → `config.cooldownRules`），
+  面板加「不过就记冷却」开关（默认开）。以前测试是 silent 的，测出 429 对运行态毫无影响 ——
+  实例照样留在池子里被真实请求继续打；仓库里那条「opencodezen 429 冻结24小时」规则因此一直对测试不生效。
+  现在时长/策略全由规则决定，不新增任何状态。
+- **feat(panel)**：新增 `POST /api/instance/cooldown { results: [{ id, status, error }] }`：把一批失败结果
+  喂给冷却引擎（不写配置、不记统计），返回每个实例算出的 `cooldownLeftMs` / `banned`。
+- **revert**：回退上一版自造的 `InstanceConfig.cooldownUntil`「冻结」机制（含 `/api/instance/cooldown` 的
+  hours 参数、实例菜单冻结项）。那套东西和现有冷却机制并行，属于重复造轮子。
+- **test**：`test/instance-cooldown.test.ts`（5 条：429 命中 24h 规则、502 未命中走默认、ok() 清零、
+  规则 templates 作用域、空输入）。
 
 ## 2026-12-26
 

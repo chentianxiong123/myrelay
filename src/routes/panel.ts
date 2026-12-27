@@ -240,42 +240,23 @@ async function runChatTest(
 }
 
 /**
- * 纯函数：把冻结标记写在一组实例对象上（写盘与内存共用同一份逻辑）。
- * hours > 0 → cooldownUntil = now + hours；hours <= 0 → 删除该字段（解冻）。
- */
-export function applyFreeze(list: any[], ids: string[], hours: number, now = Date.now()): number {
-  const until = hours > 0 ? now + Math.round(hours * 3_600_000) : 0;
-  let n = 0;
-  for (const inst of list ?? []) {
-    if (!ids.includes(inst?.id)) continue;
-    if (until) inst.cooldownUntil = until;
-    else delete inst.cooldownUntil;
-    n++;
-  }
-  return n;
-}
-
-/**
- * 冻结/解冻实例：写 config.json 的 `cooldownUntil`（重启后依然生效），同时同步内存对象。
+ * 把一批「失败结果」喂给**现有的失败冷却机制**（gateway.fail → 冷却规则链）。
  *
- * hours > 0 → 冻结到 now + hours；hours <= 0 → 解除冻结。
- * 刻意不走 reloadRuntime：一键测试可能一次冻二十个实例，不该为了这个重建整个路由。
+ * 为什么这么做：冷却规则链（config.cooldownRules）本来就是为真实请求失败写的，
+ * 例如「opencodezen 429 → 冻结 24 小时」。以前面板的一键测试是 silent 的，
+ * 既不记统计也不触发冷却 —— 于是测试测出 429，实例照样留在池子里继续被打。
+ * 这里只做一件事：把测试结果按真实失败处理，时长/策略全部由**你的冷却规则**决定。
  */
-export async function freezeInstances(deps: PanelDeps, ids: string[], hours: number): Promise<number> {
-  const list = [...new Set(ids.filter(Boolean))];
-  if (!list.length) return 0;
-  let n = 0;
-  const res = await updateConfigFile((raw: any) => {
-    n = applyFreeze(raw.instances, list, hours);
-    return { raw };
-  });
-  if (res instanceof Response) return 0;
-  const gw = deps.router().gateway;
-  const live = deps.cfg().instances.filter(i => list.includes(i.id));
-  applyFreeze(live, list, hours);
-  // 解冻时顺手清内存里的失败冷却，否则面板还是显示「冷却中」
-  if (hours <= 0) for (const inst of live) gw.unban(inst.id);
-  return n;
+export function applyTestOutcomes(
+  router: { gateway: { ok: (id: string) => void; fail: (s: string | undefined, id: string, status: number, insts: any, tpls: any, err?: string) => void } },
+  cfg: { instances: any[]; templates: any },
+  results: Array<{ id: string; ok: boolean; status: number; error?: string }>,
+): void {
+  const gw = router.gateway;
+  for (const r of results) {
+    if (r.ok) gw.ok(r.id);
+    else gw.fail(undefined, r.id, Number(r.status) || 0, cfg.instances, cfg.templates, r.error);
+  }
 }
 
 export interface PanelDeps {
@@ -707,20 +688,28 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   }
 
   if (req.method === "POST" && path === "/api/instance/cooldown") {
-    // 手动冻结/解冻：body: { id | ids: string[], hours }；hours<=0 → 解除
+    // 把一批「失败结果」喂给现有冷却机制（规则链决定时长），不写配置、不记统计。
+    // body: { results: [{ id, status, error? }] } 或 { ids: [...], status, error? }
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const ids: string[] = Array.isArray(body.ids) ? body.ids.map(String)
-      : body.id ? [String(body.id)] : [];
-    if (!ids.length) return json(400, { error: "id or ids required" });
-    const hours = Math.min(24 * 30, Math.max(0, Number(body.hours) || 0));
+    const rows: Array<{ id: string; status: number; error?: string }> = Array.isArray(body.results)
+      ? body.results.map((r: any) => ({ id: String(r?.id ?? ""), status: Number(r?.status) || 0, error: r?.error ? String(r.error) : undefined }))
+      : Array.isArray(body.ids)
+        ? body.ids.map((id: any) => ({ id: String(id), status: Number(body.status) || 0, error: body.error ? String(body.error) : undefined }))
+        : [];
+    const list = rows.filter(r => r.id);
+    if (!list.length) return json(400, { error: "results or ids required" });
     try {
-      const n = await freezeInstances(deps, ids, hours);
-      logSystem("instance_freeze", `source=manual hours=${hours} ids=${ids.join(",")}`, "info");
-      return json(200, {
-        ok: true, ids, hours, count: n,
-        note: hours > 0 ? `已冻结 ${n} 个实例 ${hours} 小时（到期自动恢复）` : `已解除 ${n} 个实例的冻结`,
-      });
+      applyTestOutcomes(deps.router(), deps.cfg(), list.map(r => ({ id: r.id, ok: false, status: r.status, error: r.error })));
+      logSystem("test_cooldown", `source=manual ids=${list.map(r => r.id).join(",")}`, "info");
+      const health = deps.router().status().health;
+      const applied = list.map(r => ({
+        id: r.id,
+        status: r.status,
+        cooldownLeftMs: health[r.id]?.cooldownLeftMs ?? 0,
+        banned: !!health[r.id]?.banned,
+      }));
+      return json(200, { ok: true, count: applied.length, applied, note: "已按冷却规则处理" });
     } catch (e) {
       return json(500, { error: String(e).slice(0, 120) });
     }
@@ -1050,8 +1039,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const maxTokens = Math.min(1024, Math.max(1, Number(body.maxTokens) || 64));
     const CONCURRENCY = Math.min(8, Math.max(1, Number(body.concurrency) || 3));
     const wantStream = body.stream === true;
-    // 不过就冻结：失败的实例写 cooldownUntil（限时，到期自动恢复）；0/不传 = 不冻
-    const freezeHours = Math.min(24 * 30, Math.max(0, Number(body.freezeFailedHours) || 0));
+    // 测试结果要不要喂给冷却机制（gateway.fail → 你的 cooldownRules）。
+    // 默认 false：测试默认不打扰运行态；面板那个「不过就记冷却」勾上才生效。
+    const recordCooldown = body.recordCooldown === true;
     const targets = deps.cfg().instances.filter(i =>
       (!tplFilter || i.template === tplFilter)
       && (!instFilter || i.id === instFilter)
@@ -1078,29 +1068,26 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
 
     if (wantStream) {
       return sseStream(async (emit) => {
-        emit({ type: "start", total: targets.length, prompt, maxTokens, freezeFailedHours: freezeHours });
+        emit({ type: "start", total: targets.length, prompt, maxTokens, recordCooldown });
         // 批量时正文只回摘要：30 个实例各 4KB 正文会让 SSE 变胖，面板也只显示一两行
         await runAll((instanceId, r) => emit({ type: "result", instanceId, ...r, content: r.content.slice(0, 600) }));
         const okCount = targets.filter(i => results[i.id]?.ok).length;
-        const failed = targets.filter(i => !results[i.id]?.ok).map(i => i.id);
-        let frozen = 0;
-        if (freezeHours > 0 && failed.length) {
-          frozen = await freezeInstances(deps, failed, freezeHours);
-          logSystem("instance_freeze", `source=test-all hours=${freezeHours} ids=${failed.join(",")}`, "info");
-          for (const id of failed) emit({ type: "frozen", instanceId: id, hours: freezeHours });
+        if (recordCooldown) {
+          applyTestOutcomes(deps.router(), deps.cfg(),
+            targets.map(i => ({ id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error })));
+          logSystem("test_cooldown", `source=test-all failed=${targets.filter(i => !results[i.id]?.ok).map(i => i.id).join(",") || "-"}`, "info");
         }
-        emit({ type: "done", total: targets.length, ok: okCount, frozen, freezeFailedHours: freezeHours });
+        emit({ type: "done", total: targets.length, ok: okCount, recordCooldown, health: deps.router().status().health });
       });
     }
     await runAll();
     const okCount = targets.filter(i => results[i.id]?.ok).length;
-    const failed = targets.filter(i => !results[i.id]?.ok).map(i => i.id);
-    let frozen = 0;
-    if (freezeHours > 0 && failed.length) {
-      frozen = await freezeInstances(deps, failed, freezeHours);
-      logSystem("instance_freeze", `source=test-all hours=${freezeHours} ids=${failed.join(",")}`, "info");
+    if (recordCooldown) {
+      applyTestOutcomes(deps.router(), deps.cfg(),
+        targets.map(i => ({ id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error })));
+      logSystem("test_cooldown", `source=test-all failed=${targets.filter(i => !results[i.id]?.ok).map(i => i.id).join(",") || "-"}`, "info");
     }
-    return json(200, { ok: true, total: targets.length, okCount, frozen, results });
+    return json(200, { ok: true, total: targets.length, okCount, recordCooldown, health: deps.router().status().health, results });
   }
 
   if (req.method === "POST" && path === "/api/search/test-all") {

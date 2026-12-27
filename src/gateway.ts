@@ -103,8 +103,6 @@ export class Gateway {
       if (i.enabled !== true) return false;
       // 隔离状态两处都有：实例配置（持久化，重启仍在）+ 内存 health（本次运行命中）
       if (i.banned) return false;
-      // 限时冻结（面板「一键测试示例 → 不过就冻结」写入 config.json）：到期自动恢复
-      if (i.cooldownUntil && i.cooldownUntil > now) return false;
       const h = this.health.get(i.id);
       if (h?.banned) return false;
       return !h || h.cooldownUntil <= now;
@@ -333,7 +331,7 @@ export class Gateway {
   }
 
   /** 查看状态（面板用） */
-  status(instances?: InstanceConfig[]): {
+  status(): {
     sticky: Record<string, string>;
     health: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }>;
   } {
@@ -348,13 +346,6 @@ export class Gateway {
     }
     const sticky: Record<string, string> = {};
     for (const [k, v] of this.sticky) sticky[k] = v.instanceId;
-    // 限时冻结存在 config.json 里，也要反映到面板状态：
-    // 否则面板显示「就绪」但实例其实不参与路由，排查时会被误导。
-    for (const i of instances ?? []) {
-      if (!i.cooldownUntil || i.cooldownUntil <= now) continue;
-      const cur = h[i.id] ?? { cooldownLeftMs: 0, fails: 0 };
-      h[i.id] = { ...cur, cooldownLeftMs: Math.max(cur.cooldownLeftMs, i.cooldownUntil - now) };
-    }
     return { sticky, health: h };
   }
 

@@ -279,7 +279,7 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe, test, onFreeze, onUnfreeze }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe, test }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
@@ -289,8 +289,6 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
   onUnban?: () => void
   probe?: { ok: boolean; count?: number; error?: string; elapsedMs?: number }
   test?: { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }
-  onFreeze?: (hours: number) => void
-  onUnfreeze?: () => void
 }) {
   const { t } = useApp()
   const stats = instance.stats
@@ -354,14 +352,7 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
               <button onClick={e => { closeMenu(e); onUnban() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-emerald-400 hover:bg-emerald-500/10">
                 <Ban className="h-3.5 w-3.5" />{t('解除隔离')}</button>
             )}
-            {(instance.health?.cooldownLeftMs ?? 0) > 0 && onUnfreeze && (
-              <button onClick={e => { closeMenu(e); onUnfreeze() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-emerald-400 hover:bg-emerald-500/10">
-                <Clock className="h-3.5 w-3.5" />{t('解除冻结')}</button>
-            )}
-            {onFreeze && (
-              <button onClick={e => { closeMenu(e); onFreeze(24) }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-sky-300 hover:bg-sky-500/10">
-                <Clock className="h-3.5 w-3.5" />{t('冻结 24 小时')}</button>
-            )}
+
             <button onClick={e => { closeMenu(e); onDelete() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-red-400 hover:bg-red-500/10">
               <Trash2 className="h-3.5 w-3.5" />{t('删除')}</button>
           </div>
@@ -420,9 +411,8 @@ export default function Providers() {
   /** 一键测试示例（真实对话）结果：成功 / HTTP / 耗时 / 回复摘要 */
   const [batchTest, setBatchTest] = useState<Record<string, { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }> | null>(null)
   const [batchBusy, setBatchBusy] = useState<false | 'probe' | 'test'>(false)
-  /** 一键测试示例：不过就冻结（默认开，24h）。冻结写 config.json，到期自动恢复 */
-  const [freezeOn, setFreezeOn] = useState(true)
-  const [freezeHours, setFreezeHours] = useState(24)
+  /** 一键测试示例：测试不过的实例按真实失败处理（走 cooldownRules，时长由规则决定） */
+  const [cooldownOn, setCooldownOn] = useState(true)
   /** 流式进度：边测边出结果，不阻塞成一片空白 */
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -515,9 +505,9 @@ export default function Providers() {
     setBatchTest({})
     setProgress(null)
     setMsg('')
-    const freeze = freezeOn ? freezeHours : 0
+    const recordCooldown = cooldownOn
     try {
-      await api.testAllModelsStream({ template: tplName, prompt: cfg?.testPrompt ?? '请只回复：OK', onlyEnabled: (activeSummary?.enabled.length ?? 0) > 0, freezeFailedHours: freeze }, ev => {
+      await api.testAllModelsStream({ template: tplName, prompt: cfg?.testPrompt ?? '请只回复：OK', onlyEnabled: (activeSummary?.enabled.length ?? 0) > 0, recordCooldown }, ev => {
         if (ev.type === 'start') {
           setProgress({ done: 0, total: Number(ev.total) || 0 })
         } else if (ev.type === 'result') {
@@ -527,11 +517,11 @@ export default function Providers() {
           } }))
           setProgress(p => p ? { ...p, done: p.done + 1 } : p)
         } else if (ev.type === 'done') {
-          const frozen = Number(ev.frozen) || 0
+          const cooled = Object.values(ev.health ?? {}).filter((h: any) => (h?.cooldownLeftMs ?? 0) > 0).length
           setMsg(`测试示例完成：${ev.ok}/${ev.total} 个实例可用`
-            + (frozen ? ` · 不过的 ${frozen} 个已冻结 ${freeze} 小时` : ''))
-          // 冻结写进了 config.json，重拉一次让状态灯变「冷却」
-          if (frozen) void load()
+            + (recordCooldown && cooled ? ` · 当前 ${cooled} 个在冷却（时长按冷却规则）` : ''))
+          // 冷却进了运行态，重拉一次让状态灯变「冷却」
+          if (recordCooldown) void load()
         } else if (ev.type === 'error') {
           setMsg(`测试示例失败：${ev.error}`)
         }
@@ -599,17 +589,6 @@ export default function Providers() {
       await load()
     } catch (e: any) {
       setMsg(`解除隔离失败：${e.message}`)
-    }
-  }
-
-  /** 冻结（hours>0，到期自动恢复）/ 解冻（hours=0）单个实例 */
-  const freezeInstance = async (instance: InstanceInfo, hours: number) => {
-    try {
-      const r = await api.freezeInstances([instance.id], hours)
-      setMsg(`${instance.name || instance.id}：${r.note}`)
-      await load()
-    } catch (e: any) {
-      setMsg(`${hours > 0 ? '冻结' : '解冻'}失败：${e.message}`)
     }
   }
 
@@ -714,16 +693,10 @@ export default function Providers() {
                     : t('一键测试示例')}</button>
                 <label
                   className="inline-flex items-center gap-1.5 rounded-lg border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs text-gray-300"
-                  title={t('测试不过的实例自动冻结（写 config.json，到期自动恢复）')}
+                  title={t('测试不过的实例按真实失败处理：走你的冷却规则链（cooldownRules），时长/策略都由规则决定')}
                 >
-                  <input type="checkbox" checked={freezeOn} onChange={e => setFreezeOn(e.target.checked)} className="accent-emerald-500" />
-                  {t('不过就冻结')}
-                  <input
-                    type="number" min={1} max={720} value={freezeHours} disabled={!freezeOn}
-                    onChange={e => setFreezeHours(Math.max(1, Math.min(720, Number(e.target.value) || 24)))}
-                    className="w-12 rounded border border-gray-700 bg-gray-900 px-1 py-0.5 text-center text-xs text-gray-200 disabled:opacity-50"
-                  />
-                  {t('小时')}
+                  <input type="checkbox" checked={cooldownOn} onChange={e => setCooldownOn(e.target.checked)} className="accent-emerald-500" />
+                  {t('不过就记冷却')}
                 </label>
                 {batchBusy && (
                   <button
@@ -801,8 +774,6 @@ export default function Providers() {
                 onToggle={() => toggleInstance(instance, instance.enabled !== true)}
                 onDelete={() => remove(instance)}
                 onUnban={instance.banned || instance.health?.banned ? () => unbanInstance(instance.id) : undefined}
-                onFreeze={h => freezeInstance(instance, h)}
-                onUnfreeze={() => freezeInstance(instance, 0)}
                 probe={batchProbe?.[instance.id]}
                 test={batchTest?.[instance.id]}
               />

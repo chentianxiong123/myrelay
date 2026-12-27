@@ -290,5 +290,5 @@ export class Router {
   }
 
   /** 面板：实例状态 */
-  status() { return this.gateway.status(this.cfg?.instances); }
+  status() { return this.gateway.status(); }
 }

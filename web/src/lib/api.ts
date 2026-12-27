@@ -70,9 +70,10 @@ export const api = {
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
   unbanInstance: (instanceId: string) => postJSON<{ ok: boolean }>('/api/instance/unban', { instanceId }),
-  /** 冻结（hours>0，到期自动恢复）/ 解冻（hours<=0） */
-  freezeInstances: (ids: string[], hours: number) =>
-    postJSON<{ ok: boolean; ids: string[]; hours: number; count: number; note: string }>('/api/instance/cooldown', { ids, hours }),
+  /** 把一批失败结果喂给现有冷却机制（时长由 cooldownRules 决定） */
+  cooldownInstances: (results: Array<{ id: string; status: number; error?: string }>) =>
+    postJSON<{ ok: boolean; count: number; applied: Array<{ id: string; status: number; cooldownLeftMs: number; banned: boolean }>; note: string }>(
+      '/api/instance/cooldown', { results }),
   getSession: () => fetchJSON<{ loginEnabled: boolean; authed: boolean }>('/api/session'),
   login: (password: string) => postJSON<{ ok: boolean; error?: string }>('/api/login', { password }),
   logout: () => postJSON<{ ok: boolean }>('/api/logout', {}),
@@ -109,7 +110,7 @@ export const api = {
    * 走真实链路但 silent：不记统计、不触发冷却。
    */
   testAllModelsStream: (
-    opts: { template?: string; instanceId?: string; model?: string; prompt?: string; maxTokens?: number; onlyEnabled?: boolean; concurrency?: number; freezeFailedHours?: number },
+    opts: { template?: string; instanceId?: string; model?: string; prompt?: string; maxTokens?: number; onlyEnabled?: boolean; concurrency?: number; recordCooldown?: boolean },
     onEvent: (ev: Record<string, any>) => void,
     signal?: AbortSignal,
   ) => postSSE('/api/models/test-all', { ...opts, stream: true }, onEvent, signal),
