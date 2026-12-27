@@ -246,6 +246,16 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 
 「探测」只证明 `/models` 列表接口通；「测试示例」才证明**模型/搜索真能用**。两者都是手动触发，不挂定时任务。
 
+### 冻结（测不过就凉一段时间）
+
+供应商页「一键测试示例」旁边有个「**不过就冻结**」开关（默认开，24 小时）：跑完把不过的实例
+写 `cooldownUntil = now + N 小时` 进 `config.json`，**冻结期内不参与路由**，到期**自动恢复**，不需要人工解冻。
+
+- 实例菜单里也能手动「冻结 24 小时 / 解除冻结」：`POST /api/instance/cooldown { id | ids, hours }`，`hours=0` = 解冻。
+- 与 `banned` 的区别：`banned` 是永久隔离（需人工解除），`cooldownUntil` 是限时冻结；两者都不参与路由，互不覆盖。
+- 与失败冷却的区别：失败冷却在内存里，重启就忘；冻结写配置，重启后依然生效（面板仍显示「冷却 Ns」）。
+- 冻结状态会在面板实例行显示剩余时间，过期后自动消失（不需要重启或点任何按钮）。
+
 ## 端到端流程
 
 1. 客户端 → `myrelay /v1/chat/completions`（gateway 按 `token` 鉴权）→ `src/routes/v1.ts` 解析协议。

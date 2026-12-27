@@ -2,6 +2,17 @@
 
 本项目变更日志。日期格式 YYYY-MM-DD，按日期倒序。
 
+## 2026-12-27
+
+- **feat(panel)**：「一键测试示例」支持「**不过就冻结 N 小时**」（默认开、24h）。测完把不过的实例写
+  `cooldownUntil = now + N 小时` 进 `config.json`：冻结期内不参与路由，**到期自动恢复**，不需要人工解冻。
+  以前只有两种状态——失败冷却（内存态，重启就忘）和 `banned`（永久，要人工解除），都不适合「测不过就凉一天」。
+- **feat(panel)**：新增 `POST /api/instance/cooldown { id | ids, hours }`（`hours=0` 解冻）；实例菜单加
+  「冻结 24 小时 / 解除冻结」。
+- **fix(gateway)**：`healthy()` 尊重 config 里的 `cooldownUntil`；`status()` 把它折算成 `cooldownLeftMs`——
+  否则实例被冻住不参与路由，面板却显示「就绪」，排查时会被误导。
+- **test**：新增 `test/instance-freeze.test.ts`（10 条：写/清字段、路由过滤、到期自动恢复、banned 互不覆盖、状态展示）。
+
 ## 2026-12-26
 
 - **fix(log)**：日志系统审计（当前生产 `logLevel=debug`）修掉的真 bug：

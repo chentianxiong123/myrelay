@@ -70,6 +70,9 @@ export const api = {
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
   unbanInstance: (instanceId: string) => postJSON<{ ok: boolean }>('/api/instance/unban', { instanceId }),
+  /** 冻结（hours>0，到期自动恢复）/ 解冻（hours<=0） */
+  freezeInstances: (ids: string[], hours: number) =>
+    postJSON<{ ok: boolean; ids: string[]; hours: number; count: number; note: string }>('/api/instance/cooldown', { ids, hours }),
   getSession: () => fetchJSON<{ loginEnabled: boolean; authed: boolean }>('/api/session'),
   login: (password: string) => postJSON<{ ok: boolean; error?: string }>('/api/login', { password }),
   logout: () => postJSON<{ ok: boolean }>('/api/logout', {}),
@@ -106,7 +109,7 @@ export const api = {
    * 走真实链路但 silent：不记统计、不触发冷却。
    */
   testAllModelsStream: (
-    opts: { template?: string; instanceId?: string; model?: string; prompt?: string; maxTokens?: number; onlyEnabled?: boolean; concurrency?: number },
+    opts: { template?: string; instanceId?: string; model?: string; prompt?: string; maxTokens?: number; onlyEnabled?: boolean; concurrency?: number; freezeFailedHours?: number },
     onEvent: (ev: Record<string, any>) => void,
     signal?: AbortSignal,
   ) => postSSE('/api/models/test-all', { ...opts, stream: true }, onEvent, signal),
