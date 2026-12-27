@@ -2,6 +2,7 @@ import { handlePanel } from "./routes/panel.ts";
 import { handleV1 } from "./routes/v1.ts";
 import { json } from "./http.ts";
 import { createDailyTestScheduler } from "./daily-test.ts";
+import { loadState, mergeState, saveState, type PersistedState } from "./state-store.ts";
 import { Router } from "./router.ts";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -25,8 +26,9 @@ export function buildRouter(
   seedSticky?: Map<string, import("./gateway.ts").StickyEntry>,
   onBan?: (instanceId: string, ruleName: string) => void,
   onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
+  seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>,
 ): Router {
-  return new Router(cfg, seedSticky, onBan, onCooldown);
+  return new Router(cfg, seedSticky, onBan, onCooldown, seedHealth);
 }
 
 
@@ -148,8 +150,37 @@ export function createServer(cfg: AppConfig) {
   const bindSticky = (r: Router): void => {
     bindStickySource(() => r.gateway.stickyMap, () => r.gateway.stickyVersion, liveCfg.sticky.ttlSeconds);
   };
-  let router = buildRouter(liveCfg, loadSticky(liveCfg.sticky.ttlSeconds), persistBan, logCooldown);
+  // 从磁盘恢复运行态（冷却 / 失败数 / 隔离 / 每日任务上次运行时间）：
+  // 以前这些只在内存里，重启或一次热重载就全忘 —— 「429 已冻结 24 小时」立刻失效。
+  let persisted: PersistedState | null = loadState();
+  let dailyTest: ReturnType<typeof createDailyTestScheduler> | null = null;
+  let router = buildRouter(liveCfg, loadSticky(liveCfg.sticky.ttlSeconds), persistBan, logCooldown, persisted?.health);
   bindSticky(router);
+
+  /**
+   * 状态落盘：改动后 debounce 500ms 写一次（原子写），进程退出前同步写。
+   * 不每次改都写：批量测试一次能改二十个实例，逐个写盘太浪费。
+   */
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const persistNow = (): void => {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    const snap: PersistedState = {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      health: router?.gateway?.snapshot() ?? {},
+      dailyTest: dailyTest?.snapshot() ?? {},
+    };
+    if (saveState(snap)) persisted = snap;
+  };
+  const scheduleSave = (): void => {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => { saveTimer = null; persistNow(); }, 500);
+  };
+  router.gateway.onChange = scheduleSave;
+  process.on("exit", persistNow);
+  for (const sig of ["SIGTERM", "SIGINT"] as const) {
+    process.on(sig, () => { persistNow(); process.exit(0); });
+  }
 
   /** 本站密钥集合：只支持一个 token，去空去重 */
   const gatewayKeysOf = (c: AppConfig): string[] => {
@@ -205,7 +236,10 @@ export function createServer(cfg: AppConfig) {
     setLogPath(next.logPath || "logs");
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;
-    router = buildRouter(next, seedSticky, persistBan, logCooldown);
+    // 热重载同样要把 health 带过去：一次 config 改动不该把所有冷却清空
+    const seedHealth = router?.gateway?.snapshot();
+    router = buildRouter(next, seedSticky, persistBan, logCooldown, seedHealth);
+    router.gateway.onChange = scheduleSave;
     bindSticky(router);
     gatewayKeys = gatewayKeysOf(next);
     configError = null;
@@ -447,9 +481,10 @@ export function createServer(cfg: AppConfig) {
 
   // 每日任务调度器：每分钟看一眼「到点没」，到点就按模板跑一次测试示例，
   // 失败的实例交给现有冷却规则链处理（自动排除坏实例）。
-  const dailyTest = createDailyTestScheduler({
+  dailyTest = createDailyTestScheduler({
     cfg: () => liveCfg,
     router: () => router,
+    seed: persisted?.dailyTest as any,
   });
 
   const server = Bun.serve({
@@ -538,7 +573,9 @@ export function createServer(cfg: AppConfig) {
     },
   });
 
-  dailyTest.start();
+  dailyTest?.start();
+  const restoredHealth = Object.keys(persisted?.health ?? {}).length;
+  if (restoredHealth) logSystem("state_restore", `health=${restoredHealth} file=state.json`, "info");
   return server;
 }
 

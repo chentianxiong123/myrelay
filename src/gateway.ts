@@ -58,6 +58,8 @@ export class Gateway {
     private onBan?: (instanceId: string, ruleName: string) => void,
     /** 进入冷却时回调（instanceId, 规则名, 冷却毫秒）—— 由外部写系统日志 */
     private onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
+    /** 启动时恢复上次落盘的 health（冷却/失败数/隔离），重启不再「一键复活」 */
+    seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>,
   ) {
     this.stickyCfg = {
       ttlSeconds: sticky?.ttlSeconds ?? 86400,
@@ -66,6 +68,35 @@ export class Gateway {
     };
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
     if (seedSticky && seedSticky.size) this.sticky = new Map(seedSticky);
+    if (seedHealth) this.restore(seedHealth);
+  }
+
+  /** 状态变化回调（server 注入：debounce 落盘用） */
+  onChange?: () => void;
+
+  /** 导出 health 快照（落盘用）：只留非空条目 */
+  snapshot(): Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }> {
+    const now = Date.now();
+    const out: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }> = {};
+    for (const [id, h] of this.health) {
+      const cooldownUntil = h.cooldownUntil > now ? h.cooldownUntil : 0;
+      if (!cooldownUntil && !h.fails && !h.banned) continue;
+      out[id] = { cooldownUntil, fails: h.fails };
+      if (h.banned) { out[id].banned = true; if (h.banRule) out[id].banRule = h.banRule; }
+    }
+    return out;
+  }
+
+  /** 恢复 health 快照（过期的冷却自动丢弃） */
+  restore(snapshot: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>): void {
+    const now = Date.now();
+    for (const [id, h] of Object.entries(snapshot ?? {})) {
+      if (!h || typeof h !== "object") continue;
+      const cooldownUntil = Number(h.cooldownUntil) > now ? Number(h.cooldownUntil) : 0;
+      const fails = Number(h.fails) > 0 ? Math.floor(Number(h.fails)) : 0;
+      if (!cooldownUntil && !fails && h.banned !== true) continue;
+      this.health.set(id, { cooldownUntil, fails, ...(h.banned === true ? { banned: true, banRule: h.banRule } : {}) });
+    }
   }
 
   /**
@@ -241,6 +272,7 @@ export class Gateway {
         this.health.set(instanceId, h);
         this.markPinFailed(session, instanceId);
         this.onBan?.(instanceId, h.banRule);
+        this.onChange?.();
         return;
       }
       if (rule.cooldownMs !== undefined) base = rule.cooldownMs;
@@ -259,6 +291,7 @@ export class Gateway {
     this.markPinFailed(session, instanceId);
     // 冷却事件进系统日志（规则链命中 / 默认退避），否则面板系统日志里看不到
     this.onCooldown?.(instanceId, rule?.name ?? "默认退避", cooldown);
+    this.onChange?.();
   }
 
   /** 规则链匹配：按顺序找第一条命中的规则。条件之间为「与」关系。 */
@@ -300,15 +333,19 @@ export class Gateway {
     h.fails = 0;
     h.cooldownUntil = 0;
     this.health.set(instanceId, h);
+    this.onChange?.();
   }
 
   /** 成功 → 实例恢复；失败惩罚衰减（每次成功减 1，不硬清零），保留一段较低权重 = 失败过的实例短暂降权 */
   ok(instanceId: string): void {
     const h = this.health.get(instanceId);
     if (!h) return;
+    // 只有真的改动了才回调落盘：ok() 每个成功请求都会调，没变化就别写盘
+    const had = h.fails > 0 || h.cooldownUntil > 0;
     h.fails = Math.max(0, h.fails - 1);
     h.cooldownUntil = 0;
     this.health.set(instanceId, h);
+    if (had) this.onChange?.();
   }
 
   /** 从账号池按策略选一个 key（轮询）。空池返回 undefined（= Bearer public） */

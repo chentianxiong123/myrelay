@@ -45,6 +45,8 @@ const DEFAULT_FALLBACK: ResolvedDailyTest = { enabled: false, hour: 4, minute: 0
 export interface DailyTestDeps {
   cfg: () => AppConfig;
   router: () => Router;
+  /** 上次落盘的状态（重启后接着算「今天跑过没」） */
+  seed?: Record<string, { lastRunAt: number; last?: DailyTestSummary | null }>;
   /** 日志出口（默认 logSystem），测试可注入 */
   log?: (event: string, detail: string) => void;
 }
@@ -98,6 +100,8 @@ export interface DailyTestScheduler {
   tick: () => Promise<void>;
   /** 立即跑某个模板（面板按钮） */
   runNow: (template: string) => Promise<DailyTestSummary>;
+  /** 导出状态（落盘用） */
+  snapshot: () => Record<string, { lastRunAt: number; last: DailyTestSummary | null }>;
   status: () => {
     templates: Record<string, { schedule: ResolvedDailyTest; lastRunAt: number; last: DailyTestSummary | null }>;
     running: boolean;
@@ -111,6 +115,11 @@ export interface DailyTestScheduler {
 export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestScheduler {
   const lastRunAt = new Map<string, number>();
   const lastSummary = new Map<string, DailyTestSummary>();
+  // 从磁盘恢复：重启后「今天已经跑过」这件事不该忘，否则一重启就再跑一遍
+  for (const [t, v] of Object.entries(deps.seed ?? {})) {
+    if (v?.lastRunAt) lastRunAt.set(t, v.lastRunAt);
+    if (v?.last) lastSummary.set(t, v.last);
+  }
   let timer: ReturnType<typeof setInterval> | null = null;
   let running = false;
 
@@ -164,6 +173,11 @@ export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestSchedule
     },
     tick,
     runNow,
+    snapshot() {
+      const out: Record<string, { lastRunAt: number; last: DailyTestSummary | null }> = {};
+      for (const [t, at] of lastRunAt) out[t] = { lastRunAt: at, last: lastSummary.get(t) ?? null };
+      return out;
+    },
     status() {
       const cfg = deps.cfg();
       const templates: Record<string, { schedule: ResolvedDailyTest; lastRunAt: number; last: DailyTestSummary | null }> = {};

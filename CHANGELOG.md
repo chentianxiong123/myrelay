@@ -4,6 +4,15 @@
 
 ## 2026-12-27
 
+- **feat(state)**：运行态持久化到 `state.json`（冷却 / 失败数 / 隔离 / 每日任务上次运行时间）。
+  以前这些只在内存里：**进程重启或一次 config 热重载就会重建 Router，所有冷却瞬间失效** ——
+  「429 已冻结 24 小时」重启后立刻复活，坏实例又被真实请求打。现在：
+  `Gateway.snapshot()/restore()` + `onChange` 回调（debounce 500ms 原子写，退出前同步写）；
+  `reloadRuntime` 把旧网关的 health 带进新 Router；每日任务的 `lastRunAt` 也一起存，
+  重启后不会重复跑当天的任务。文件损坏只打 stderr，不拦启动。
+- **test**：`test/state-store.test.ts`（12 条：过期丢弃、隔离保留、round-trip、坏文件、
+  合并、快照/恢复等价重启、onChange 只在真变化时触发、每日任务 seed）。
+
 - **feat(panel)**：一键测试示例的失败结果**接入现有失败冷却机制**（`gateway.fail()` → `config.cooldownRules`），
   面板加「不过就记冷却」开关（默认开）。以前测试是 silent 的，测出 429 对运行态毫无影响 ——
   实例照样留在池子里被真实请求继续打；仓库里那条「opencodezen 429 冻结24小时」规则因此一直对测试不生效。
