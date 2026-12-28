@@ -1,457 +1,617 @@
 import { useApp } from '@/ThemeProvider'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown } from 'lucide-react'
+import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown, Network } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 
-type Pool = { proxyUrl: string; type: string; isActive: boolean; noProxy: string; bound: number }
+type ExitInfo = {
+  url: string
+  type: string
+  isActive: boolean
+  noProxy: string
+  bound: number
+  pools: string[]
+  health: { cooldownLeftMs: number; fails: number } | null
+}
+type PoolInfo = {
+  exits: string[]
+  isActive: boolean
+  strategy: string
+  retryAttempts: number
+  noProxy: string
+  bound: number
+  members: Array<{ name: string; url: string; isActive: boolean; health: { cooldownLeftMs: number; fails: number } | null }>
+}
+type TestRes = { ok: boolean; latencyMs?: number; ip?: string; warning?: string; error?: string }
+type StreamResult = { ok: boolean; status?: number; elapsedMs?: number; error?: string }
 
 export default function ProxiesPage() {
   const { t } = useApp()
+  const [tab, setTab] = useState<'exits' | 'pools'>('exits')
   const [msg, setMsg] = useState('')
-  const [pools, setPools] = useState<Record<string, Pool>>({})
-  const [poolNames, setPoolNames] = useState<string[]>([])
   const [busy, setBusy] = useState<string | null>(null)
-  const [testRes, setTestRes] = useState<Record<string, { latencyMs?: number; ip?: string; error?: string; ok?: boolean }>>({})
-  /** 测速结果按延迟排序（默认按池名，保留用户配置顺序） */
-  const [sortByLatency, setSortByLatency] = useState(false)
-  /** 一键测速进度（流式逐条回，边测边显示） */
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+
+  const [exits, setExits] = useState<Record<string, ExitInfo>>({})
+  const [pools, setPools] = useState<Record<string, PoolInfo>>({})
+  const [instances, setInstances] = useState<Array<{ id: string; name?: string; proxyPool?: string; exit?: string }>>([])
+
+  /** 出口单测结果 */
+  const [exitTest, setExitTest] = useState<Record<string, TestRes>>({})
+  /** 池的测试结果：连通性 / 实例内部测试 */
+  const [poolConn, setPoolConn] = useState<Record<string, Record<string, TestRes>>>({})
+  const [poolInst, setPoolInst] = useState<Record<string, { instanceId: string; results: Record<string, StreamResult> }>>({})
+  const [progress, setProgress] = useState<{ pool: string; kind: 'conn' | 'inst'; done: number; total: number } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  // 新建/编辑弹窗
-  const [showForm, setShowForm] = useState(false)
-  const [editing, setEditing] = useState<string | null>(null)
-  const [formName, setFormName] = useState('')
-  const [formUrl, setFormUrl] = useState('')
-  const [formType, setFormType] = useState('http')
-  const [formActive, setFormActive] = useState(true)
+  // 出口弹窗
+  const [showExitForm, setShowExitForm] = useState(false)
+  const [editingExit, setEditingExit] = useState<string | null>(null)
+  const [exitName, setExitName] = useState('')
+  const [exitUrl, setExitUrl] = useState('')
+  const [exitType, setExitType] = useState('http')
+  const [exitActive, setExitActive] = useState(true)
 
-  // 设置弹窗
+  // 池弹窗
+  const [showPoolForm, setShowPoolForm] = useState(false)
+  const [editingPool, setEditingPool] = useState<string | null>(null)
+  const [poolName, setPoolName] = useState('')
+  const [poolExits, setPoolExits] = useState<string[]>([])
+  const [poolStrategy, setPoolStrategy] = useState('random')
+  const [poolRetry, setPoolRetry] = useState('1')
+  const [poolActive, setPoolActive] = useState(true)
+
+  // 注入弹窗
+  const [injectPool, setInjectPool] = useState<string | null>(null)
+  const [injectPicked, setInjectPicked] = useState<string[]>([])
+  const [injectUrls, setInjectUrls] = useState('')
+  const [injectScheme, setInjectScheme] = useState('http')
+
+  // 高级设置（mihomo 同步 + 批量导入）
   const [showSettings, setShowSettings] = useState(false)
-  const [showEchHelp, setShowEchHelp] = useState(false)
   const [showMihomoHelp, setShowMihomoHelp] = useState(false)
+  const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '127.0.0.1:9090', secret: '', host: '127.0.0.1', prefix: '', overwrite: false, pool: '' })
+  const [importPrefix, setImportPrefix] = useState('')
+  const [importText, setImportText] = useState('')
+  const [importScheme, setImportScheme] = useState('http')
 
-  // mihomo 同步
-  const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '', secret: '', host: '127.0.0.1', prefix: '', overwrite: false })
-  const setSync = (k: string, v: any) => setSyncCfg(c => ({ ...c, [k]: v }))
-
-  // 批量导入
-  const [impName, setImpName] = useState('')
-  const [impText, setImpText] = useState('')
-  const [impScheme, setImpScheme] = useState('http')
-
-  const loadPools = async () => {
+  const loadAll = async () => {
     try {
-      const d = await api.getProxyPools()
-      setPools(d.pools ?? {})
-      setPoolNames(Object.keys(d.pools ?? {}))
+      const [e, p, c] = await Promise.all([api.getExits(), api.getProxyPools(), api.getConfig()])
+      setExits(e.exits ?? {})
+      setPools(p.pools ?? {})
+      setInstances((c.instances ?? []).map((i: any) => ({ id: i.id, name: i.name, proxyPool: i.proxyPool, exit: i.exit })))
     } catch (e: any) {
       setMsg(`加载失败：${e.message}`)
     }
   }
+  useEffect(() => { loadAll() }, [])
 
-  useEffect(() => {
-    loadPools()
-  }, [])
+  const exitNames = useMemo(() => Object.keys(exits).sort(), [exits])
+  const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
 
-  const savePool = async () => {
-    if (!formName.trim() || !formUrl.trim()) {
-      setMsg('池名和连接串不能为空')
-      return
-    }
-    setBusy('save')
-    setMsg('')
+  // ---------- 出口操作 ----------
+  const openExitCreate = () => {
+    setEditingExit(null); setExitName(''); setExitUrl(''); setExitType('http'); setExitActive(true); setShowExitForm(true)
+  }
+  const openExitEdit = (name: string) => {
+    const ex = exits[name]
+    setEditingExit(name); setExitName(name); setExitUrl(ex.url); setExitType(ex.type === 'socks5' ? 'socks5' : ex.type === 'ech' ? 'ech' : ex.type === 'local' ? 'local' : 'http'); setExitActive(ex.isActive); setShowExitForm(true)
+  }
+  const saveExit = async () => {
+    if (!exitName.trim() || !exitUrl.trim()) { setMsg('出口名和连接串不能为空'); return }
+    setBusy('save-exit'); setMsg('')
     try {
-      await api.saveProxyPool(editing ?? formName.trim(), { proxyUrl: formUrl.trim(), type: formType, isActive: true })
-      setMsg(editing ? '已保存' : '已创建')
-      setShowForm(false)
-      setEditing(null)
-      setFormName('')
-      setFormUrl('')
-      setFormActive(true)
-      await loadPools()
-    } catch (e: any) {
-      setMsg(`失败：${e.message}`)
-    } finally {
-      setBusy(null)
-    }
+      await api.saveExit(editingExit ?? exitName.trim(), { url: exitUrl.trim(), type: exitType, isActive: exitActive })
+      setShowExitForm(false); setMsg(editingExit ? '已保存出口' : '已创建出口'); await loadAll()
+    } catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
   }
-
-  const startEdit = (name: string) => {
-    const p = pools[name]
-    setEditing(name)
-    setFormName(name)
-    setFormUrl(p.proxyUrl)
-    setFormType(p.type)
-    setFormActive(p.isActive)
-    setShowForm(true)
+  const toggleExit = async (name: string) => {
+    const ex = exits[name]
+    setBusy(name)
+    try { await api.saveExit(name, { url: ex.url, type: ex.type, isActive: !ex.isActive }); await loadAll() }
+    catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
   }
-
-  const cancelEdit = () => {
-    setShowForm(false)
-    setEditing(null)
-    setFormName('')
-    setFormUrl('')
-    setFormActive(true)
+  const removeExit = async (name: string) => {
+    if (!confirm(`删除出口 "${name}"？`)) return
+    setBusy(name)
+    try { await api.deleteExit(name); setMsg('已删除出口'); await loadAll() }
+    catch (e: any) { setMsg(`删除失败：${e.message}`) } finally { setBusy(null) }
   }
-
-  const toggleActive = async (name: string) => {
+  const testExit = async (name: string) => {
     setBusy(name)
     try {
-      const p = pools[name]
-      await api.saveProxyPool(name, { ...p, isActive: !p.isActive })
-      await loadPools()
-    } catch (e: any) {
-      setMsg(`失败：${e.message}`)
-    } finally {
-      setBusy(null)
-    }
+      const r = await api.testExit({ name })
+      setExitTest(t0 => ({ ...t0, [name]: r }))
+    } catch (e: any) { setExitTest(t0 => ({ ...t0, [name]: { ok: false, error: e.message } })) }
+    finally { setBusy(null) }
   }
-
-  const importPools = async () => {
-  const { t } = useApp()
-    if (!impName.trim() || !impText.trim()) {
-      setMsg('前缀和代理列表不能为空')
-      return
-    }
-    setBusy('import')
-    setMsg('')
+  const testAllExits = async () => {
+    setBusy('__all-exits__')
+    setExitTest({})
     try {
-      const lines = impText.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#'))
-      let created = 0
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim()
-        let url = line
-        if (!line.includes('://')) url = `${impScheme}://${line}`
-        const name = `${impName.trim()}-${i + 1}`
-        await api.saveProxyPool(name, { proxyUrl: url, type: impScheme, isActive: true })
-        created++
+      for (const n of exitNames) {
+        try { const r = await api.testExit({ name: n }); setExitTest(t0 => ({ ...t0, [n]: r })) }
+        catch (e: any) { setExitTest(t0 => ({ ...t0, [n]: { ok: false, error: e.message } })) }
       }
-      setMsg(`已导入 ${created} 个池`)
-      setImpName('')
-      setImpText('')
-      await loadPools()
-    } catch (e: any) {
-      setMsg(`导入失败：${e.message}`)
-    } finally {
-      setBusy(null)
-    }
+    } finally { setBusy(null) }
   }
 
-  const syncMihomo = async () => {
-    setBusy('sync')
-    setMsg('')
+  // ---------- 池操作 ----------
+  const openPoolCreate = () => {
+    setEditingPool(null); setPoolName(''); setPoolExits([]); setPoolStrategy('random'); setPoolRetry('1'); setPoolActive(true); setShowPoolForm(true)
+  }
+  const openPoolEdit = (name: string) => {
+    const p = pools[name]
+    setEditingPool(name); setPoolName(name); setPoolExits(p.exits ?? []); setPoolStrategy(p.strategy ?? 'random'); setPoolRetry(String(p.retryAttempts ?? 1)); setPoolActive(p.isActive); setShowPoolForm(true)
+  }
+  const savePool = async () => {
+    if (!poolName.trim()) { setMsg('池名不能为空'); return }
+    setBusy('save-pool'); setMsg('')
     try {
-      const d = await api.syncMihomo(syncCfg)
-      setMsg(d.ok ? `同步完成：${d.created} 个池` : d.error ?? '同步失败')
-      if (d.ok) await loadPools()
-    } catch (e: any) {
-      setMsg(`同步失败：${e.message}`)
-    } finally {
-      setBusy(null)
-    }
+      await api.saveProxyPool(editingPool ?? poolName.trim(), {
+        exits: poolExits, strategy: poolStrategy,
+        retryAttempts: Number(poolRetry) || 0, isActive: poolActive,
+      })
+      setShowPoolForm(false); setMsg(editingPool ? '已保存代理池' : '已创建代理池'); await loadAll()
+    } catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
   }
-
+  const togglePool = async (name: string) => {
+    const p = pools[name]
+    setBusy(name)
+    try { await api.saveProxyPool(name, { exits: p.exits, strategy: p.strategy, retryAttempts: p.retryAttempts, isActive: !p.isActive }); await loadAll() }
+    catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
+  }
   const removePool = async (name: string) => {
-    const p = pools[name]
-    if (p?.bound > 0) {
-      setMsg(`池 "${name}" 正在被 ${p.bound} 个 Provider 使用，先解绑再删`)
-      return
-    }
-    if (!confirm(`删除池 "${name}"？`)) return
+    if (!confirm(`删除代理池 "${name}"？`)) return
     setBusy(name)
-    try {
-      await api.deleteProxyPool(name)
-      setMsg('已删除')
-      await loadPools()
-    } catch (e: any) {
-      setMsg(`删除失败：${e.message}`)
-    } finally {
-      setBusy(null)
-    }
+    try { await api.deleteProxyPool(name); setMsg('已删除代理池'); await loadAll() }
+    catch (e: any) { setMsg(`删除失败：${e.message}`) } finally { setBusy(null) }
   }
-
-  const testPool = async (name: string) => {
-    const p = pools[name]
-    if (!p) {
-      setTestRes(t => ({ ...t, [name]: { error: '池不存在' } }))
-      return
-    }
-    setBusy(name)
-    try {
-      // 后端 /api/proxy-pool/test 走的是 testProxy：返回真实出口 IP + latencyMs
-      const d = await api.testProxyPool(p.proxyUrl, p.type)
-      setTestRes(t => ({ ...t, [name]: d }))
-    } catch (e: any) {
-      setTestRes(t => ({ ...t, [name]: { ok: false, error: e.message } }))
-    } finally {
-      setBusy(null)
-    }
+  const openInject = (name: string) => {
+    setInjectPool(name); setInjectPicked([]); setInjectUrls(''); setInjectScheme('http')
   }
-
-  // 一键测速：流式逐条回（后端串行探，但一条通一条推），边测边出结果，不阻塞成一片空白
-  const testAll = async () => {
-    const ac = new AbortController()
-    abortRef.current = ac
-    setBusy('__all__')
-    setMsg('')
-    setTestRes({})
-    setProgress(null)
-    let reachable = 0
+  const doInject = async () => {
+    if (!injectPool) return
+    setBusy('inject'); setMsg('')
     try {
-      await api.testAllPoolsStream(ev => {
-        if (ev.type === 'start') {
-          setProgress({ done: 0, total: Number(ev.total) || 0 })
-        } else if (ev.type === 'result') {
-          const name = String(ev.name)
-          setTestRes(t => ({ ...t, [name]: ev.ok ? { ok: true, latencyMs: ev.latencyMs } : { ok: false, error: ev.error ?? '不通' } }))
-          if (ev.ok) reachable++
+      const r = await api.injectProxyPool(injectPool, { exits: injectPicked, urls: injectUrls, scheme: injectScheme })
+      setInjectPool(null); setMsg(`已注入 ${r.added} 个出口（新建 ${r.created} 个）`); await loadAll()
+    } catch (e: any) { setMsg(`注入失败：${e.message}`) } finally { setBusy(null) }
+  }
+  const testPoolConnectivity = async (pool: string) => {
+    const ac = new AbortController(); abortRef.current = ac
+    setBusy(`conn:${pool}`)
+    setPoolConn(c => ({ ...c, [pool]: {} }))
+    setProgress({ pool, kind: 'conn', done: 0, total: pools[pool]?.exits?.length ?? 0 })
+    try {
+      await api.testPoolConnectivityStream(pool, ev => {
+        if (ev.type === 'start') setProgress({ pool, kind: 'conn', done: 0, total: Number(ev.total) || 0 })
+        else if (ev.type === 'result') {
+          setPoolConn(c => ({ ...c, [pool]: { ...(c[pool] ?? {}), [ev.name]: { ok: ev.ok, latencyMs: ev.latencyMs, error: ev.error } } }))
           setProgress(p => p ? { ...p, done: p.done + 1 } : p)
         } else if (ev.type === 'done') {
-          setMsg(`测速完成：${ev.reachable ?? reachable}/${ev.total} 个池可达`)
-          setSortByLatency(true)
-        } else if (ev.type === 'error') {
-          setMsg(`测速失败：${ev.error}`)
+          setMsg(`池「${pool}」连通性：${ev.reachable}/${ev.total} 可达`)
         }
       }, ac.signal)
-    } catch (e: unknown) {
-      const name = (e as { name?: string })?.name
-      setMsg(name === 'AbortError' ? '测速已取消（已出的结果保留）' : `测速失败：${e instanceof Error ? e.message : String(e)}`)
+    } catch (e: any) {
+      setMsg(e?.name === 'AbortError' ? '已取消' : `测试失败：${e.message}`)
     } finally {
-      setBusy(null)
-      setProgress(null)
-      abortRef.current = null
+      setBusy(null); setProgress(null); abortRef.current = null
+      await loadAll()
     }
   }
 
-  /** 延迟排序：可达的按 ms 升序在前，不达/未测的沉底（默认保持配置顺序） */
-  const shownNames = useMemo(() => {
-    if (!sortByLatency) return poolNames
-    const rank = (n: string) => {
-      const r = testRes[n]
-      if (!r || r.ok !== true || typeof r.latencyMs !== 'number') return Number.POSITIVE_INFINITY
-      return r.latencyMs
+  const testPoolInstance = async (pool: string, instanceId: string) => {
+    const ac = new AbortController(); abortRef.current = ac
+    setBusy(`inst:${pool}`)
+    setPoolInst(s => ({ ...s, [pool]: { instanceId, results: {} } }))
+    setProgress({ pool, kind: 'inst', done: 0, total: pools[pool]?.exits?.length ?? 0 })
+    try {
+      await api.testPoolInstanceStream(pool, instanceId, undefined, ev => {
+        if (ev.type === 'start') setProgress({ pool, kind: 'inst', done: 0, total: Number(ev.total) || 0 })
+        else if (ev.type === 'result') {
+          setPoolInst(s => ({ ...s, [pool]: { instanceId, results: { ...(s[pool]?.results ?? {}), [ev.name]: { ok: ev.ok, status: ev.status, elapsedMs: ev.elapsedMs, error: ev.error } } } }))
+          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
+        } else if (ev.type === 'done') {
+          setMsg(`池「${pool}」内部测试（${instanceId}）：${ev.usable}/${ev.total} 可用`)
+        }
+      }, ac.signal)
+    } catch (e: any) {
+      setMsg(e?.name === 'AbortError' ? '已取消' : `测试失败：${e.message}`)
+    } finally {
+      setBusy(null); setProgress(null); abortRef.current = null
+      await loadAll()
     }
-    return [...poolNames].sort((a, b) => rank(a) - rank(b))
-  }, [sortByLatency, poolNames, testRes])
+  }
 
-  const fastestName = useMemo(() => {
-    let best: { name: string; ms: number } | null = null
-    for (const [n, r] of Object.entries(testRes)) {
-      if (r.ok === true && typeof r.latencyMs === 'number' && (!best || r.latencyMs < best.ms)) best = { name: n, ms: r.latencyMs }
-    }
-    return best
-  }, [testRes])
+  // ---------- 高级：批量导入出口 / mihomo 同步 ----------
+  const importExits = async () => {
+    if (!importPrefix.trim() || !importText.trim()) { setMsg('前缀和出口列表不能为空'); return }
+    setBusy('import')
+    try {
+      const r = await api.importExits(importPrefix.trim(), importText, importScheme)
+      setMsg(`已导入 ${r.created} 个出口`); setImportPrefix(''); setImportText(''); await loadAll()
+    } catch (e: any) { setMsg(`导入失败：${e.message}`) } finally { setBusy(null) }
+  }
+  const syncMihomo = async () => {
+    setBusy('sync')
+    try {
+      const d = await api.syncMihomo(syncCfg)
+      setMsg(d.ok ? `同步完成：新建 ${d.created}，更新 ${d.updated}，未变 ${d.unchanged}（出口合计 ${d.exits ?? '?'}）` : d.error ?? '同步失败')
+      if (d.ok) await loadAll()
+    } catch (e: any) { setMsg(`同步失败：${e.message}`) } finally { setBusy(null) }
+  }
+  const loadMihomoCfg = async () => {
+    try { const c = await api.getMihomoSync(); setSyncCfg(s => ({ ...s, ...c })) } catch { /* ignore */ }
+  }
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl">
         <PageHeader
           icon={Layers}
-          title={t('命名代理池')}
-          subtitle={t('跨实例复用的代理集合')}
+          title={t('代理')}
+          subtitle={t('出口（1:1）与代理池（多出口 + 内部测试）')}
           actions={
             <>
               <button
-                onClick={testAll}
-                disabled={busy !== null || !poolNames.length}
-                className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
-              >
-                <Zap className="h-3.5 w-3.5" />{busy === '__all__'
-                  ? (progress ? `${t('测速中')} ${progress.done}/${progress.total}` : t('测速中…'))
-                  : t('一键测速')}</button>
-              {busy === '__all__' && (
-                <button
-                  onClick={() => abortRef.current?.abort()}
-                  className="inline-flex items-center gap-1.5 rounded border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-900/40"
-                >
-                  <X className="h-3.5 w-3.5" />{t('停止')}</button>
-              )}
-              <button
-                onClick={() => setShowSettings(true)}
+                onClick={() => { setShowSettings(true); loadMihomoCfg() }}
                 className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
               >
-                <Settings className="h-3.5 w-3.5" />{t('高级')}</button>
-              <button
-                onClick={() => setSortByLatency(v => !v)}
-                disabled={!Object.keys(testRes).length}
-                title={t('按测速结果排序：可达的按延迟升序在前')}
-                className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs disabled:opacity-50 ${
-                  sortByLatency
-                    ? 'border-emerald-700 bg-emerald-900/30 text-emerald-300'
-                    : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
-                }`}
-              >
-                <ChevronDown className="h-3.5 w-3.5" />{t('按延迟排序')}</button>
-              <button
-                onClick={() => {
-                  setEditing(null)
-                  setFormName('')
-                  setFormUrl('')
-                  setFormType('http')
-                  setFormActive(true)
-                  setShowForm(true)
-                }}
-                className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
-              >
-                <Plus className="h-3.5 w-3.5" />{t('新建池')}</button>
+                <Settings className="h-3.5 w-3.5" />{t('高级')}
+              </button>
+              {tab === 'exits' ? (
+                <>
+                  <button
+                    onClick={testAllExits}
+                    disabled={busy !== null || !exitNames.length}
+                    className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5" />{busy === '__all-exits__' ? t('测速中…') : t('全部测速')}
+                  </button>
+                  <button
+                    onClick={openExitCreate}
+                    className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
+                  >
+                    <Plus className="h-3.5 w-3.5" />{t('新建出口')}
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={openPoolCreate}
+                  className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
+                >
+                  <Plus className="h-3.5 w-3.5" />{t('新建代理池')}
+                </button>
+              )}
             </>
           }
         />
 
+        {/* Tab 切换 */}
+        <div className="mb-4 flex gap-2 border-b border-gray-800">
+          {([['exits', `出口列表（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`]] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm ${
+                tab === id ? 'border-emerald-500 text-emerald-300' : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >{label}</button>
+          ))}
+        </div>
+
         {msg && (
-          <div className="mb-4 rounded border border-emerald-900/60 bg-emerald-950/40 p-3 text-sm text-emerald-200">
-            {msg}
-          </div>
+          <div className="mb-4 rounded border border-emerald-900/60 bg-emerald-950/40 p-3 text-sm text-emerald-200">{msg}</div>
         )}
 
-        {/* 池列表 */}
-        {!poolNames.length ? (
-          <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">{t('还没有代理池。点击「新建池」创建，或在「高级」中批量导入。')}</div>
-        ) : (
-          <div className="space-y-2">
-            {shownNames.map(name => {
-              const p = pools[name]
-              const tr = testRes[name]
-              return (
-                <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${p?.isActive === false ? 'bg-gray-600' : 'bg-emerald-400'}`} />
-                    <span className="font-medium text-gray-100">{name}</span>
-                    {fastestName?.name === name && (
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300" title={t('测速最快')}>
-                        {t('最快')} {fastestName.ms}ms</span>
-                    )}
-                    <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">
-                      {p?.type === 'socks5' ? 'socks5' : 'http'}
-                    </span>
-                    <span className="text-xs text-gray-500">
-                      {p?.bound ?? 0}{t('个 Provider 使用中')}</span>
-                    <span className="ml-auto flex items-center gap-1.5">
-                      <button
-                        onClick={() => testPool(name)}
-                        disabled={busy === name}
-                        className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
-                        title={t('测试连接')}
-                      >
-                        <Plug className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => startEdit(name)}
-                        className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
-                        title={t('编辑')}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => toggleActive(name)}
-                        className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
-                      >
-                        {p?.isActive === false ? t('启用') : t('停用')}
-                      </button>
-                      <button
-                        onClick={() => removePool(name)}
-                        className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40"
-                        title={t('删除')}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </span>
-                  </div>
-                  <div className="border-t border-gray-800/60 px-4 py-2 font-mono text-xs text-gray-500">
-                    {p?.proxyUrl}
-                  </div>
-                  {tr && (
-                    <div className="px-4 pb-2 text-xs">
-                      {tr.ok === false ? (
-                        <span className="text-red-400">{t('不通')}{tr.error ? `：${tr.error}` : ''}</span>
-                      ) : tr.error ? (
-                        <span className="text-red-400">{t('测试失败：')}{tr.error}</span>
-                      ) : (
-                        <span className="text-emerald-400">
-                          {t('通 ·')}{typeof tr.latencyMs === 'number' ? `${tr.latencyMs}ms` : '—'}
-                          {tr.ip ? <span className="ml-2 font-mono text-gray-500">{tr.ip}</span> : null}
+        {/* ========== 出口列表 ========== */}
+        {tab === 'exits' && (
+          !exitNames.length ? (
+            <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
+              {t('还没有出口。点击「新建出口」创建，或在「高级」中批量导入 / mihomo 同步。')}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {exitNames.map(name => {
+                const ex = exits[name]
+                const tr = exitTest[name]
+                return (
+                  <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
+                    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${ex.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
+                      <span className="font-medium text-gray-100">{name}</span>
+                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{ex.type}</span>
+                      {ex.health && (ex.health.cooldownLeftMs > 0) && (
+                        <span className="rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-300" title={t('连通性冷却中')}>
+                          {t('冷却')} {Math.ceil(ex.health.cooldownLeftMs / 1000)}s
                         </span>
                       )}
+                      <span className="text-xs text-gray-500">
+                        {ex.bound > 0 ? `${ex.bound}${t('个实例')} · ` : ''}{ex.pools.length > 0 ? `${ex.pools.length}${t('个池')}` : t('未使用')}
+                      </span>
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <button onClick={() => testExit(name)} disabled={busy === name}
+                          className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50" title={t('测试连接')}>
+                          <Plug className="h-3.5 w-3.5" />
+                        </button>
+                        <button onClick={() => openExitEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700" title={t('编辑')}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button onClick={() => toggleExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
+                          {ex.isActive ? t('停用') : t('启用')}
+                        </button>
+                        <button onClick={() => removeExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40" title={t('删除')}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
                     </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+                    <div className="border-t border-gray-800/60 px-4 py-2 font-mono text-xs text-gray-500">{ex.url}</div>
+                    {tr && (
+                      <div className="px-4 pb-2 text-xs">
+                        {tr.ok ? (
+                          <span className="text-emerald-400">
+                            {t('通 ·')}{typeof tr.latencyMs === 'number' ? `${tr.latencyMs}ms` : '—'}
+                            {tr.ip ? <span className="ml-2 font-mono text-gray-500">{tr.ip}</span> : null}
+                            {tr.warning ? <span className="ml-2 text-amber-400">{tr.warning}</span> : null}
+                          </span>
+                        ) : (
+                          <span className="text-red-400">{t('不通')}{tr.error ? `：${tr.error}` : ''}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        )}
+
+        {/* ========== 代理池 ========== */}
+        {tab === 'pools' && (
+          !poolNames.length ? (
+            <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
+              {t('还没有代理池。点击「新建代理池」，再从出口列表里批量注入出口。')}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {poolNames.map(name => {
+                const p = pools[name]
+                const conn = poolConn[name]
+                const inst = poolInst[name]
+                const boundInsts = instances.filter(i => i.proxyPool === name)
+                const connOk = conn ? Object.values(conn).filter(r => r.ok).length : null
+                return (
+                  <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
+                    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${p.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
+                      <span className="font-medium text-gray-100">{name}</span>
+                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.exits.length} {t('出口')}</span>
+                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.strategy}</span>
+                      <span className="text-xs text-gray-500">{p.bound}{t('个实例使用中')}</span>
+                      {connOk !== null && <span className="text-xs text-emerald-400">{t('连通')} {connOk}/{p.exits.length}</span>}
+                      <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                        <button
+                          onClick={() => testPoolConnectivity(name)}
+                          disabled={busy !== null}
+                          className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
+                          title={t('测连通性（筛掉死出口）')}
+                        >
+                          <Network className="h-3.5 w-3.5" />
+                          {busy === `conn:${name}` && progress ? `${progress.done}/${progress.total}` : t('测连通性')}
+                        </button>
+                        <button onClick={() => openInject(name)} className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
+                          <Upload className="h-3.5 w-3.5" />{t('注入出口')}
+                        </button>
+                        <button onClick={() => openPoolEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button onClick={() => togglePool(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
+                          {p.isActive ? t('停用') : t('启用')}
+                        </button>
+                        <button onClick={() => removePool(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    </div>
+
+                    {/* 内部测试：绑池实例 × 池内出口（额度筛） */}
+                    {boundInsts.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
+                        <span className="text-gray-500">{t('内部测试（实例×出口）')}：</span>
+                        {boundInsts.map(bi => (
+                          <button
+                            key={bi.id}
+                            onClick={() => testPoolInstance(name, bi.id)}
+                            disabled={busy !== null}
+                            className="rounded border border-emerald-800/60 bg-emerald-950/30 px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
+                            title={t('用这个实例的身份对池内每个出口跑真实测试，筛掉额度耗尽的出口')}
+                          >
+                            {busy === `inst:${name}` && inst?.instanceId === bi.id && progress
+                              ? `${bi.name || bi.id} ${progress.done}/${progress.total}`
+                              : t('测试')} {bi.name || bi.id}
+                          </button>
+                        ))}
+                        {busy === `conn:${name}` && (
+                          <button onClick={() => abortRef.current?.abort()} className="text-red-400 hover:text-red-300">{t('停止')}</button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 成员列表（最近一次连通/内部测试结果） */}
+                    {p.exits.length > 0 && (
+                      <details className="border-t border-gray-800/60 px-4 py-2">
+                        <summary className="cursor-pointer text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</summary>
+                        <div className="mt-2 space-y-1">
+                          {p.members.map(m => {
+                            const cr = conn?.[m.name]
+                            const ir = inst?.results?.[m.name]
+                            return (
+                              <div key={m.name} className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className={`h-1.5 w-1.5 rounded-full ${m.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
+                                <span className="text-gray-300">{m.name}</span>
+                                <span className="truncate font-mono text-gray-600">{m.url}</span>
+                                {m.health && m.health.cooldownLeftMs > 0 && (
+                                  <span className="text-amber-400">{t('冷却')} {Math.ceil(m.health.cooldownLeftMs / 1000)}s</span>
+                                )}
+                                {cr && (cr.ok ? <span className="text-emerald-400">{t('连通')} {cr.latencyMs}ms</span> : <span className="text-red-400">{t('不通')}</span>)}
+                                {ir && (ir.ok ? <span className="text-emerald-400">{t('可用')}{ir.elapsedMs ? ` ${ir.elapsedMs}ms` : ''}</span> : <span className="text-red-400">{t('不可用')} {ir.status ?? ''}</span>)}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )
         )}
       </div>
 
-      {/* 新建/编辑池弹窗 */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={cancelEdit}>
+      {/* 出口弹窗 */}
+      {showExitForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowExitForm(false)}>
           <div className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-100">
-                <Zap className="h-4 w-4 text-emerald-400" />
-                {editing ? `${t('编辑池')}：${editing}` : t('新建池')}
-              </h3>
-              <button onClick={cancelEdit} className="text-gray-500 hover:text-gray-300">
-                <X className="h-4 w-4" />
-              </button>
+              <h3 className="text-sm font-semibold text-gray-100">{editingExit ? `${t('编辑出口')}：${editingExit}` : t('新建出口')}</h3>
+              <button onClick={() => setShowExitForm(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
             </div>
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs text-gray-500">{t('池名')}</label>
-                  <input
-                    value={formName}
-                    onChange={e => setFormName(e.target.value)}
-                    placeholder={t('如 家宽 / clash')}
-                    disabled={!!editing}
-                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
-                  />
+                  <label className="text-xs text-gray-500">{t('出口名')}</label>
+                  <input value={exitName} onChange={e => setExitName(e.target.value)} disabled={!!editingExit}
+                    placeholder={t('如 香港03直连')} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
                 </div>
                 <div>
                   <label className="text-xs text-gray-500">{t('类型')}</label>
-                  <select
-                    value={formType}
-                    onChange={e => setFormType(e.target.value)}
-                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
-                  >
+                  <select value={exitType} onChange={e => setExitType(e.target.value)} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm">
                     <option value="http">http</option>
                     <option value="socks5">socks5</option>
+                    <option value="ech">ech</option>
+                    <option value="local">本机直连</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="text-xs text-gray-500">{t('代理连接串')}</label>
-                <input
-                  value={formUrl}
-                  onChange={e => setFormUrl(e.target.value)}
-                  placeholder={t('http://127.0.0.1:7890 或 socks5://user:pass@host:port')}
-                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm"
-                />
+                <label className="text-xs text-gray-500">{t('连接串（1:1）')}</label>
+                <input value={exitUrl} onChange={e => setExitUrl(e.target.value)} placeholder="http://127.0.0.1:10002 或 socks5://user:pass@host:port"
+                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm" />
               </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setFormUrl('ECH')}
-                  className="rounded border border-emerald-700 bg-emerald-900/30 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-900/50">{t('ECH 直连')}</button>
-                <button type="button" onClick={() => setShowEchHelp(!showEchHelp)}
-                  className="text-xs text-gray-500 hover:text-gray-300">
-                  {showEchHelp ? t('收起说明') : t('什么是 ECH？')}
-                </button>
-              </div>
-              {showEchHelp && (
-                <div className="rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-2">
-                  <p><strong className="text-gray-300">{t('ECH 直连')}</strong>：用 curl-ech 工具直连目标（DoH 加密 DNS + ECH 加密 SNI），绕过代理和 SNI 审查。</p>
-                  <p className="text-gray-500">{t('安装方法：')}</p>
-                  <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{t(`# Debian/Ubuntu\nsudo apt install curl-ech\n\n# 或从源码编译\ngit clone https://github.com/net4people/bbs\n# 见项目文档`)}</pre>
-                  <p className="text-gray-500">{t('安装后填')}<code className="rounded bg-gray-900 px-1">ECH</code>{t('作为连接串即可。')}</p>
-                </div>
-              )}
+              <label className="flex items-center gap-2 text-xs text-gray-400">
+                <input type="checkbox" checked={exitActive} onChange={e => setExitActive(e.target.checked)} className="accent-emerald-500" />{t('启用')}
+              </label>
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <button onClick={cancelEdit} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
-              <button onClick={savePool} disabled={busy === 'save'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">
-                {busy === 'save' ? t('保存中…') : editing ? t('保存修改') : t('创建池')}
-              </button>
+              <button onClick={() => setShowExitForm(false)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
+              <button onClick={saveExit} disabled={busy === 'save-exit'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 代理池弹窗 */}
+      {showPoolForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowPoolForm(false)}>
+          <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-100">{editingPool ? `${t('编辑代理池')}：${editingPool}` : t('新建代理池')}</h3>
+              <button onClick={() => setShowPoolForm(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="text-xs text-gray-500">{t('池名')}</label>
+                  <input value={poolName} onChange={e => setPoolName(e.target.value)} disabled={!!editingPool}
+                    placeholder={t('如 海外池')} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500">{t('选出口策略')}</label>
+                  <select value={poolStrategy} onChange={e => setPoolStrategy(e.target.value)} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm">
+                    <option value="random">{t('随机')}</option>
+                    <option value="round-robin">{t('轮询')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500">{t('传输失败重试次数')}</label>
+                  <input value={poolRetry} onChange={e => setPoolRetry(e.target.value)} type="number" min={0} max={5}
+                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-gray-500">{t('池内出口（可多选；也可保存后批量注入）')}</label>
+                {exitNames.length === 0 ? (
+                  <div className="mt-1 text-xs text-gray-500">{t('还没有出口，请先在「出口列表」新建。')}</div>
+                ) : (
+                  <div className="mt-1 max-h-64 space-y-1 overflow-y-auto rounded border border-gray-800 bg-gray-950/40 p-2">
+                    {exitNames.map(n => (
+                      <label key={n} className="flex items-center gap-2 py-0.5 text-xs text-gray-300">
+                        <input type="checkbox" checked={poolExits.includes(n)}
+                          onChange={e => setPoolExits(list => e.target.checked ? [...new Set([...list, n])] : list.filter(x => x !== n))}
+                          className="accent-emerald-500" />
+                        <span>{n}</span>
+                        <span className="truncate font-mono text-gray-600">{exits[n]?.url}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <label className="flex items-center gap-2 text-xs text-gray-400">
+                <input type="checkbox" checked={poolActive} onChange={e => setPoolActive(e.target.checked)} className="accent-emerald-500" />{t('启用')}
+              </label>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setShowPoolForm(false)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
+              <button onClick={savePool} disabled={busy === 'save-pool'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 注入出口弹窗 */}
+      {injectPool && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setInjectPool(null)}>
+          <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-100">{t('注入出口到')}「{injectPool}」</h3>
+              <button onClick={() => setInjectPool(null)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs text-gray-500">{t('从已有出口里选')}</label>
+                <div className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded border border-gray-800 bg-gray-950/40 p-2">
+                  {exitNames.filter(n => !(pools[injectPool]?.exits ?? []).includes(n)).map(n => (
+                    <label key={n} className="flex items-center gap-2 py-0.5 text-xs text-gray-300">
+                      <input type="checkbox" checked={injectPicked.includes(n)}
+                        onChange={e => setInjectPicked(list => e.target.checked ? [...list, n] : list.filter(x => x !== n))}
+                        className="accent-emerald-500" />
+                      <span>{n}</span>
+                      <span className="truncate font-mono text-gray-600">{exits[n]?.url}</span>
+                    </label>
+                  ))}
+                  {exitNames.filter(n => !(pools[injectPool]?.exits ?? []).includes(n)).length === 0 && (
+                    <div className="text-xs text-gray-500">{t('没有可加入的现有出口')}</div>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-gray-500">{t('或粘贴 URL 批量创建并注入')}</label>
+                  <select value={injectScheme} onChange={e => setInjectScheme(e.target.value)} className="rounded border border-gray-700 bg-gray-800 px-2 py-0.5 text-xs">
+                    <option value="http">http</option>
+                    <option value="socks5">socks5</option>
+                  </select>
+                </div>
+                <textarea value={injectUrls} onChange={e => setInjectUrls(e.target.value)} rows={5}
+                  placeholder={t('每行一个：host:port:user:pass 或 http://host:port')}
+                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs" />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setInjectPool(null)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
+              <button onClick={doInject} disabled={busy === 'inject'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('注入')}</button>
             </div>
           </div>
         </div>
@@ -463,47 +623,29 @@ export default function ProxiesPage() {
           <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-gray-100">{t('高级功能')}</h3>
-              <button onClick={() => setShowSettings(false)} className="text-gray-500 hover:text-gray-300">
-                <X className="h-4 w-4" />
-              </button>
+              <button onClick={() => setShowSettings(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
             </div>
 
-            {/* 批量导入 */}
+            {/* 批量导入出口 */}
             <div className="mb-4 rounded-lg border border-gray-800 p-4">
               <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-                <Upload className="h-4 w-4" />{t('批量导入')}<span className="text-xs font-normal text-gray-500">{t('每行一个代理，各自生成一个池')}</span>
+                <Upload className="h-4 w-4" />{t('批量导入出口')}<span className="text-xs font-normal text-gray-500">{t('每行一个，各自生成一个出口')}</span>
               </div>
               <div className="space-y-2">
                 <div className="flex gap-2">
-                  <input
-                    value={impName}
-                    onChange={e => setImpName(e.target.value)}
-                    placeholder={t('池名前缀（如 机场A）')}
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
-                  />
-                  <select
-                    value={impScheme}
-                    onChange={e => setImpScheme(e.target.value)}
-                    className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
-                  >
+                  <input value={importPrefix} onChange={e => setImportPrefix(e.target.value)} placeholder={t('出口名前缀（如 机场A）')}
+                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm" />
+                  <select value={importScheme} onChange={e => setImportScheme(e.target.value)} className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm">
                     <option value="http">http</option>
                     <option value="socks5">socks5</option>
                   </select>
                 </div>
-                <textarea
-                  value={impText}
-                  onChange={e => setImpText(e.target.value)}
-                  rows={4}
-                  placeholder={t('每行一个代理：\nhost:port:user:pass\nhost:port\nsocks5://host:port\n# 注释行忽略')}
-                  className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs"
-                />
-                <button
-                  onClick={importPools}
-                  disabled={busy === 'import'}
-                  className="inline-flex items-center gap-1 rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  {busy === 'import' ? t('导入中…') : t('批量导入')}
+                <textarea value={importText} onChange={e => setImportText(e.target.value)} rows={4}
+                  placeholder={t('每行一个：\nhost:port:user:pass\nhost:port\nsocks5://host:port\n# 注释行忽略')}
+                  className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs" />
+                <button onClick={importExits} disabled={busy === 'import'}
+                  className="inline-flex items-center gap-1 rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50">
+                  <Upload className="h-3.5 w-3.5" />{busy === 'import' ? t('导入中…') : t('批量导入')}
                 </button>
               </div>
             </div>
@@ -511,108 +653,59 @@ export default function ProxiesPage() {
             {/* mihomo 同步 */}
             <div className="rounded-lg border border-gray-800 p-4">
               <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-                <ChevronDown className="h-4 w-4" />{t('mihomo 同步')}<button
-                  onClick={() => setShowMihomoHelp(!showMihomoHelp)}
-                  className="ml-auto text-xs text-gray-500 hover:text-gray-300"
-                >
+                <ChevronDown className="h-4 w-4" />{t('mihomo 同步（listeners → 出口）')}
+                <button onClick={() => setShowMihomoHelp(!showMihomoHelp)} className="ml-auto text-xs text-gray-500 hover:text-gray-300">
                   {showMihomoHelp ? t('收起教程') : t('怎么配置？')}
                 </button>
               </div>
               {showMihomoHelp && (
-                <div className="mb-4 rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-3">
-                  <p><strong className="text-gray-300">{t('工作原理')}</strong>{t('：myrelay 扫描 mihomo 配置里的')}<code className="rounded bg-gray-900 px-1">listeners</code>{t('块，把每个 listener 导入为一个代理池。')}</p>
-                  <div>
-                    <p className="text-gray-500 mb-1">{t('1. 在 mihomo 配置文件（如')}<code className="rounded bg-gray-900 px-1">/etc/mihomo/config.yaml</code>{t('）里添加 listeners：')}</p>
-                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{t(`listeners:\n  - name: 香港节点\n    type: http\n    port: 7891\n    proxy: 香港节点名\n  - name: 日本节点\n    type: http\n    port: 7892\n    proxy: 日本节点名`)}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="text-gray-500 mb-1">2. <code className="rounded bg-gray-900 px-1">proxy</code>{t('填 mihomo 里的节点名或 proxy-group 名：')}</p>
-                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{t(`# 引用单个节点\nproxy: 🇭🇰 香港01\n\n# 引用 proxy-group（推荐，订阅更新自动跟随）\nproxy: 机场A-全部`)}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="text-gray-500 mb-1">{t('3. 重启 mihomo：')}</p>
-                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{t(`sudo systemctl restart mihomo\n# 或\npkill mihomo && mihomo -d /etc/mihomo &`)}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="text-gray-500 mb-1">{t('4. 回到 myrelay，点击下方「同步」按钮：')}</p>
-                    <p className="text-gray-500">{t('每个 listener 会变成一个代理池，端口和名称保持一致。')}</p>
-                  </div>
-                  <div className="border-t border-gray-700 pt-2">
-                    <p className="text-gray-500"><strong className="text-gray-300">{t('订阅更新怎么办？')}</strong></p>
-                    <p className="text-gray-500 mt-1">{t('listener 的')}<code className="rounded bg-gray-900 px-1">proxy</code> 指向 proxy-group 名称（不指向具体节点），订阅更新节点列表时，proxy-group 自动获得新节点，listener 端口不变，myrelay 无需重新同步。</p>
-                  </div>
-                  <div className="border-t border-gray-700 pt-2">
-                    <p className="text-gray-500"><strong className="text-gray-300">{t('批量生成 listeners')}</strong></p>
-                    <p className="text-gray-500 mt-1">如果订阅有几十个节点，手动写 listeners 太麻烦。可以用 mihomo API 批量生成：</p>
-                    <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{t(`# 从 mihomo API 拿所有节点\ncurl http://127.0.0.1:9090/providers/proxies\n\n# 用脚本生成 listeners 配置\n# 见 docs/mihomo-sync.md`)}
-                    </pre>
-                  </div>
+                <div className="mb-4 rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-2">
+                  <p>{t('myrelay 扫描 mihomo 配置里的 listeners 块，把每个 listener 导入为一个出口（1:1）。若填写「同步后注入池」，这些出口会一并加入该代理池。')}</p>
+                  <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{t(`listeners:\n  - name: 香港节点\n    type: http\n    port: 7891\n    proxy: 香港节点名`)}
+                  </pre>
                 </div>
               )}
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <label className="w-24 shrink-0 text-xs text-gray-400">{t('来源模式')}</label>
-                  <select
-                    value={syncCfg.mode}
-                    onChange={e => setSync('mode', e.target.value)}
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
-                  >
+                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('来源模式')}</label>
+                  <select value={syncCfg.mode} onChange={e => setSyncCfg(c => ({ ...c, mode: e.target.value }))} className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs">
                     <option value="file">{t('本地文件')}</option>
                     <option value="url">HTTP URL</option>
                   </select>
                 </div>
                 {syncCfg.mode === 'file' && (
                   <div className="flex items-center gap-2">
-                    <label className="w-24 shrink-0 text-xs text-gray-400">{t('文件路径')}</label>
-                    <input
-                      value={syncCfg.path}
-                      onChange={e => setSync('path', e.target.value)}
-                      placeholder="/etc/mihomo/config.yaml"
-                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-xs"
-                    />
+                    <label className="w-28 shrink-0 text-xs text-gray-400">{t('文件路径')}</label>
+                    <input value={syncCfg.path} onChange={e => setSyncCfg(c => ({ ...c, path: e.target.value }))} placeholder="/etc/mihomo/config.yaml"
+                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-xs" />
                   </div>
                 )}
                 {syncCfg.mode === 'url' && (
                   <div className="flex items-center gap-2">
-                    <label className="w-24 shrink-0 text-xs text-gray-400">URL</label>
-                    <input
-                      value={syncCfg.url}
-                      onChange={e => setSync('url', e.target.value)}
-                      placeholder="https://example.com/config.yaml"
-                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
-                    />
+                    <label className="w-28 shrink-0 text-xs text-gray-400">URL</label>
+                    <input value={syncCfg.url} onChange={e => setSyncCfg(c => ({ ...c, url: e.target.value }))} placeholder="https://example.com/config.yaml"
+                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
                   </div>
                 )}
                 <div className="flex items-center gap-2">
-                  <label className="w-24 shrink-0 text-xs text-gray-400">{t('出口主机')}</label>
-                  <input
-                    value={syncCfg.host}
-                    onChange={e => setSync('host', e.target.value)}
-                    placeholder="127.0.0.1"
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
-                  />
+                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('出口主机')}</label>
+                  <input value={syncCfg.host} onChange={e => setSyncCfg(c => ({ ...c, host: e.target.value }))} placeholder="127.0.0.1"
+                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="w-24 shrink-0 text-xs text-gray-400">{t('池名前缀')}</label>
-                  <input
-                    value={syncCfg.prefix}
-                    onChange={e => setSync('prefix', e.target.value)}
-                    placeholder={t('可选，如 家宽-')}
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
-                  />
+                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('出口名前缀')}</label>
+                  <input value={syncCfg.prefix} onChange={e => setSyncCfg(c => ({ ...c, prefix: e.target.value }))} placeholder={t('可选，如 家宽-')}
+                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
                 </div>
-                <button
-                  onClick={syncMihomo}
-                  disabled={busy === 'sync'}
-                  className="rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50"
-                >
+                <div className="flex items-center gap-2">
+                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('同步后注入池')}</label>
+                  <select value={syncCfg.pool || ''} onChange={e => setSyncCfg(c => ({ ...c, pool: e.target.value }))} className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs">
+                    <option value="">{t('不注入')}</option>
+                    {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+                <button onClick={syncMihomo} disabled={busy === 'sync'} className="rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50">
                   {busy === 'sync' ? t('同步中…') : t('同步')}
                 </button>
               </div>

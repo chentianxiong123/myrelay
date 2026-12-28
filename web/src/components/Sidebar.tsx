@@ -7,7 +7,7 @@ export const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard 
   { id: 'dashboard', label: '概览', icon: LayoutDashboard },
   { id: 'providers', label: '供应商', icon: Server },
   { id: 'search', label: '搜索供应商', icon: Globe },
-  { id: 'proxies', label: '代理池', icon: Layers },
+  { id: 'proxies', label: '代理', icon: Layers },
   { id: 'logs', label: '日志', icon: FileText },
   { id: 'service', label: '服务', icon: Activity },
   { id: 'settings', label: '设置', icon: Settings },

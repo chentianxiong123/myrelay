@@ -124,6 +124,7 @@ export interface InstanceInfo {
   apiKey: string;
   /** 引用的命名代理池名（空 = 直连） */
   proxyPool?: string;
+  exit?: string;
   /** 该实例禁用的模型（空 = 全部开放） */
   disabledModels?: string[];
   /** 被冷却规则链永久隔离（不参与路由，需人工解除） */
@@ -154,6 +155,12 @@ export interface ConfigResponse {
     models: Array<{ id: string; enabled: boolean }>;
   }>;
   stickyCount: number;
+  /** 出口表（透传自 config.json） */
+  exits?: Record<string, { url: string; type?: string; isActive?: boolean; noProxy?: string }>;
+  /** 代理池（透传自 config.json） */
+  proxyPools?: Record<string, { exits: string[]; isActive?: boolean; strategy?: string; retryAttempts?: number; noProxy?: string }>;
+  exitHealth?: Record<string, { cooldownLeftMs: number; fails: number }>;
+  pairHealth?: Record<string, { cooldownLeftMs: number; fails: number }>;
 
 }
 

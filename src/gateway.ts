@@ -11,7 +11,7 @@
  *
  * 实例来自同一模板的多个实现（如 opencodezen 的匿名直连 / ipv4 / ipv6）。
  */
-import { normalizeForMatch, type CooldownRule, type InstanceConfig, type StickyConfig } from "./config.ts";
+import { normalizeForMatch, type CooldownRule, type ExitConfig, type InstanceConfig, type ProxyPoolConfig, type StickyConfig } from "./config.ts";
 
 export type Strategy = "round-robin" | "sticky";
 
@@ -25,6 +25,9 @@ interface HealthState {
   banRule?: string;
 }
 
+/** 出口/实例×出口健康（只有 cooldownUntil + fails，无 ban） */
+type ExitHealth = { cooldownUntil: number; fails: number };
+
 /** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳；failed=true 表示 pin 的实例刚故障，待迁移 */
 export interface StickyEntry {
   instanceId: string;
@@ -35,7 +38,10 @@ export interface StickyEntry {
 export class Gateway {
   private sticky = new Map<string, StickyEntry>();   // session → {instanceId, pinnedAt}
   private health = new Map<string, HealthState>(); // instance id → 健康
+  private exitHealth = new Map<string, ExitHealth>(); // 出口名 → 连接层健康
+  private pairHealth = new Map<string, ExitHealth>(); // `${instanceId}\0${exitName}` → 额度/可用性
   private rrIndex = 0;
+  private poolIdx = new Map<string, number>();   // pool + instance → 轮询位置
   private keyIdx = new Map<string, number>();    // instance id → 账号池轮询位置
   private proxyIdx = new Map<string, number>();  // instance id → 代理池轮询位置
   private stickyCfg: StickyConfig;
@@ -60,6 +66,8 @@ export class Gateway {
     private onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
     /** 启动时恢复上次落盘的 health（冷却/失败数/隔离），重启不再「一键复活」 */
     seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>,
+    /** 启动时恢复出口健康 + 实例×出口健康 */
+    seedPool?: { exitHealth?: Record<string, ExitHealth>; pairHealth?: Record<string, ExitHealth> },
   ) {
     this.stickyCfg = {
       ttlSeconds: sticky?.ttlSeconds ?? 86400,
@@ -69,6 +77,8 @@ export class Gateway {
     // 热重载时把旧网关的会话绑定搬过来，避免 reload 后会话重选（身份漂移被风控盯）
     if (seedSticky && seedSticky.size) this.sticky = new Map(seedSticky);
     if (seedHealth) this.restore(seedHealth);
+    if (seedPool?.exitHealth) this.restoreExitSnapshot(seedPool.exitHealth);
+    if (seedPool?.pairHealth) this.restorePairSnapshot(seedPool.pairHealth);
   }
 
   /** 状态变化回调（server 注入：debounce 落盘用） */
@@ -97,6 +107,169 @@ export class Gateway {
       if (!cooldownUntil && !fails && h.banned !== true) continue;
       this.health.set(id, { cooldownUntil, fails, ...(h.banned === true ? { banned: true, banRule: h.banRule } : {}) });
     }
+  }
+
+  /** 导出出口健康快照（只留非空条目） */
+  snapshotExits(): Record<string, ExitHealth> {
+    const now = Date.now();
+    const out: Record<string, ExitHealth> = {};
+    for (const [id, h] of this.exitHealth) {
+      const cooldownUntil = h.cooldownUntil > now ? h.cooldownUntil : 0;
+      if (!cooldownUntil && !h.fails) continue;
+      out[id] = { cooldownUntil, fails: h.fails };
+    }
+    return out;
+  }
+
+  /** 导出实例×出口健康快照 */
+  snapshotPairs(): Record<string, ExitHealth> {
+    const now = Date.now();
+    const out: Record<string, ExitHealth> = {};
+    for (const [id, h] of this.pairHealth) {
+      const cooldownUntil = h.cooldownUntil > now ? h.cooldownUntil : 0;
+      if (!cooldownUntil && !h.fails) continue;
+      out[id] = { cooldownUntil, fails: h.fails };
+    }
+    return out;
+  }
+
+  private restoreExitMap(target: Map<string, ExitHealth>, snapshot?: Record<string, ExitHealth>): void {
+    const now = Date.now();
+    for (const [id, h] of Object.entries(snapshot ?? {})) {
+      if (!h || typeof h !== "object") continue;
+      const cooldownUntil = Number(h.cooldownUntil) > now ? Number(h.cooldownUntil) : 0;
+      const fails = Number(h.fails) > 0 ? Math.floor(Number(h.fails)) : 0;
+      if (!cooldownUntil && !fails) continue;
+      target.set(id, { cooldownUntil, fails });
+    }
+  }
+
+  restoreExitSnapshot(snapshot?: Record<string, ExitHealth>): void {
+    this.restoreExitMap(this.exitHealth, snapshot);
+  }
+
+  restorePairSnapshot(snapshot?: Record<string, ExitHealth>): void {
+    this.restoreExitMap(this.pairHealth, snapshot);
+  }
+
+  /** 某出口当前是否可用（未被连通性冷却） */
+  exitHealthy(exitName: string): boolean {
+    const h = this.exitHealth.get(exitName);
+    return !h || h.cooldownUntil <= Date.now();
+  }
+
+  /** (实例, 出口) 是否可用（未被额度冷却、且出口连通性正常） */
+  pairHealthy(instanceId: string, exitName: string): boolean {
+    if (!this.exitHealthy(exitName)) return false;
+    const h = this.pairHealth.get(`${instanceId}\u0000${exitName}`);
+    return !h || h.cooldownUntil <= Date.now();
+  }
+
+  exitOk(exitName: string): void {
+    const h = this.exitHealth.get(exitName);
+    if (!h) return;
+    const had = h.fails > 0 || h.cooldownUntil > 0;
+    h.fails = 0;
+    h.cooldownUntil = 0;
+    this.exitHealth.set(exitName, h);
+    if (had) this.onChange?.();
+  }
+
+  /** 出口连通层失败：短冷却（base = cooldownMs，不占用实例/模板规则） */
+  exitFail(exitName: string): void {
+    const h = this.exitHealth.get(exitName) ?? { cooldownUntil: 0, fails: 0 };
+    h.fails++;
+    const base = Math.max(1000, this.cooldownMs || 30000);
+    const raw = this.cooldownStrategy === "fixed" ? base
+      : this.cooldownStrategy === "exponential" ? base * Math.pow(2, Math.min(h.fails, 10))
+      : base * (1 + h.fails);
+    h.cooldownUntil = Date.now() + Math.min(raw, this.cooldownMaxMs || 1800000);
+    this.exitHealth.set(exitName, h);
+    this.onCooldown?.(exitName, "出口连通失败", h.cooldownUntil - Date.now());
+    this.onChange?.();
+  }
+
+  pairOk(instanceId: string, exitName: string): void {
+    const key = `${instanceId}\u0000${exitName}`;
+    const h = this.pairHealth.get(key);
+    if (!h) return;
+    const had = h.fails > 0 || h.cooldownUntil > 0;
+    h.fails = 0;
+    h.cooldownUntil = 0;
+    this.pairHealth.set(key, h);
+    if (had) this.onChange?.();
+  }
+
+  /**
+   * 实例×出口失败：按现有 cooldownRules 计算时长，冷却落在复合键上。
+   * 命中 action=ban → 升级为实例级隔离（如无效密钥）。
+   * @returns 是否升级到实例级（true = 调用方/此处已做实例 ban）
+   */
+  pairFail(
+    instanceId: string,
+    exitName: string,
+    status?: number,
+    instances?: InstanceConfig[],
+    templates?: Record<string, any>,
+    errorText?: string,
+    session?: string,
+  ): boolean {
+    const key = `${instanceId}\u0000${exitName}`;
+    const h = this.pairHealth.get(key) ?? { cooldownUntil: 0, fails: 0 };
+    h.fails++;
+    const out = this.failureOutcome(instanceId, h.fails, status, instances, templates, errorText);
+    if (out.ban) {
+      this.pairHealth.set(key, h);
+      this.markPinFailed(session, instanceId);
+      this.banInstance(instanceId, out.ruleName);
+      return true;
+    }
+    h.cooldownUntil = Date.now() + out.cooldownMs;
+    this.pairHealth.set(key, h);
+    this.onCooldown?.(`${instanceId}@${exitName}`, out.ruleName, out.cooldownMs);
+    this.onChange?.();
+    return false;
+  }
+
+  /**
+   * 为绑池实例挑一个可用出口名：
+   *   过滤 = 出口存在/启用 + 出口连通性健康 + (实例,出口)额度健康
+   *   策略 = 池 strategy（random 默认 / round-robin）
+   */
+  pickPoolExit(
+    instanceId: string,
+    poolName: string,
+    pool: ProxyPoolConfig,
+    exits: Record<string, ExitConfig>,
+    exclude?: Set<string>,
+  ): string | undefined {
+    const candidates = this.poolCandidates(instanceId, pool, exits, exclude);
+    if (candidates.length === 0) return undefined;
+    if (pool.strategy === "round-robin") {
+      const key = `${instanceId}\u0000${poolName}`;
+      const idx = this.poolIdx.get(key) ?? 0;
+      this.poolIdx.set(key, idx + 1);
+      return candidates[idx % candidates.length];
+    }
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  /** 池内对该实例当前可用的出口名列表 */
+  poolCandidates(
+    instanceId: string,
+    pool: ProxyPoolConfig,
+    exits: Record<string, ExitConfig>,
+    exclude?: Set<string>,
+  ): string[] {
+    const out: string[] = [];
+    for (const name of pool.exits ?? []) {
+      if (exclude?.has(name)) continue;
+      const ex = exits[name];
+      if (!ex || ex.isActive === false) continue;
+      if (!this.pairHealthy(instanceId, name)) continue;
+      out.push(name);
+    }
+    return out;
   }
 
   /**
@@ -247,8 +420,31 @@ export class Gateway {
   ): void {
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
+    const out = this.failureOutcome(instanceId, h.fails, status, instances, templates, errorText);
+    if (out.ban) {
+      this.health.set(instanceId, h);
+      this.markPinFailed(session, instanceId);
+      this.banInstance(instanceId, out.ruleName);
+      return;
+    }
+    h.cooldownUntil = Date.now() + out.cooldownMs;
+    this.health.set(instanceId, h);
+    this.markPinFailed(session, instanceId);
+    // 冷却事件进系统日志（规则链命中 / 默认退避），否则面板系统日志里看不到
+    this.onCooldown?.(instanceId, out.ruleName, out.cooldownMs);
+    this.onChange?.();
+  }
+
+  /** 公共失败分级：per-template 覆盖 → 规则链（ban / cooldownMs / strategy）→ 默认退避 */
+  private failureOutcome(
+    instanceId: string,
+    fails: number,
+    status?: number,
+    instances?: InstanceConfig[],
+    templates?: Record<string, any>,
+    errorText?: string,
+  ): { ban: boolean; ruleName: string; cooldownMs: number } {
     const isQuota = Gateway.isQuotaError(status);
-    // per-template 覆盖
     let base = isQuota ? this.quotaCooldownMs : this.cooldownMs;
     let strategy = this.cooldownStrategy;
     const inst = instances?.find(i => i.id === instanceId);
@@ -260,37 +456,29 @@ export class Gateway {
         if (tpl.cooldownStrategy) strategy = tpl.cooldownStrategy;
       }
     }
-
-    // 规则链：首个命中即用
-    const rule = this.matchRule(status, errorText, h.fails, inst?.template);
-    let cooldown: number;
+    const rule = this.matchRule(status, errorText, fails, inst?.template);
     if (rule) {
       if (rule.action === "ban") {
-        h.banned = true;
-        h.banRule = rule.name ?? "ban";
-        h.cooldownUntil = Number.MAX_SAFE_INTEGER;
-        this.health.set(instanceId, h);
-        this.markPinFailed(session, instanceId);
-        this.onBan?.(instanceId, h.banRule);
-        this.onChange?.();
-        return;
+        return { ban: true, ruleName: rule.name ?? "ban", cooldownMs: Number.MAX_SAFE_INTEGER };
       }
       if (rule.cooldownMs !== undefined) base = rule.cooldownMs;
       if (rule.strategy) strategy = rule.strategy;
     }
+    let cooldown: number;
+    if (strategy === "fixed") cooldown = base;
+    else if (strategy === "exponential") cooldown = Math.min(base * Math.pow(2, fails), this.cooldownMaxMs);
+    else cooldown = base * (1 + fails);
+    return { ban: false, ruleName: rule?.name ?? "默认退避", cooldownMs: cooldown };
+  }
 
-    if (strategy === "fixed") {
-      cooldown = base;
-    } else if (strategy === "exponential") {
-      cooldown = Math.min(base * Math.pow(2, h.fails), this.cooldownMaxMs);
-    } else {
-      cooldown = base * (1 + h.fails);
-    }
-    h.cooldownUntil = Date.now() + cooldown;
+  /** 实例级永久隔离（规则 action=ban 命中时共用） */
+  private banInstance(instanceId: string, ruleName: string | undefined): void {
+    const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
+    h.banned = true;
+    h.banRule = ruleName ?? "ban";
+    h.cooldownUntil = Number.MAX_SAFE_INTEGER;
     this.health.set(instanceId, h);
-    this.markPinFailed(session, instanceId);
-    // 冷却事件进系统日志（规则链命中 / 默认退避），否则面板系统日志里看不到
-    this.onCooldown?.(instanceId, rule?.name ?? "默认退避", cooldown);
+    this.onBan?.(instanceId, h.banRule);
     this.onChange?.();
   }
 
@@ -371,6 +559,8 @@ export class Gateway {
   status(): {
     sticky: Record<string, string>;
     health: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }>;
+    exitHealth: Record<string, { cooldownLeftMs: number; fails: number }>;
+    pairHealth: Record<string, { cooldownLeftMs: number; fails: number }>;
   } {
     const now = Date.now();
     const h: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }> = {};
@@ -381,13 +571,17 @@ export class Gateway {
         if (s.banRule) h[id].banRule = s.banRule;
       }
     }
+    const eh: Record<string, { cooldownLeftMs: number; fails: number }> = {};
+    for (const [id, s] of this.exitHealth) eh[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
+    const ph: Record<string, { cooldownLeftMs: number; fails: number }> = {};
+    for (const [id, s] of this.pairHealth) ph[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
     const sticky: Record<string, string> = {};
     for (const [k, v] of this.sticky) sticky[k] = v.instanceId;
-    return { sticky, health: h };
+    return { sticky, health: h, exitHealth: eh, pairHealth: ph };
   }
 
   reset(): void {
-    this.sticky.clear(); this.health.clear(); this.rrIndex = 0;
-    this.keyIdx.clear(); this.proxyIdx.clear();
+    this.sticky.clear(); this.health.clear(); this.exitHealth.clear(); this.pairHealth.clear(); this.rrIndex = 0;
+    this.keyIdx.clear(); this.proxyIdx.clear(); this.poolIdx.clear();
   }
 }

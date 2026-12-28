@@ -2,6 +2,24 @@
 
 本项目变更日志。日期格式 YYYY-MM-DD，按日期倒序。
 
+## 2026-12-28
+
+- **feat(proxy)**：把「代理池」拆成两层：**出口（exit，1:1 连接串）** 与 **代理池（pool，一批出口 + 内部测试）**。
+  旧 `proxyPools` 单值条目加载时自动迁移为同名出口，实例 `proxyPool` 指向出口名时兼容解析；配置落盘迁到新结构
+  （`exits` + 新 `proxyPools: { exits: [], strategy, retryAttempts }`）。
+- **feat(pool)**：池绑定实例选路：过滤「出口启停 + 出口连通冷却 + 实例×出口额度冷却」→ 按策略（random/round-robin）选出口；
+  传输层失败只记**出口连通性**并同请求换出口重试（不冷却实例）；上游 HTTP 错误按 `cooldownRules` 落到
+  **`(实例, 出口)` 复合冷却**（ban 规则仍升级实例永久隔离）；全池筛空返回 503 `pool_exhausted`，不污染实例 health。
+- **feat(pool)**：池内部测试（SSE）：`/api/proxy-pool/test-connectivity` 连通性筛；
+  `/api/proxy-pool/test-instance` 用绑定实例身份对池内每个出口跑真实测试，筛掉额度耗尽的出口。
+  新增出口 CRUD / 批量导入 / 池注入端点（`/api/exits`、`/api/exit/*`、`/api/proxy-pool/inject`）；
+  mihomo 同步改为 listeners → 出口（可 `pool` 参数顺手注入池）。
+- **feat(state)**：`state.json` v2 保存 `exitHealth` / `pairHealth`（兼容读 v1）。
+- **feat(panel)**：左侧导航「代理池」→「代理」，页面分「出口列表」「代理池」两个 Tab；
+  实例绑定下拉区分出口（1:1）与代理池（多出口）；模型探测支持按出口/池解析。
+- **docs**：新增 `docs/代理出口与代理池设计.md`。
+- **test**：`test/proxy-pool.test.ts`（10 条：配置迁移、出口/实例×出口健康、选路重试与归因、503、状态落盘 v2）。
+
 ## 2026-12-27
 
 - **feat(state)**：运行态持久化到 `state.json`（冷却 / 失败数 / 隔离 / 每日任务上次运行时间）。

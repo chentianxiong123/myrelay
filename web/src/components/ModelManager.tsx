@@ -26,7 +26,7 @@ export default function ModelManager({
   onClose: () => void
   onSaved: (msg: string) => void
   initialPrompt: string
-  pools: Record<string, { proxyUrl: string; isActive: boolean; }>
+  pools: Record<string, { url?: string; proxyUrl?: string; isActive?: boolean; exits?: string[] }>
 }) {
   const { t } = useApp()
   const [draft, setDraft] = useState<Record<string, any>>({ ...instance })
@@ -86,13 +86,14 @@ export default function ModelManager({
    * local:auto|ipv4|ipv6 是直连时钉扎的 IP 族（以前这三个选项都返回 undefined，
    * 等于三个选项完全等价，选了 IPv6 也不生效）。
    */
-  const resolveEgress = (egress: string, pools: Record<string, any>): { proxyUrl?: string; ipFamily: 'auto' | 'ipv4' | 'ipv6' } => {
+  const resolveEgress = (egress: string, pools: Record<string, any>): { proxyUrl?: string; egress?: string; ipFamily: 'auto' | 'ipv4' | 'ipv6' } => {
     if (egress.startsWith('local:')) {
       const fam = egress.slice('local:'.length)
       return { ipFamily: fam === 'ipv4' || fam === 'ipv6' ? fam : 'auto' }
     }
-    if (egress === 'ech') return { proxyUrl: 'ECH', ipFamily: 'auto' }
-    return { proxyUrl: pools[egress]?.proxyUrl, ipFamily: 'auto' }
+    if (egress === 'ech' || egress === 'exit:ech') return { proxyUrl: 'ECH', ipFamily: 'auto' }
+    const name = egress.startsWith('exit:') ? egress.slice(5) : egress.startsWith('pool:') ? egress.slice(5) : egress
+    return { egress: name, ipFamily: 'auto' }
   }
 
   const fetchModels = async () => {
@@ -103,6 +104,7 @@ export default function ModelManager({
         apiKey: draft.apiKey ?? '',
         accountId: draft.accountId ?? '',
         proxyUrl: egress.proxyUrl,
+        egress: egress.egress,
         ipFamily: egress.ipFamily,
       })
       setResult(r)
@@ -217,10 +219,10 @@ export default function ModelManager({
           <option value="local:ipv4">{t('本机直连（IPv4）')}</option>
           <option value="local:ipv6">{t('本机直连（IPv6）')}</option>
           <option value="local:auto">{t('本机直连（自动）')}</option>
-          <option value="ech">{t('ECH 直连（DoH）')}</option>
+          <option value="exit:ech">{t('ECH 直连（DoH）')}</option>
           {Object.entries(pools).map(([name, pool]: [string, any]) => (
-            <option key={name} value={name} disabled={pool.isActive === false}>
-              {name}
+            <option key={name} value={pool.exits ? `pool:${name}` : `exit:${name}`} disabled={pool.isActive === false}>
+              {pool.exits ? `池 · ${name}` : `出口 · ${name}`}
             </option>
           ))}
         </select>

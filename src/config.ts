@@ -144,7 +144,9 @@ export interface InstanceConfig {
   enabled?: boolean;
   /** 出口代理池（空=直连；http/socks5，支持 ipv6）。多个则按策略轮换 */
   proxies?: string[];
-  /** 引用命名代理池（proxyPools 里的 key）。优先于内联 proxies/proxy */
+  /** 绑定单一出口（exits 里的 key），1:1，等价于 new-api 渠道代理 */
+  exit?: string;
+  /** 绑定代理池（proxyPools 里的 key）。优先于内联 proxies/proxy */
   proxyPool?: string;
   /** 账号池（opencode 免费层留空 = Bearer public）。多个则按策略轮换 */
   apiKeys?: string[];
@@ -307,15 +309,32 @@ export function normalizeCooldownRules(raw: unknown): CooldownRule[] {
   return out;
 }
 
-/** 命名代理池：跨实例复用的代理集合。 */
-export interface ProxyPoolConfig {
+/** 出口：一对一的一条出站连接（等价于 new-api 渠道里的代理）。 */
+export interface ExitConfig {
   /** 出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port），
-   *  或填「本机」= 用本机自身出口（直连，不走代理）。 */
-  proxyUrl?: string;
-  /** 协议类型，缺省 http。socks5 用于 socks5:// 开头的连接串 */
-  type?: "http" | "socks5";
-  /** 是否启用；false 时该池不参与解析（对应 9router 的 isActive） */
+   *  或填「本机」= 用本机自身出口（直连，不走代理），或填 ECH。 */
+  url: string;
+  /** 协议类型，缺省按 url 推断。socks5 用于 socks5:// 开头的连接串 */
+  type?: "http" | "socks5" | "ech" | "local";
+  /** 是否启用；false 时该出口不参与解析 */
   isActive?: boolean;
+  /** 不走代理的域名清单（逗号分隔），透传给 fetch 的 no-proxy */
+  noProxy?: string;
+}
+
+/**
+ * 代理池：一批出口的集合，可批量注入（上百条）。
+ * 池内自有测试机制：连通性筛（exitHealth）+ 实例×出口额度筛（pairHealth）。
+ */
+export interface ProxyPoolConfig {
+  /** 引用的出口名（exits 里的 key） */
+  exits: string[];
+  /** 是否启用 */
+  isActive?: boolean;
+  /** 选出口策略：random（默认）/ round-robin */
+  strategy?: "random" | "round-robin";
+  /** 传输失败时同请求内换出口重试次数（0-5，默认 1） */
+  retryAttempts?: number;
   /** 不走代理的域名清单（逗号分隔），透传给 fetch 的 no-proxy */
   noProxy?: string;
 }
@@ -420,8 +439,10 @@ export interface AppConfig {
   monitor: MonitorConfig;
   templates: Record<string, TemplateConfig>;
   instances: InstanceConfig[];
-  /** 命名代理池（key = 池名），实例通过 proxyPool 引用 */
-  proxyPools?: Record<string, ProxyPoolConfig>;
+  /** 出口表（key = 出口名），1:1 连接串 */
+  exits: Record<string, ExitConfig>;
+  /** 代理池（key = 池名），实例通过 proxyPool 引用 */
+  proxyPools: Record<string, ProxyPoolConfig>;
 }
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -585,24 +606,65 @@ export function assertInstancesSurvived(prevCount: number, next: { instances?: u
 }
 
 /** 读 config.json，缺失字段用默认值兜底。 */
+/** 按连接串推断出口类型。 */
+export function exitTypeOf(url: string): "http" | "socks5" | "ech" | "local" {
+  const u = (url ?? "").trim().toLowerCase();
+  if (isEchProxy(u)) return "ech";
+  if (isLocalProxy(u)) return "local";
+  if (u.startsWith("socks")) return "socks5";
+  return "http";
+}
+
 /**
- * 归一化代理池。一个池 = 一条出口代理连接串（参考 9router 的 proxy-pool 模型）。
- * 兼容旧格式 { proxies: string[], strategy } → 取第一条作为 proxyUrl。
+ * 归一化出口表。兼容旧格式：旧 `proxyPools` 里带 proxyUrl/proxies 的单值条目
+ * 会被当作同名出口迁移进来（读取侧兼容，不强制改盘）。
+ */
+export function normalizeExits(raw: any): Record<string, ExitConfig> {
+  const out: Record<string, ExitConfig> = {};
+  const add = (name: string, v: any) => {
+    if (!v || typeof v !== "object") return;
+    const rawUrl = typeof v.url === "string" ? v.url
+      : typeof v.proxyUrl === "string" ? v.proxyUrl
+      : Array.isArray(v.proxies) && typeof v.proxies[0] === "string" ? v.proxies[0] : "";
+    const url = rawUrl.trim() || "本机";
+    const t = v.type === "socks5" || v.type === "ech" || v.type === "local" || v.type === "http" ? v.type : undefined;
+    out[name] = {
+      url,
+      type: t ?? exitTypeOf(url),
+      isActive: v.isActive === undefined ? true : v.isActive === true,
+      noProxy: typeof v.noProxy === "string" ? v.noProxy : "",
+    };
+  };
+  for (const [name, v] of Object.entries((raw?.exits ?? {}) as Record<string, any>)) add(name, v);
+  // 旧格式兼容：单值 proxyPools → 出口
+  for (const [name, v] of Object.entries((raw?.proxyPools ?? {}) as Record<string, any>)) {
+    if (out[name]) continue;
+    const isLegacySingle = v && typeof v === "object" && !Array.isArray((v as any).exits) &&
+      (typeof (v as any).proxyUrl === "string" || Array.isArray((v as any).proxies));
+    if (isLegacySingle) add(name, v);
+  }
+  return out;
+}
+
+/**
+ * 归一化代理池（新格式：exits 数组引用出口）。
+ * 旧格式单值条目（proxyUrl/proxies）不再算池 —— 已由 normalizeExits 当作出口。
  */
 export function normalizeProxyPools(raw: any): Record<string, ProxyPoolConfig> {
   const out: Record<string, ProxyPoolConfig> = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [name, v] of Object.entries(raw as Record<string, any>)) {
     if (!v || typeof v !== "object") continue;
-    const proxyUrl = typeof v.proxyUrl === "string"
-      ? v.proxyUrl.trim()
-      : Array.isArray(v.proxies) && typeof v.proxies[0] === "string" ? v.proxies[0].trim() : "";
-    // 空 = 本机直连出口
-    const url = proxyUrl || "本机";
+    if (!Array.isArray(v.exits)) continue;
+    const exits = [...new Set(
+      (v.exits as any[]).filter((x): x is string => typeof x === "string" && x.trim().length > 0).map(x => x.trim()),
+    )];
+    const retry = Number(v.retryAttempts);
     out[name] = {
-      proxyUrl: url,
-      type: v.type === "socks5" ? "socks5" : "http",
+      exits,
       isActive: v.isActive === undefined ? true : v.isActive === true,
+      strategy: v.strategy === "round-robin" ? "round-robin" : "random",
+      retryAttempts: Number.isFinite(retry) && retry >= 0 && retry <= 5 ? Math.floor(retry) : 1,
       noProxy: typeof v.noProxy === "string" ? v.noProxy : "",
     };
   }
@@ -690,6 +752,7 @@ export function loadConfig(): AppConfig {
     monitor: normalizeMonitorConfig(raw.monitor),
     templates,
     instances,
+    exits: normalizeExits(raw),
     proxyPools: normalizeProxyPools(raw.proxyPools),
   };
 }

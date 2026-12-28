@@ -135,7 +135,7 @@ export class TraeTemplate implements Template {
     }
     log(instance.id, model, "fetch-error", lastErr);
     record(502, instance.template, lastErr, instance.id);
-    return { status: 502, body: null };
+    return { status: 502, body: null, transport: true };
   }
 }
 

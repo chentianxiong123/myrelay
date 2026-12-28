@@ -88,7 +88,7 @@ export class OpencodeZenTemplate implements Template {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "fetch-error", err);
       record(502, instance.template, err, instance.id);
-      return { status: 502, body: null, errorText: err };
+      return { status: 502, body: null, errorText: err, transport: true };
     }
 
     const ms = Date.now() - t0;
@@ -136,7 +136,7 @@ export class OpencodeZenTemplate implements Template {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "embed-fetch-error", err);
       record(502, instance.template, err, instance.id);
-      return { status: 502, body: null, errorText: err };
+      return { status: 502, body: null, errorText: err, transport: true };
     }
     const ms = Date.now() - t0;
     log(instance.id, model, "embed-status", resp.status, `${(ms / 1000).toFixed(2)}s`, via ? `via=${via.slice(0, 32)}` : "direct");

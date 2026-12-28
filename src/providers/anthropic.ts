@@ -138,7 +138,7 @@ export class AnthropicTemplate implements Template {
       };
     } catch (e) {
       record(502, instance.template, String(e).slice(0, 120), instance.id);
-      return { status: 502, body: null };
+      return { status: 502, body: null, transport: true };
     }
   }
 }

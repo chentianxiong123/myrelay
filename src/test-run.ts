@@ -40,10 +40,11 @@ export async function runChatTest(
   model: string,
   prompt: string,
   maxTokens: number,
-): Promise<{ ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }> {
+  opts?: { forceExit?: string },
+): Promise<{ ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string; transport?: boolean }> {
   const bare = String(model ?? "").replace(/^[^/]+\//, "");
   const full = `${inst.template}/${bare}`;
-  if (!bare) return { ok: false, status: 0, elapsedMs: 0, model: full, content: "", error: "没有可测的模型（模板模型清单为空）" };
+  if (!bare) return { ok: false, status: 0, elapsedMs: 0, model: full, content: "", error: "没有可测的模型（模板模型清单为空）", transport: false };
   const resolved = { template: tpl, instance: inst, model: bare, publicId: full };
   const t0 = performance.now();
   // 单个实例最多等 60s：挂死的上游不能把整批「一键测试示例」拖成永远在测
@@ -57,7 +58,7 @@ export async function runChatTest(
         messages: [{ role: "user", content: prompt }],
         max_tokens: maxTokens,
         stream: false,
-      } as any, undefined, undefined, { silent: true }),
+      } as any, undefined, undefined, { silent: true, forceExit: opts?.forceExit }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`超时（${TIMEOUT_MS / 1000}s）`)), TIMEOUT_MS);
       }),
@@ -90,9 +91,9 @@ export async function runChatTest(
         else content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? text;
       } catch { content = text; }
     }
-    return { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000) };
+    return { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000), transport: result.transport === true };
   } catch (e) {
-    return { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, content: "", error: String(e).slice(0, 300) };
+    return { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, content: "", error: String(e).slice(0, 300), transport: true };
   } finally {
     if (timer) clearTimeout(timer);
   }

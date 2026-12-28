@@ -107,6 +107,25 @@ export function countDistinctModels(models: { id: string; owned_by: string }[]):
   return seen.size;
 }
 
+/** 为实例解析一个当前可用的出站 proxy 字符串（用于显示/探测场景；真实请求走 router） */
+export function egressProxyForInstance(cfg: AppConfig, router: any, inst: any): string {
+  const pickUrl = (ex: any) => (ex && ex.isActive !== false && !isLocalProxy(ex.url) ? ex.url : "");
+  if (inst.exit && cfg.exits?.[inst.exit]) return pickUrl(cfg.exits[inst.exit]);
+  const n = inst.proxyPool;
+  if (n && n !== "__none__") {
+    if (cfg.proxyPools?.[n] && !cfg.exits?.[n]) {
+      const pool = cfg.proxyPools[n];
+      const name = router?.gateway?.pickPoolExit?.(inst.id, n, pool, cfg.exits ?? {});
+      return name ? pickUrl(cfg.exits?.[name]) : "";
+    }
+    if (cfg.exits?.[n]) return pickUrl(cfg.exits[n]);
+    if (n === "ech") return "ECH";
+  }
+  if (inst.proxies?.length) return inst.proxies[0];
+  if (inst.proxy) return inst.proxy;
+  return "";
+}
+
 /**
  * 面板 API 的依赖注入。
  *
@@ -341,24 +360,63 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       modelCount: countDistinctModels(deps.router().modelList()),
       perInstance,                      // 面板用：逐实例模型开关
       stickyCount: Object.keys(gw.sticky).length,
+      exits: deps.cfg().exits ?? {},
+      proxyPools: deps.cfg().proxyPools ?? {},
+      exitHealth: gw.exitHealth ?? {},
+      pairHealth: gw.pairHealth ?? {},
       configError: deps.configError(),   // 非 null = 上次热重载失败，旧配置还在跑
       loadedAt: new Date().toISOString(), // 配置快照时间，面板用来判断数据新鲜度
     });
   }
 
+  if (path === "/api/exits") {
+    const exits = deps.cfg().exits ?? {};
+    const pools = deps.cfg().proxyPools ?? {};
+    const gw = deps.router().status();
+    const usedByPools: Record<string, string[]> = {};
+    for (const [pname, pool] of Object.entries(pools)) {
+      for (const ex of pool.exits ?? []) (usedByPools[ex] ??= []).push(pname);
+    }
+    const boundInstances: Record<string, number> = {};
+    for (const i of deps.cfg().instances) {
+      const n = i.exit || (i.proxyPool && exits[i.proxyPool] && !pools[i.proxyPool] ? i.proxyPool : "");
+      if (n) boundInstances[n] = (boundInstances[n] ?? 0) + 1;
+    }
+    return json(200, {
+      exits: Object.fromEntries(Object.entries(exits).map(([name, ex]) => [name, {
+        url: ex.url,
+        type: ex.type ?? "http",
+        isActive: ex.isActive !== false,
+        noProxy: ex.noProxy ?? "",
+        bound: boundInstances[name] ?? 0,
+        pools: usedByPools[name] ?? [],
+        health: gw.exitHealth[name] ?? null,
+      }])),
+    });
+  }
+
   if (path === "/api/proxy-pools") {
     const pools = deps.cfg().proxyPools ?? {};
+    const exits = deps.cfg().exits ?? {};
+    const gw = deps.router().status();
     const usage: Record<string, number> = {};
     for (const i of deps.cfg().instances) {
       if (i.proxyPool && i.proxyPool !== "__none__") usage[i.proxyPool] = (usage[i.proxyPool] ?? 0) + 1;
     }
     return json(200, {
       pools: Object.fromEntries(Object.entries(pools).map(([name, p]) => [name, {
-        proxyUrl: p?.proxyUrl ?? "",
-        type: p?.type === "socks5" ? "socks5" : "http",
-        isActive: p?.isActive !== false,
-        noProxy: p?.noProxy ?? "",
+        exits: p.exits ?? [],
+        isActive: p.isActive !== false,
+        strategy: p.strategy ?? "random",
+        retryAttempts: p.retryAttempts ?? 1,
+        noProxy: p.noProxy ?? "",
         bound: usage[name] ?? 0,
+        members: (p.exits ?? []).map(ex => ({
+          name: ex,
+          url: exits[ex]?.url ?? "",
+          isActive: exits[ex]?.isActive !== false,
+          health: gw.exitHealth[ex] ?? null,
+        })),
       }])),
     });
   }
@@ -699,26 +757,122 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     return json(200, r);
   }
 
+  // ---- 出口（Exit）：1:1 连接串 ----
+  if (req.method === "POST" && ["/api/exit/save", "/api/exit/delete", "/api/exit/test", "/api/exit/import"].includes(path)) {
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const cfgNow = deps.cfg();
+    const exits = cfgNow.exits ?? {};
 
-  // 池级操作（参考 9router 的 proxy-pool 模型）：save / import / delete / test。
-  // 一个池 = 一条出口代理连接串。delete 时若被实例引用则 409 拒删（不静默回退）。
+    if (path === "/api/exit/test") {
+      const { testProxy } = await import("../net.ts");
+      const name = String(body.name ?? "").trim();
+      const raw = name
+        ? (exits[name]?.url ?? "")
+        : String(body.url ?? "").trim();
+      const url = isLocalProxy(raw) ? "" : raw;
+      return json(200, await testProxy(url, body.ipFamily ?? "auto"));
+    }
+
+    if (path === "/api/exit/delete") {
+      const name = String(body.name ?? "").trim();
+      if (!name) return json(400, { error: "exit name required" });
+      try {
+          const res = await updateConfigFile((raw: any) => {
+            const exMap = raw.exits ?? {};
+            // 兼容旧格式：若同名出口仍在旧 proxyPools 单值里，也算存在
+            const legacy = raw.proxyPools?.[name] && !Array.isArray(raw.proxyPools[name].exits);
+            if (!exMap[name] && !legacy) return json(404, { error: "exit not found: " + name });
+            const poolRefs = Object.entries(raw.proxyPools ?? {})
+              .filter(([, p]: [string, any]) => Array.isArray(p?.exits) && p.exits.includes(name)).map(([k]) => k);
+            if (poolRefs.length) return json(409, { error: "exit in use by pools", pools: poolRefs, hint: `还有代理池在用「${name}」：${poolRefs.join("、")}，先从池里移除再删` });
+            const instRefs = (raw.instances ?? []).filter((i: any) =>
+              i?.exit === name || (i?.proxyPool === name && !Array.isArray(raw.proxyPools?.[name]?.exits))).length;
+            if (instRefs > 0) return json(409, { error: "exit in use", bound: instRefs, hint: `还有 ${instRefs} 个实例绑定「${name}」，先改掉它们再删` });
+            if (exMap[name]) delete exMap[name];
+            if (legacy) delete raw.proxyPools[name];
+            return { raw };
+          });
+          if (res instanceof Response) return res;
+          logSystem("exit_delete", `exit=${name}`);
+          deps.reloadRuntime();
+          return json(200, { ok: true, name });
+        } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+    }
+
+    if (path === "/api/exit/save") {
+      try {
+        const res = await updateConfigFile((raw: any) => {
+          const name = String(body.name ?? "").trim();
+          if (!name) return json(400, { error: "exit name required" });
+          const newUrl = String(body.url ?? "").trim();
+          if (!newUrl) return json(400, { error: "url required" });
+          raw.exits = raw.exits ?? {};
+          // 若同名仍在旧 proxyPools 单值里，迁移到 exits
+          if (raw.proxyPools?.[name] && !Array.isArray(raw.proxyPools[name].exits)) {
+            delete raw.proxyPools[name];
+          }
+          const old = raw.exits[name] ?? {};
+          raw.exits[name] = {
+            url: newUrl,
+            type: ["http", "socks5", "ech", "local"].includes(String(body.type)) ? body.type : undefined,
+            isActive: body.isActive === undefined ? (old.isActive !== false) : body.isActive === true,
+            noProxy: body.noProxy !== undefined ? String(body.noProxy) : (old.noProxy ?? ""),
+          };
+          if (!raw.exits[name].type) delete raw.exits[name].type;
+          return { raw, name };
+        });
+        if (res instanceof Response) return res;
+        logSystem("exit_save", `exit=${body.name}`);
+        deps.reloadRuntime();
+        return json(200, { ok: true, name: res.name });
+      } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+    }
+
+    if (path === "/api/exit/import") {
+      try {
+        const { parseProxyBatch } = await import("../net.ts");
+        const prefix = String(body.prefix ?? "exit").trim() || "exit";
+        const scheme = String(body.scheme ?? "http");
+        const lines = parseProxyBatch(String(body.text ?? ""), scheme);
+        if (!lines.length) return json(400, { error: "no proxies" });
+        const res = await updateConfigFile((raw: any) => {
+          raw.exits = raw.exits ?? {};
+          let created = 0;
+          lines.forEach((u, idx) => {
+            const ename = lines.length === 1 && !body.prefix ? prefix : `${prefix}-${idx + 1}`;
+            if (raw.exits[ename]) return;
+            raw.exits[ename] = { url: u, isActive: true, noProxy: "" };
+            created++;
+          });
+          return { raw, created };
+        });
+        if (res instanceof Response) return res;
+        logSystem("exit_import", `prefix=${prefix} created=${res.created}`);
+        deps.reloadRuntime();
+        return json(200, { ok: true, prefix, created: res.created, total: lines.length });
+      } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
+    }
+  }
+
+  // ---- 代理池（Pool）：一批出口 + 内部测试 ----
   if (req.method === "POST" && path === "/api/proxy-pool/test-all") {
     let body: any = {};
-    try { body = await req.json(); } catch { /* 允许空 body：默认一次性返回 */ }
+    try { body = await req.json(); } catch { /* 允许空 body */ }
     const wantStream = body?.stream === true;
-    let raw: any;
-    try { raw = readConfigFile(); } catch { return json(500, { error: "config unreadable" }); }
-    const pools: Record<string, { proxyUrl: string }> = raw.proxyPools ?? {};
-    const names = Object.keys(pools);
-    // 串行探测：避免 27 个池并发把出口带宽打满，也避免互相干扰测出不准的延迟
+    const cfg = deps.cfg();
+    const exits = cfg.exits ?? {};
+    const names = Object.keys(exits);
+    const gw = deps.router().gateway;
     const results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> = {};
     const probeOne = async (n: string) => {
-      const url = isLocalProxy(String(pools[n].proxyUrl ?? "")) ? "" : String(pools[n].proxyUrl ?? "").trim();
+      const ex = exits[n];
+      const url = ex && !isLocalProxy(ex.url) ? ex.url.trim() : "";
       const r = await probeAlive(url);
+      if (r.ok) gw.exitOk(n); else gw.exitFail(n);
       results[n] = r;
       return r;
     };
-
     if (wantStream) {
       return sseStream(async (emit) => {
         emit({ type: "start", total: names.length });
@@ -730,16 +884,93 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       });
     }
     for (const n of names) await probeOne(n);
-    const okCount = names.filter(n => results[n].ok).length;
-    return json(200, { ok: true, total: names.length, reachable: okCount, results });
+    return json(200, { ok: true, total: names.length, reachable: names.filter(n => results[n].ok).length, results });
   }
 
+  if (req.method === "POST" && path === "/api/proxy-pool/test-connectivity") {
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const poolName = String(body.pool ?? "").trim();
+    const cfg = deps.cfg();
+    const pool = cfg.proxyPools?.[poolName];
+    if (!pool) return json(404, { error: "pool not found: " + poolName });
+    const exits = cfg.exits ?? {};
+    const gw = deps.router().gateway;
+    const names = (pool.exits ?? []).filter(n => exits[n]);
+    const runAll = async (emit?: (ev: Record<string, any>) => void | Promise<void>) => {
+      const results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> = {};
+      emit?.({ type: "start", pool: poolName, total: names.length });
+      for (const n of names) {
+        const ex = exits[n];
+        const url = !isLocalProxy(ex.url) ? ex.url.trim() : "";
+        const r = await probeAlive(url);
+        if (r.ok) gw.exitOk(n); else gw.exitFail(n);
+        results[n] = r;
+        await emit?.({ type: "result", name: n, ...r });
+      }
+      const reachable = names.filter(n => results[n].ok).length;
+      await emit?.({ type: "done", pool: poolName, total: names.length, reachable, results });
+      return { ok: true, total: names.length, reachable, results };
+    };
+    if (body.stream === true) return sseStream(async (emit) => { await runAll(emit); });
+    const done = await runAll();
+    return json(200, done);
+  }
 
-  if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/import", "/api/proxy-pool/delete", "/api/proxy-pool/test"].includes(path)) {
+  if (req.method === "POST" && path === "/api/proxy-pool/test-instance") {
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const poolName = String(body.pool ?? "").trim();
+    const instanceId = String(body.instanceId ?? "").trim();
+    const cfg = deps.cfg();
+    const pool = cfg.proxyPools?.[poolName];
+    if (!pool) return json(404, { error: "pool not found: " + poolName });
+    const inst = cfg.instances.find(i => i.id === instanceId);
+    if (!inst) return json(404, { error: "instance not found: " + instanceId });
+    const tpl = cfg.templates?.[inst.template];
+    const rtTpl = deps.router().templates.get(inst.template);
+    if (!tpl || !rtTpl) return json(400, { error: `template not ready: ${inst.template}` });
+    const exits = cfg.exits ?? {};
+    const gw = deps.router().gateway;
+    const router = deps.router();
+    const names = (pool.exits ?? []).filter(n => exits[n] && exits[n].isActive !== false);
+    const model = pickTestModel(tpl, inst, body.model);
+    const prompt = String(body.prompt ?? "").trim() || (cfg.testPrompt?.trim() ? cfg.testPrompt : "请只回复：OK");
+    const results: Record<string, any> = {};
+    const runAll = async (emit?: (ev: Record<string, any>) => void | Promise<void>) => {
+      await emit?.({ type: "start", pool: poolName, instanceId, model, total: names.length });
+      await runWithConcurrency(names, Math.max(1, Math.min(6, Number(body.concurrency) || 3)), async (exitName) => {
+        // 强制走该出口（silent，不污染真实统计）
+        const testInst = { ...inst, proxyPool: poolName } as any;
+        let r: any;
+        try {
+          r = await runChatTest(router, rtTpl, testInst, model, prompt, 64, { forceExit: exitName });
+        } catch (e) {
+          r = { ok: false, status: 0, error: String(e).slice(0, 200), transport: true };
+        }
+        if (r.ok) {
+          gw.exitOk(exitName);
+          gw.pairOk(inst.id, exitName);
+        } else if (r.transport === true || r.status === 0) {
+          gw.exitFail(exitName);
+        } else {
+          gw.pairFail(inst.id, exitName, Number(r.status) || 0, cfg.instances, cfg.templates, r.error, undefined);
+        }
+        results[exitName] = { ok: r.ok, status: r.status, elapsedMs: r.elapsedMs, error: r.error, transport: r.transport === true };
+        await emit?.({ type: "result", name: exitName, ...results[exitName] });
+      });
+      const okCount = names.filter(n => results[n]?.ok).length;
+      await emit?.({ type: "done", pool: poolName, instanceId, total: names.length, usable: okCount, results });
+      return { ok: true, pool: poolName, instanceId, total: names.length, usable: okCount, results };
+    };
+    if (body.stream === true) return sseStream(async (emit) => { await runAll(emit); });
+    return json(200, await runAll());
+  }
+
+  if (req.method === "POST" && ["/api/proxy-pool/save", "/api/proxy-pool/delete", "/api/proxy-pool/inject", "/api/proxy-pool/test"].includes(path)) {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
 
-    // 测试：走该代理探测出口，返回延迟（「本机」= 直连探针）
     if (path === "/api/proxy-pool/test") {
       const { testProxy } = await import("../net.ts");
       const raw = String(body.proxyUrl ?? "").trim();
@@ -749,57 +980,95 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     }
 
     try {
-      const raw = readConfigFile();
-      raw.proxyPools = raw.proxyPools ?? {};
       const name = String(body.name ?? "").trim();
-      if (!name) return json(400, { error: "pool name required" });
-      const normUrl = (u: any) => String(u ?? "").trim();
-
+      if (path === "/api/proxy-pool/save" && !name) return json(400, { error: "pool name required" });
+      if (path === "/api/proxy-pool/inject" && !name) return json(400, { error: "pool name required" });
       if (path === "/api/proxy-pool/delete") {
-
-  logSystem("pool_delete", `pool=${body.name ?? "unknown"}`);
-        const bound = (raw.instances ?? []).filter((i: any) => i?.proxyPool === name).length;
-        if (bound > 0) return json(409, { error: "pool in use", bound, hint: `还有 ${bound} 个实例在用「${name}」，先改掉它们再删` });
-        delete raw.proxyPools[name];
-      } else if (path === "/api/proxy-pool/save") {
-
-  logSystem("pool_save", `pool=${body.name ?? "unknown"}`);
-        const proxyUrl = normUrl(body.proxyUrl);
-        if (!proxyUrl) return json(400, { error: "proxy url required" });
-        raw.proxyPools[name] = {
-          proxyUrl,
-          type: String(body.type ?? "") === "socks5" ? "socks5" : "http",
-          isActive: body.isActive === undefined ? true : body.isActive === true,
-                        noProxy: normUrl(body.noProxy),
-        };
-      } else if (path === "/api/proxy-pool/import") {
-        // 批量导入：每行一个代理 → 各自生成一个池（<name>-1, <name>-2, …）
-        const { parseProxyBatch } = await import("../net.ts");
-        const scheme = String(body.scheme ?? "http");
-        const lines = parseProxyBatch(String(body.text ?? ""), scheme);
-        if (!lines.length) return json(400, { error: "no proxies" });
-        let created = 0;
-        lines.forEach((u, idx) => {
-          const pname = lines.length === 1 ? name : `${name}-${idx + 1}`;
-          if (raw.proxyPools[pname]) return;
-          raw.proxyPools[pname] = {
-            proxyUrl: u,
-            type: /^socks5:\/\//i.test(u) ? "socks5" : "http",
-            isActive: true,
-            noProxy: "",
-          };
-          created++;
+        const res = await updateConfigFile((raw: any) => {
+          if (!raw.proxyPools?.[name]) return json(404, { error: "pool not found: " + name });
+          const bound = (raw.instances ?? []).filter((i: any) => i?.proxyPool === name).length;
+          if (bound > 0) return json(409, { error: "pool in use", bound, hint: `还有 ${bound} 个实例在用「${name}」，先改掉它们再删` });
+          delete raw.proxyPools[name];
+          return { raw };
         });
-        writeConfigFile(raw);
+        if (res instanceof Response) return res;
+        logSystem("pool_delete", `pool=${name}`);
         deps.reloadRuntime();
-        return json(200, { ok: true, name, created, total: lines.length });
+        return json(200, { ok: true, name });
       }
-      writeConfigFile(raw);
-      deps.reloadRuntime();
-      return json(200, { ok: true, name });
+      if (path === "/api/proxy-pool/save") {
+        const res = await updateConfigFile((raw: any) => {
+          raw.exits = raw.exits ?? {};
+          raw.proxyPools = raw.proxyPools ?? {};
+          // 新格式：exits 引用出口名；校验存在
+          const exitsList: string[] | undefined = Array.isArray(body.exits)
+            ? ([...new Set((body.exits as any[]).map((x: any) => String(x).trim()).filter(Boolean))] as string[])
+            : undefined;
+          if (exitsList) {
+            const missing = exitsList.filter((n: string) => !raw.exits[n] && !(raw.proxyPools[n] && !Array.isArray(raw.proxyPools[n].exits)));
+            if (missing.length) return json(400, { error: "unknown exits", missing });
+          }
+          const old = raw.proxyPools[name] ?? {};
+          const retry = Number(body.retryAttempts);
+          raw.proxyPools[name] = {
+            exits: exitsList ?? (old.exits ?? []),
+            isActive: body.isActive === undefined ? (old.isActive !== false) : body.isActive === true,
+            strategy: body.strategy === "round-robin" ? "round-robin" : (body.strategy === "random" ? "random" : (old.strategy ?? "random")),
+            retryAttempts: Number.isFinite(retry) && retry >= 0 && retry <= 5 ? Math.floor(retry) : (old.retryAttempts ?? 1),
+            noProxy: body.noProxy !== undefined ? String(body.noProxy) : (old.noProxy ?? ""),
+          };
+          // 如果是旧单值格式同名池被升级成池，注意不要把旧单值丢了 —— 已被 normalizeExits 当作出口；这里保留在 exits 里
+          return { raw, name };
+        });
+        if (res instanceof Response) return res;
+        logSystem("pool_save", `pool=${name}`);
+        deps.reloadRuntime();
+        return json(200, { ok: true, name });
+      }
+      if (path === "/api/proxy-pool/inject") {
+        const { parseProxyBatch } = await import("../net.ts");
+        const res = await updateConfigFile((raw: any) => {
+          raw.exits = raw.exits ?? {};
+          raw.proxyPools = raw.proxyPools ?? {};
+          if (!raw.proxyPools[name] || !Array.isArray(raw.proxyPools[name].exits)) {
+            if (!raw.proxyPools[name]) return json(404, { error: "pool not found: " + name });
+            // 旧格式升级：旧 proxyUrl 变为同名出口 + 池里引用它
+            const oldUrl = String(raw.proxyPools[name].proxyUrl ?? "").trim() || "本机";
+            raw.exits[name] = raw.exits[name] ?? { url: oldUrl, isActive: true, noProxy: "" };
+            raw.proxyPools[name] = { exits: [name], isActive: raw.proxyPools[name].isActive !== false, strategy: "random", retryAttempts: 1, noProxy: raw.proxyPools[name].noProxy ?? "" };
+          }
+          const pool = raw.proxyPools[name];
+          const addNames: string[] = [];
+          if (Array.isArray(body.exits)) {
+            for (const x of body.exits) {
+              const n = String(x).trim();
+              if (!n) continue;
+              if (!raw.exits[n]) continue;
+              addNames.push(n);
+            }
+          }
+          // 粘 URL 批量 inject：自动创建出口（<pool>-e<N>）并加入池
+          const scheme = String(body.scheme ?? "http");
+          const urls = parseProxyBatch(String(body.urls ?? ""), scheme);
+          let created = 0;
+          for (const u of urls) {
+            let n = `${name}-e${created + 1}`;
+            while (raw.exits[n]) n = `${name}-e${created + 1}-${Math.random().toString(36).slice(2, 6)}`;
+            raw.exits[n] = { url: u, isActive: true, noProxy: "" };
+            addNames.push(n);
+            created++;
+          }
+          pool.exits = [...new Set([...(pool.exits ?? []), ...addNames])];
+          return { raw, added: addNames.length, created };
+        });
+        if (res instanceof Response) return res;
+        logSystem("pool_inject", `pool=${name} added=${res.added}`);
+        deps.reloadRuntime();
+        return json(200, { ok: true, name, added: res.added, created: res.created });
+      }
+      return json(400, { error: "unknown action" });
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }
-
 
   // 把某个池应用到所选模板的实例（面板 UI 操作，不用逐实例改配置）
   if (req.method === "POST" && path === "/api/proxy-pool/apply") {
@@ -807,16 +1076,15 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
       const res = await updateConfigFile((raw: any) => {
-        raw.proxyPools = raw.proxyPools ?? {};
         const pool = String(body.pool ?? "").trim();
-        if (!pool || !raw.proxyPools[pool]) return json(400, { error: "pool not found" });
+        if (!pool || !raw.proxyPools?.[pool]) return json(400, { error: "pool not found" });
         const wanted = new Set(
-        (Array.isArray(body.templates) ? body.templates : []).map((t: any) => String(t).trim()).filter(Boolean),
+          (Array.isArray(body.templates) ? body.templates : []).map((t: any) => String(t).trim()).filter(Boolean),
         );
         const instances = Array.isArray(raw.instances) ? raw.instances : [];
         let applied = 0;
         for (const inst of instances) {
-        if (wanted.has(String(inst?.template ?? ""))) { inst.proxyPool = pool; applied++; }
+          if (wanted.has(String(inst?.template ?? ""))) { inst.proxyPool = pool; delete inst.exit; applied++; }
         }
         return { raw, pool, applied };
       });
@@ -826,17 +1094,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     } catch (e) { return json(500, { error: String(e).slice(0, 120) }); }
   }
 
-
-
-  // 同步 mihomo → 代理池。来源（可配置、不写死）：
-  //   mode=file   本地/任意路径的 config.yaml（path 可填，默认 /etc/mihomo/config.yaml）
-  //   mode=url    HTTP(S) 拉取 config.yaml（url 可填）
-  //   （mode=api 已废弃：它把 /proxies 的节点全部指向 mixed-port，无法表达「固定端口=固定出口」，
-  //     会覆盖已有固定端口池导致出口 IP 乱窜，故直接拒绝，提示用 file 模式。）
-  // 配置保存在 config.json 的 mihomoSync 段（secret 随配置存，不回显给前端）。
-  // 池名 = sanitizePoolName(listener.proxy || listener.name)，URL = http://<host>:<listener.port>。
-  // host 默认 127.0.0.1，可配（mihomo 不在本机时用它的 LAN IP）。
-  // overwrite 默认 false：已存在的池保留不动，避免一次同步毁掉固定端口池。
+  // 同步 mihomo → 出口列表（listeners → exit，1:1）。可选 body.pool 把新建出口注入该池。
   if (req.method === "POST" && path === "/api/proxy-pool/sync-mihomo") {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
@@ -861,10 +1119,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         overwrite: body.overwrite !== undefined ? !!body.overwrite : false,
       };
       if (syncCfg.mode === "api") return json(400, { error: "api 模式已废弃：它把所有出口指向 mixed-port，无法固定端口；请用 file 模式（读 config.yaml 的 listeners）" });
-      if (!['file', 'url'].includes(syncCfg.mode)) return json(400, { error: "mode must be file | url" });
+      if (!["file", "url"].includes(syncCfg.mode)) return json(400, { error: "mode must be file | url" });
 
       let listeners: { name: string; port: number; proxy: string }[] = [];
-
       if (syncCfg.mode === "file") {
         if (!existsSync(syncCfg.path)) return json(400, { error: `文件不存在: ${syncCfg.path}` });
         const ext = extname(syncCfg.path).toLowerCase();
@@ -872,7 +1129,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         const st = statSync(syncCfg.path);
         if (st.size > 4 * 1024 * 1024) return json(400, { error: "配置文件过大（>4MB）" });
         listeners = parseMihomoListeners(readFileSync(syncCfg.path, "utf8"));
-      } else if (syncCfg.mode === "url") {
+      } else {
         if (!syncCfg.url) return json(400, { error: "url required when mode=url" });
         const r = await fetch(syncCfg.url, { headers: { "user-agent": "myrelay/1.0" } });
         if (!r.ok) return json(502, { error: `fetch config failed: HTTP ${r.status}` });
@@ -880,30 +1137,37 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         if (text.length > 4 * 1024 * 1024) return json(400, { error: "远程配置过大（>4MB）" });
         listeners = parseMihomoListeners(text);
       }
-
       if (!listeners.length) return json(400, { error: "no listeners/proxies found", mode: syncCfg.mode });
 
       const host = String(syncCfg.host ?? "127.0.0.1").trim();
       if (!host || host.includes("/") || host.includes(" ") || host.includes(":")) return json(400, { error: "host 只能是 IP 或主机名（不含端口/路径）" });
 
-      raw.proxyPools = raw.proxyPools ?? {};
+      raw.exits = raw.exits ?? {};
+      const createdNames: string[] = [];
       let created = 0, updated = 0, unchanged = 0;
       for (const l of listeners) {
         const nodeName = String(l.proxy ?? "").trim() || String(l.name ?? "").trim();
         if (!nodeName || !l.port) continue;
-        const pname = sanitizePoolName(syncCfg.prefix ? `${syncCfg.prefix}${nodeName}` : nodeName);
-        const proxyUrl = `http://${host}:${l.port}`;
-        const pool = { proxyUrl, type: "http", isActive: true, noProxy: "" };
-        const old = raw.proxyPools[pname];
-        if (old && !syncCfg.overwrite) { unchanged++; continue; }
-        if (old) { updated++; Object.assign(old, pool); }
-        else { created++; raw.proxyPools[pname] = pool; }
+        const ename = sanitizePoolName(syncCfg.prefix ? `${syncCfg.prefix}${nodeName}` : nodeName);
+        const url = `http://${host}:${l.port}`;
+        const exit = { url, type: "http", isActive: true, noProxy: "" };
+        const old = raw.exits[ename];
+        if (old && !syncCfg.overwrite) { unchanged++; createdNames.push(ename); continue; }
+        if (old) { updated++; Object.assign(old, exit); createdNames.push(ename); }
+        else { created++; raw.exits[ename] = exit; createdNames.push(ename); }
       }
-
+      let poolName = String(body.pool ?? "").trim();
+      if (poolName) {
+        raw.proxyPools = raw.proxyPools ?? {};
+        if (!raw.proxyPools[poolName] || !Array.isArray(raw.proxyPools[poolName].exits)) {
+          raw.proxyPools[poolName] = { exits: [], isActive: true, strategy: "random", retryAttempts: 1, noProxy: "" };
+        }
+        raw.proxyPools[poolName].exits = [...new Set([...(raw.proxyPools[poolName].exits ?? []), ...createdNames])];
+      }
       raw[SYNC_KEY] = syncCfg;
       writeConfigFile(raw);
       deps.reloadRuntime();
-      return json(200, { ok: true, created, updated, unchanged, total: listeners.length, pools: Object.keys(raw.proxyPools).length, mode: syncCfg.mode });
+      return json(200, { ok: true, created, updated, unchanged, total: listeners.length, exits: Object.keys(raw.exits).length, pooled: poolName || undefined, mode: syncCfg.mode });
     } catch (e) { return json(500, { error: String(e).slice(0, 160) }); }
   }
 
@@ -923,7 +1187,16 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
                    ...(body.accountId !== undefined ? { accountId: String(body.accountId) } : {}) }
       : inst;
 
-    const proxyUrl = body.proxyUrl ? String(body.proxyUrl) : undefined;
+    let proxyUrl = body.proxyUrl ? String(body.proxyUrl) : undefined;
+    if (body.egress) {
+      const e = String(body.egress);
+      const instForPick = {
+        ...probeInst,
+        exit: deps.cfg().exits?.[e] ? e : undefined,
+        proxyPool: deps.cfg().proxyPools?.[e] ? e : undefined,
+      };
+      proxyUrl = egressProxyForInstance(deps.cfg(), deps.router(), instForPick) || undefined;
+    }
     const ipFamily = body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto";
     return json(200, await probeUpstream(tpl, probeInst, proxyUrl, { ipFamily }));
   }
@@ -937,7 +1210,6 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const tplFilter = String(body.template ?? "").trim();
     const wantStream = body.stream === true;
     const targets = deps.cfg().instances.filter(i => !tplFilter || i.template === tplFilter);
-    const pools = deps.cfg().proxyPools ?? {};
     const results: Record<string, { ok: boolean; url: string; count?: number; error?: string; status?: number; unsupported?: boolean; elapsedMs?: number }> = {};
     // 手动点「一键测试」才跑。并发 4 路，但每个请求前随机等 200~1500ms，
     // 避免所有请求同一时刻齐发把上游打挂。失败就是失败，不重试、不掩盖。
@@ -952,9 +1224,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           onResult?.(inst.id, r);
           return;
         }
-        // 出口：命名代理池优先，其次内联代理串，空 = 直连
-        const poolUrl = inst.proxyPool ? pools[inst.proxyPool]?.proxyUrl : undefined;
-        const proxyUrl = poolUrl || inst.proxies?.[0]?.trim() || undefined;
+        // 出口：单出口 / 池内挑一个可用出口 / 内联代理串；空 = 直连
+        const proxyUrl = egressProxyForInstance(deps.cfg(), deps.router(), inst) || undefined;
         await sleep(200 + Math.floor(Math.random() * 1300));
         const r = await probeUpstream(tpl, inst, proxyUrl);
         // 批量只要「通不通 + 模型数 + 耗时」，不带完整模型清单（响应体小得多）
@@ -1327,6 +1598,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         if (body.name !== undefined) target.name = String(body.name).trim();
         if (body.proxy !== undefined) target.proxy = String(body.proxy);
         if (body.proxyPool !== undefined) target.proxyPool = String(body.proxyPool).trim();
+        if (body.exit !== undefined) {
+          const ev = String(body.exit).trim();
+          if (ev) target.exit = ev; else delete target.exit;
+        }
         if (body.noProxy !== undefined) target.noProxy = String(body.noProxy);
         if (body.ipFamily !== undefined) {
         const v = String(body.ipFamily);
@@ -1426,6 +1701,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         enabled: body.enabled === true,
         proxy: String(body.proxy ?? ""), apiKey: String(body.apiKey ?? ""),
         proxyPool: String(body.proxyPool ?? "").trim(),
+        ...(String(body.exit ?? "").trim() ? { exit: String(body.exit).trim() } : {}),
         ipFamily: body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto",
         };
         // 模板声明的额外凭据字段（realm/cosy/deviceId/ cx/instances...）在添加时一并保存；

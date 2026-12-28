@@ -287,7 +287,7 @@ export class DevecoTemplate implements Template {
       const err = String(e).slice(0, 120);
       log(instance.id, modelId, "fetch-error", err);
       record(502, instance.template, err, instance.id);
-      return { status: 502, body: null, errorText: err };
+      return { status: 502, body: null, errorText: err, transport: true };
     }
 
     record(resp.status, instance.template, undefined, instance.id);

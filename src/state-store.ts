@@ -27,9 +27,14 @@ export interface PersistedDailyTest {
 }
 
 export interface PersistedState {
-  version: 1;
+  version: 1 | 2;
   savedAt: string;
+  /** 实例级健康（冷却/失败/隔离） */
   health: Record<string, PersistedHealth>;
+  /** 出口连通性健康（key = 出口名） */
+  exitHealth?: Record<string, PersistedHealth>;
+  /** 实例×出口的额度/可用性健康（key = `${instanceId}\0${exitName}`） */
+  pairHealth?: Record<string, PersistedHealth>;
   dailyTest?: Record<string, PersistedDailyTest>;
 }
 
@@ -47,9 +52,11 @@ export function loadState(file = statePath()): PersistedState | null {
     const raw = JSON.parse(readFileSync(file, "utf8"));
     if (!raw || typeof raw !== "object" || !raw.health || typeof raw.health !== "object") return null;
     return {
-      version: 1,
+      version: 2,
       savedAt: typeof raw.savedAt === "string" ? raw.savedAt : new Date(0).toISOString(),
       health: sanitizeHealth(raw.health),
+      exitHealth: sanitizeHealth(raw.exitHealth ?? {}),
+      pairHealth: sanitizeHealth(raw.pairHealth ?? {}),
       dailyTest: raw.dailyTest && typeof raw.dailyTest === "object" ? raw.dailyTest : {},
     };
   } catch (e) {
@@ -83,7 +90,7 @@ export function saveState(state: PersistedState, file = statePath()): boolean {
   try {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ...state, version: 1, savedAt: new Date().toISOString() }, null, 1));
+    writeFileSync(tmp, JSON.stringify({ ...state, version: 2, savedAt: new Date().toISOString() }, null, 1));
     renameSync(tmp, file);
     return true;
   } catch (e) {
@@ -95,10 +102,12 @@ export function saveState(state: PersistedState, file = statePath()): boolean {
 /** 合并两个状态快照：health 按 id 覆盖，dailyTest 取较晚的 lastRunAt */
 export function mergeState(a: PersistedState | null, b: PersistedState | null): PersistedState {
   const health = { ...(a?.health ?? {}), ...(b?.health ?? {}) };
+  const exitHealth = { ...(a?.exitHealth ?? {}), ...(b?.exitHealth ?? {}) };
+  const pairHealth = { ...(a?.pairHealth ?? {}), ...(b?.pairHealth ?? {}) };
   const dailyTest: Record<string, PersistedDailyTest> = { ...(a?.dailyTest ?? {}) };
   for (const [k, v] of Object.entries(b?.dailyTest ?? {})) {
     const prev = dailyTest[k];
     dailyTest[k] = !prev || (v?.lastRunAt ?? 0) >= (prev.lastRunAt ?? 0) ? v : prev;
   }
-  return { version: 1, savedAt: new Date().toISOString(), health, dailyTest };
+  return { version: 2, savedAt: new Date().toISOString(), health, exitHealth, pairHealth, dailyTest };
 }

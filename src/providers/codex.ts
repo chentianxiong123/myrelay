@@ -73,7 +73,7 @@ export class CodexTemplate implements Template {
       const err = String(e).slice(0, 120);
       log(instance.id, model, "fetch-error", err);
       record(502, instance.template, err, instance.id);
-      return { status: 502, body: null };
+      return { status: 502, body: null, transport: true };
     }
   }
 }

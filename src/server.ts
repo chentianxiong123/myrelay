@@ -27,8 +27,9 @@ export function buildRouter(
   onBan?: (instanceId: string, ruleName: string) => void,
   onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void,
   seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>,
+  seedPool?: { exitHealth?: Record<string, { cooldownUntil: number; fails: number }>; pairHealth?: Record<string, { cooldownUntil: number; fails: number }> },
 ): Router {
-  return new Router(cfg, seedSticky, onBan, onCooldown, seedHealth);
+  return new Router(cfg, seedSticky, onBan, onCooldown, seedHealth, seedPool);
 }
 
 
@@ -154,7 +155,10 @@ export function createServer(cfg: AppConfig) {
   // 以前这些只在内存里，重启或一次热重载就全忘 —— 「429 已冻结 24 小时」立刻失效。
   let persisted: PersistedState | null = loadState();
   let dailyTest: ReturnType<typeof createDailyTestScheduler> | null = null;
-  let router = buildRouter(liveCfg, loadSticky(liveCfg.sticky.ttlSeconds), persistBan, logCooldown, persisted?.health);
+  let router = buildRouter(liveCfg, loadSticky(liveCfg.sticky.ttlSeconds), persistBan, logCooldown, persisted?.health, {
+    exitHealth: persisted?.exitHealth,
+    pairHealth: persisted?.pairHealth,
+  });
   bindSticky(router);
 
   /**
@@ -165,9 +169,11 @@ export function createServer(cfg: AppConfig) {
   const persistNow = (): void => {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     const snap: PersistedState = {
-      version: 1,
+      version: 2,
       savedAt: new Date().toISOString(),
       health: router?.gateway?.snapshot() ?? {},
+      exitHealth: router?.gateway?.snapshotExits() ?? {},
+      pairHealth: router?.gateway?.snapshotPairs() ?? {},
       dailyTest: dailyTest?.snapshot() ?? {},
     };
     if (saveState(snap)) persisted = snap;
@@ -238,7 +244,11 @@ export function createServer(cfg: AppConfig) {
     const seedSticky = router?.gateway?.stickyMap;
     // 热重载同样要把 health 带过去：一次 config 改动不该把所有冷却清空
     const seedHealth = router?.gateway?.snapshot();
-    router = buildRouter(next, seedSticky, persistBan, logCooldown, seedHealth);
+    const seedPool = {
+      exitHealth: router?.gateway?.snapshotExits(),
+      pairHealth: router?.gateway?.snapshotPairs(),
+    };
+    router = buildRouter(next, seedSticky, persistBan, logCooldown, seedHealth, seedPool);
     router.gateway.onChange = scheduleSave;
     bindSticky(router);
     gatewayKeys = gatewayKeysOf(next);
@@ -328,12 +338,18 @@ export function createServer(cfg: AppConfig) {
 
   /** 解析某个搜索实例的出口（命名池优先 → 内联 proxy；ipFamily/noProxy 同实例） */
   const searchEgressFor = (inst: any): { proxy: string; ipFamily?: "auto" | "ipv4" | "ipv6"; noProxy?: string } => {
-    const pool = inst.proxyPool ? liveCfg.proxyPools?.[inst.proxyPool] : undefined;
-    const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
+    let exitName: string | undefined = inst.exit || undefined;
+    if (!exitName && inst.proxyPool && liveCfg.exits?.[inst.proxyPool] && !liveCfg.proxyPools?.[inst.proxyPool]) exitName = inst.proxyPool;
+    if (!exitName && inst.proxyPool && liveCfg.proxyPools?.[inst.proxyPool]?.isActive !== false) {
+      const pool = liveCfg.proxyPools[inst.proxyPool];
+      if (pool) exitName = router.gateway.pickPoolExit(inst.id ?? inst.proxyPool, inst.proxyPool, pool, liveCfg.exits);
+    }
+    const ex = exitName ? liveCfg.exits?.[exitName] : undefined;
+    const proxy = ex && !isLocalProxy(ex.url) ? ex.url : (inst.proxy ?? "");
     return {
-      proxy: usable?.proxyUrl ?? inst.proxy ?? "",
+      proxy,
       ipFamily: inst.ipFamily,
-      noProxy: inst.noProxy,
+      noProxy: ex?.noProxy || inst.noProxy,
     };
   };
 
@@ -473,7 +489,7 @@ export function createServer(cfg: AppConfig) {
     },
   }];
 
-  logSystem("startup", `myrelay started, port=${cfg.port ?? 8787}, instances=${cfg.instances?.length ?? 0}, pools=${Object.keys(cfg.proxyPools ?? {}).length}`);
+  logSystem("startup", `myrelay started, port=${cfg.port ?? 8787}, instances=${cfg.instances?.length ?? 0}, exits=${Object.keys(cfg.exits ?? {}).length}, pools=${Object.keys(cfg.proxyPools ?? {}).length}`);
   // sticky 定时落盘：30 秒比对版本号，没变就不写。timer unref，不挡进程退出。
   // 退出时的强制落盘在 index.ts 的 SIGINT/SIGTERM 处理里。
   const stickySaver = setInterval(() => { flushSticky(); }, 30_000);

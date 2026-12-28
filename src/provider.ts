@@ -10,6 +10,8 @@ export interface ChatResult {
    * 非流式错误响应通常 body 为流，此处由 router 分流读取，不影响原 body 透传。
    */
   errorText?: string;
+  /** 传输层失败（连不上/超时/代理错，没拿到上游响应）——供池内换出口重试与归因用 */
+  transport?: boolean;
 }
 
 /**

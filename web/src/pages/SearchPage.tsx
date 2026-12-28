@@ -385,15 +385,22 @@ export default function SearchPage() {
   const [batchBusy, setBatchBusy] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  // 命名代理池（供实例选择引用）
+  // 出口 / 代理池（供实例绑定选择）
+  const [exitNames, setExitNames] = useState<string[]>([])
   const [poolNames, setPoolNames] = useState<string[]>([])
-  const [pools, setPools] = useState<Record<string, { proxyUrl: string; isActive: boolean; }>>({})
+  const [egressMap, setEgressMap] = useState<Record<string, any>>({})
 
   const loadPools = async () => {
     try {
-      const r = await api.getProxyPools()
-      setPoolNames(Object.keys(r.pools ?? {}))
-      setPools(r.pools ?? {})
+      const [er, pr] = await Promise.all([api.getExits(), api.getProxyPools()])
+      const ex = er.exits ?? {}
+      const po = pr.pools ?? {}
+      setExitNames(Object.keys(ex))
+      setPoolNames(Object.keys(po))
+      setEgressMap({
+        ...Object.fromEntries(Object.entries(ex).map(([n, e]: [string, any]) => [n, { url: e.url, isActive: e.isActive }])),
+        ...Object.fromEntries(Object.entries(po).map(([n, p]: [string, any]) => [n, { isActive: p.isActive, exits: p.exits }])),
+      })
     } catch { /* 池读取失败不阻塞页面 */ }
   }
 
@@ -718,7 +725,7 @@ export default function SearchPage() {
           initialPrompt={cfg?.testPrompt ?? ''}
           onClose={() => setModelMgr(null)}
           onSaved={message => { setMsg(message); load() }}
-          pools={pools}
+          pools={egressMap}
         />
       )}
 
@@ -827,23 +834,34 @@ export default function SearchPage() {
             <div>
               <label className="mb-1 block text-xs text-gray-400" title={t('本机出口=直连（选 IP 族）；代理池=走该池代理')}>{t('出口')}</label>
               <select
-                value={draft.proxyPool || `local:${draft.ipFamily || 'ipv4'}`}
+                value={draft.exit ? `exit:${draft.exit}` : (draft.proxyPool ? `pool:${draft.proxyPool}` : `local:${draft.ipFamily || 'ipv4'}`)}
                 onChange={e => {
                   const v = e.target.value
-                  if (v.startsWith('local:')) setDraft({ ...draft, proxyPool: '', ipFamily: v.slice(6) })
-                  else setDraft({ ...draft, proxyPool: v })
+                  if (v.startsWith('local:')) setDraft({ ...draft, exit: '', proxyPool: '', ipFamily: v.slice(6) })
+                  else if (v.startsWith('exit:')) setDraft({ ...draft, exit: v.slice(5), proxyPool: '' })
+                  else if (v.startsWith('pool:')) setDraft({ ...draft, proxyPool: v.slice(5), exit: '' })
                 }}
                 className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
               >
                 {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>{t('本机出口（')}{f}）</option>)}
-                {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+                <option value="exit:ech">ECH 直连</option>
+                {exitNames.filter(n => n !== 'ech' && n !== 'ECH').length > 0 && (
+                  <optgroup label={t('出口（1:1）')}>
+                    {exitNames.filter(n => n !== 'ech' && n !== 'ECH').map(n => <option key={`e-${n}`} value={`exit:${n}`}>{n}</option>)}
+                  </optgroup>
+                )}
+                {poolNames.length > 0 && (
+                  <optgroup label={t('代理池（多出口）')}>
+                    {poolNames.map(n => <option key={`p-${n}`} value={`pool:${n}`}>{n}</option>)}
+                  </optgroup>
+                )}
               </select>
             </div>
             <ProxyField
               value={draft.proxy ?? ''}
               onChange={v => setDraft({ ...draft, proxy: v })}
               ipFamily={draft.ipFamily}
-              disabled={!!draft.proxyPool}
+              disabled={!!(draft.exit || draft.proxyPool)}
             />
 
             {selectedModels.length > 0 && <div>
@@ -959,23 +977,34 @@ export default function SearchPage() {
           <div>
             <label className="mb-1 block text-xs text-gray-400" title={t('本机出口=直连（选 IP 族）；代理池=走该池代理')}>{t('出口')}</label>
             <select
-              value={newDraft.proxyPool || `local:${newDraft.ipFamily || 'ipv4'}`}
+              value={newDraft.exit ? `exit:${newDraft.exit}` : (newDraft.proxyPool ? `pool:${newDraft.proxyPool}` : `local:${newDraft.ipFamily || 'ipv4'}`)}
               onChange={e => {
                 const v = e.target.value
-                if (v.startsWith('local:')) setNewDraft({ ...newDraft, proxyPool: '', ipFamily: v.slice(6) })
-                else setNewDraft({ ...newDraft, proxyPool: v })
+                if (v.startsWith('local:')) setNewDraft({ ...newDraft, exit: '', proxyPool: '', ipFamily: v.slice(6) })
+                else if (v.startsWith('exit:')) setNewDraft({ ...newDraft, exit: v.slice(5), proxyPool: '' })
+                else if (v.startsWith('pool:')) setNewDraft({ ...newDraft, proxyPool: v.slice(5), exit: '' })
               }}
               className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 text-sm"
             >
               {['ipv4', 'ipv6', 'auto'].map(f => <option key={f} value={`local:${f}`}>{t('本机出口（')}{f}）</option>)}
-              {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
+              <option value="exit:ech">ECH 直连</option>
+              {exitNames.filter(n => n !== 'ech' && n !== 'ECH').length > 0 && (
+                <optgroup label={t('出口（1:1）')}>
+                  {exitNames.filter(n => n !== 'ech' && n !== 'ECH').map(n => <option key={`e-${n}`} value={`exit:${n}`}>{n}</option>)}
+                </optgroup>
+              )}
+              {poolNames.length > 0 && (
+                <optgroup label={t('代理池（多出口）')}>
+                  {poolNames.map(n => <option key={`p-${n}`} value={`pool:${n}`}>{n}</option>)}
+                </optgroup>
+              )}
             </select>
           </div>
           <ProxyField
             value={newDraft.proxy ?? ''}
             onChange={v => setNewDraft({ ...newDraft, proxy: v })}
             ipFamily={newDraft.ipFamily}
-            disabled={!!newDraft.proxyPool}
+            disabled={!!(newDraft.exit || newDraft.proxyPool)}
           />
 
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-gray-800 bg-gray-800/40 px-3 py-2 text-sm">

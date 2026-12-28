@@ -121,12 +121,12 @@ export class Router {
   readonly gateway: Gateway;
   readonly cfg: AppConfig;
 
-  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void, onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void, seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>) {
+  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void, onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void, seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>, seedPool?: { exitHealth?: Record<string, { cooldownUntil: number; fails: number }>; pairHealth?: Record<string, { cooldownUntil: number; fails: number }> }) {
     this.cfg = cfg;
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
-    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs, cfg.cooldownRules ?? [], onBan, onCooldown, seedHealth);
+    this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs, cfg.cooldownRules ?? [], onBan, onCooldown, seedHealth, seedPool);
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */
@@ -188,86 +188,255 @@ export class Router {
     return { ok: true, resolved: { template: found.tpl, instance, model: found.bare, publicId: model } };
   }
 
-  /** 实际转发；失败时标记实例不健康 */
-  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string, opts?: { silent?: boolean; path?: string }): Promise<ChatResult> {
-    // 从账号池/代理池各选一个（兼容旧单值字段；命名池优先于内联）
-    const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
-    // 命名池 = 一个出口；「本机」= 直连（本机自身出口）。"__none__" 表示显式不走代理
-    const name = resolved.instance.proxyPool;
-    // ECH 直连特殊处理：proxyPool=ech 时直接传 "ECH" 给 fetchVia
-    if (name === "ech") {
-      const inst: InstanceConfig = { ...resolved.instance, proxy: "ECH" };
+  /** 解析实例的出口绑定：单出口 / 池 / 直连（兼容旧配置的 proxyPool 指向出口名） */
+  private egressOf(inst: InstanceConfig): { kind: "direct" | "exit" | "pool"; exitName?: string; poolName?: string; proxy?: string; noProxy?: string } {
+    const cfg = this.cfg;
+    if (inst.exit) {
+      const ex = cfg.exits[inst.exit];
+      return { kind: "exit", exitName: inst.exit, proxy: this.exitProxyOf(inst.exit), noProxy: ex?.noProxy || inst.noProxy };
+    }
+    const name = inst.proxyPool;
+    if (name && name !== "__none__") {
+      if (name === "ech" && !cfg.exits[name]) return { kind: "exit", exitName: "ech", proxy: "ECH", noProxy: inst.noProxy };
+      if (cfg.proxyPools[name] && cfg.exits[name] === undefined) {
+        return { kind: "pool", poolName: name, noProxy: cfg.proxyPools[name].noProxy || inst.noProxy };
+      }
+      if (cfg.exits[name]) return { kind: "exit", exitName: name, proxy: this.exitProxyOf(name), noProxy: cfg.exits[name].noProxy || inst.noProxy };
+    }
+    // 旧内联字段：proxies[] / proxy
+    if (inst.proxies && inst.proxies.length) return { kind: "direct", proxy: inst.proxies[0], noProxy: inst.noProxy };
+    if (inst.proxy) return { kind: "direct", proxy: inst.proxy, noProxy: inst.noProxy };
+    return { kind: "direct", proxy: "", noProxy: inst.noProxy };
+  }
+
+  /** 出口名 → 传给模板的 proxy 字符串（本机/直连 → 空串） */
+  private exitProxyOf(name: string | undefined): string {
+    if (!name) return "";
+    const ex = this.cfg.exits[name];
+    if (!ex) {
+      if (name === "ech" || name === "ECH") return "ECH";
+      return name;
+    }
+    if (isLocalProxy(ex.url)) return "";
+    return ex.url;
+  }
+
+  private async callInstance(
+    resolved: Resolved,
+    body: Record<string, unknown>,
+    headers: Record<string, string> | undefined,
+    instOverride: Partial<InstanceConfig>,
+  ): Promise<ChatResult> {
+    const inst: InstanceConfig = { ...resolved.instance, ...instOverride };
+    try {
+      return await resolved.template.chat(resolved.model, body, headers, inst);
+    } catch (e) {
+      return { status: 502, body: null, errorText: String(e).slice(0, 300), transport: true };
+    }
+  }
+
+  /** 实际转发；失败时按绑定类型归因（单出口/直连 → 实例；绑池 → 实例×出口 / 出口） */
+  async chat(resolved: Resolved, body: Record<string, unknown>, headers?: Record<string, string>, session?: string, opts?: { silent?: boolean; path?: string; forceExit?: string }): Promise<ChatResult> {
+    const inst = resolved.instance;
+    const keys = inst.apiKeys ?? (inst.apiKey ? [inst.apiKey] : []);
+    const apiKey = this.gateway.pickKey(inst.id, keys);
+    const egress = this.egressOf(inst);
+    const forceExit = opts?.forceExit;
+
+    // 绑池（或强制指定池内出口做内部测试）：在可用出口间挑选 + 传输失败同请求重试
+    if (egress.kind === "pool" && egress.poolName) {
+      const pool = this.cfg.proxyPools[egress.poolName];
+      if (pool) {
+        if (forceExit) {
+          const ex = this.cfg.exits[forceExit];
+          const proxy = this.exitProxyOf(forceExit);
+          return this.callInstance(resolved, body, headers, {
+            apiKey, proxy, noProxy: pool.noProxy || ex?.noProxy || inst.noProxy,
+          });
+        }
+        return this.chatViaPool(resolved, egress.poolName, pool, body, headers, session, opts, apiKey, egress.noProxy);
+      }
+    }
+
+    // 单出口 / 直连 / ECH
+    const proxy = forceExit ? this.exitProxyOf(forceExit) : (egress.proxy ?? "");
+    if (proxy === "ECH") {
+      const inst2: InstanceConfig = { ...inst, apiKey, proxy: "ECH" };
       const t0 = performance.now();
-      let result;
+      let result: ChatResult;
       try {
-        result = await resolved.template.chat(resolved.model, body, headers, inst);
+        result = await resolved.template.chat(resolved.model, body, headers, inst2);
       } catch (e) {
-        logSystem("ech_error", `instance=${resolved.instance.id} error=${String(e).slice(0, 200)}`, "debug");
+        logSystem("ech_error", `instance=${inst.id} error=${String(e).slice(0, 200)}`, "debug");
         throw e;
       }
       const ms = Math.round(performance.now() - t0);
       if (!opts?.silent) {
-        // 失败时先取错误文本（tee 分流，不影响原 body 透传），日志与冷却规则链共用
         const errText = result.status === 200 ? undefined : await extractErrorText(result);
-        logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, body, opts?.path);
-        if (result.status === 200) this.gateway.ok(resolved.instance.id);
-        else {
-          this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
-        }
+        logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
+        if (result.status === 200) this.gateway.ok(inst.id);
+        else this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
       }
       return result;
     }
-    const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
-    const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
-    const poolUrl = usable?.proxyUrl ?? "";
-    const proxies = usable
-      ? (isLocalProxy(poolUrl) ? [] : [poolUrl])
-      : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
-    const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
-    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
-    const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
+
+    const inst2: InstanceConfig = { ...inst, apiKey, proxy, noProxy: egress.noProxy ?? inst.noProxy };
     const t0 = performance.now();
-    const result = await resolved.template.chat(resolved.model, body, headers, inst);
+    const result = await this.callInstance(resolved, body, headers, inst2);
     const ms = Math.round(performance.now() - t0);
     if (!opts?.silent) {
-      // 失败时先取错误文本（tee 分流，不影响原 body 透传），日志与冷却规则链共用
       const errText = result.status === 200 ? undefined : await extractErrorText(result);
-      logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, undefined, opts?.path);
-      if (result.status === 200) this.gateway.ok(resolved.instance.id);
-      else {
-        this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+      logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
+      if (result.status === 200) {
+        this.gateway.ok(inst.id);
+        if (egress.kind === "exit" && egress.exitName) {
+          this.gateway.exitOk(egress.exitName);
+          this.gateway.pairOk(inst.id, egress.exitName);
+        }
+      } else {
+        if (result.transport && egress.kind === "exit" && egress.exitName) this.gateway.exitFail(egress.exitName);
+        this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
       }
     }
     return result;
   }
 
+  /** 绑池实例的转发：候选出口 → 传输失败换出口重试 → HTTP 错误落到 (实例,出口) 或实例 ban */
+  private async chatViaPool(
+    resolved: Resolved,
+    poolName: string,
+    pool: import("./config.ts").ProxyPoolConfig,
+    body: Record<string, unknown>,
+    headers: Record<string, string> | undefined,
+    session: string | undefined,
+    opts: { silent?: boolean; path?: string } | undefined,
+    apiKey: string | undefined,
+    noProxy: string | undefined,
+  ): Promise<ChatResult> {
+    const inst = resolved.instance;
+    const gw = this.gateway;
+    const cfg = this.cfg;
+    const attempts = 1 + Math.max(0, Math.min(5, pool.retryAttempts ?? 1));
+    const tried = new Set<string>();
+    const tStart = performance.now();
+    let lastResult: ChatResult | null = null;
+    let hadCandidate = false;
+
+    for (let i = 0; i < attempts; i++) {
+      const exitName = gw.pickPoolExit(inst.id, poolName, pool, cfg.exits, tried);
+      if (!exitName) break;
+      hadCandidate = true;
+      tried.add(exitName);
+      const ex = cfg.exits[exitName];
+      const proxy = this.exitProxyOf(exitName);
+      const result = await this.callInstance(resolved, body, headers, {
+        apiKey, proxy, noProxy: pool.noProxy || ex?.noProxy || noProxy || inst.noProxy,
+      });
+      lastResult = result;
+
+      if (result.status === 200) {
+        const ms = Math.round(performance.now() - tStart);
+        gw.exitOk(exitName);
+        gw.pairOk(inst.id, exitName);
+        gw.ok(inst.id);
+        if (!opts?.silent) logRequest(200, resolved.model, inst.id, ms, inst.template, session, undefined, body, opts?.path);
+        return result;
+      }
+
+      if (result.transport) {
+        gw.exitFail(exitName);
+        if (!opts?.silent) {
+          logSystem("pool_exit_fail", `instance=${inst.id} pool=${poolName} exit=${exitName} error=${String(result.errorText ?? "").slice(0, 120)}`, "warn");
+        }
+        continue; // 换下一个出口重试
+      }
+
+      // 上游真有 HTTP 响应：HTTP 错误 → 按冷却规则处理（pair 级；ban 则实例级）
+      const ms = Math.round(performance.now() - tStart);
+      const errText = opts?.silent ? undefined : await extractErrorText(result);
+      if (!opts?.silent) {
+        logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
+        gw.pairFail(inst.id, exitName, result.status, cfg.instances, cfg.templates, errText, resolved.pinKey);
+      }
+      return result;
+    }
+
+    // 没有候选出口：池内全被筛掉 → 503（不冷却实例）
+    if (!hadCandidate) {
+      const msg = `pool ${poolName} has no available exit for instance ${inst.id}`;
+      const res: ChatResult = {
+        status: 503,
+        body: new Response(JSON.stringify({ error: { message: msg, type: "pool_exhausted" } }), {
+          status: 503, headers: { "content-type": "application/json" },
+        }).body,
+        headers: { "content-type": "application/json" },
+        errorText: msg,
+      };
+      if (!opts?.silent) logRequest(503, resolved.model, inst.id, 0, inst.template, session, msg, body, opts?.path);
+      return res;
+    }
+
+    // 尝试过的出口都传输失败 → 返回最后一次 502（不冷却实例）
+    const finalRes = lastResult ?? { status: 502, body: null, errorText: "pool exits failed", transport: true };
+    if (!opts?.silent) {
+      const ms = Math.round(performance.now() - tStart);
+      logRequest(finalRes.status || 502, resolved.model, inst.id, ms, inst.template, session, finalRes.errorText, body, opts?.path);
+    }
+    return finalRes;
+  }
+
   /** 实际嵌入转发；出口/key 解析同 chat。模板不支持嵌入 → 400。 */
   async embed(resolved: Resolved, body: Record<string, unknown>, session?: string, opts?: { path?: string }): Promise<ChatResult> {
     if (!resolved.template.embed) return { status: 400, body: null };
-    const keys = resolved.instance.apiKeys ?? (resolved.instance.apiKey ? [resolved.instance.apiKey] : []);
-    const name = resolved.instance.proxyPool;
-    if (name === "ech") {
-      const inst: InstanceConfig = { ...resolved.instance, proxy: "ECH" };
-      const result = await resolved.template.embed(resolved.model, body, inst);
-      return result;
+    const inst = resolved.instance;
+    const keys = inst.apiKeys ?? (inst.apiKey ? [inst.apiKey] : []);
+    const apiKey = this.gateway.pickKey(inst.id, keys);
+    const egress = this.egressOf(inst);
+
+    if (egress.kind === "pool" && egress.poolName) {
+      const pool = this.cfg.proxyPools[egress.poolName];
+      if (pool) {
+        const exitName = this.gateway.pickPoolExit(inst.id, egress.poolName, pool, this.cfg.exits);
+        if (!exitName) {
+          const msg = `pool ${egress.poolName} has no available exit for instance ${inst.id}`;
+          return {
+            status: 503,
+            body: new Response(JSON.stringify({ error: { message: msg, type: "pool_exhausted" } }), {
+              status: 503, headers: { "content-type": "application/json" },
+            }).body,
+            headers: { "content-type": "application/json" },
+            errorText: msg,
+          };
+        }
+        const proxy = this.exitProxyOf(exitName);
+        const result = await resolved.template.embed(resolved.model, body, {
+          ...inst, apiKey, proxy, noProxy: pool.noProxy || inst.noProxy,
+        });
+        const errText = result.status === 200 ? undefined : await extractErrorText(result);
+        logRequest(result.status, resolved.model, inst.id, 0, inst.template, session, errText, undefined, opts?.path);
+        if (result.status === 200) {
+          this.gateway.exitOk(exitName);
+          this.gateway.pairOk(inst.id, exitName);
+          this.gateway.ok(inst.id);
+        } else if (result.transport) {
+          this.gateway.exitFail(exitName);
+        } else {
+          this.gateway.pairFail(inst.id, exitName, result.status, this.cfg.instances, this.cfg.templates, errText, resolved.pinKey);
+        }
+        return result;
+      }
     }
-    const pool = name && name !== "__none__" ? this.cfg.proxyPools?.[name] : undefined;
-    const usable = pool && pool.isActive !== false && pool.proxyUrl ? pool : undefined;
-    const poolUrl = usable?.proxyUrl ?? "";
-    const proxies = usable
-      ? (isLocalProxy(poolUrl) ? [] : [poolUrl])
-      : (resolved.instance.proxies ?? (resolved.instance.proxy ? [resolved.instance.proxy] : []));
-    const apiKey = this.gateway.pickKey(resolved.instance.id, keys);
-    const proxy = this.gateway.pickProxy(resolved.instance.id, proxies, "round-robin");
-    const inst: InstanceConfig = { ...resolved.instance, apiKey, proxy };
+
+    const proxy = egress.proxy ?? "";
+    const inst2: InstanceConfig = { ...inst, apiKey, proxy, noProxy: egress.noProxy ?? inst.noProxy };
     const t0 = performance.now();
-    const result = await resolved.template.embed(resolved.model, body, inst);
+    const result = await resolved.template.embed(resolved.model, body, inst2);
     const ms = Math.round(performance.now() - t0);
     const errText = result.status === 200 ? undefined : await extractErrorText(result);
-    logRequest(result.status, resolved.model, resolved.instance.id, ms, resolved.instance.template, session, errText, undefined, opts?.path);
-    if (result.status === 200) this.gateway.ok(resolved.instance.id);
+    logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, undefined, opts?.path);
+    if (result.status === 200) this.gateway.ok(inst.id);
     else {
-      this.gateway.fail(resolved.pinKey, resolved.instance.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+      this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
     }
     return result;
   }

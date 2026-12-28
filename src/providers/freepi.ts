@@ -655,7 +655,7 @@ export class FreepiTemplate implements Template {
       const err = String(e).slice(0, 120);
       log(instance.id, modelId, "fetch-error", err);
       record(502, instance.template, err, instance.id);
-      return { status: 502, body: null, errorText: err };
+      return { status: 502, body: null, errorText: err, transport: true };
     }
 
     // 剥广告：仅对 200 成功响应（错误体原样透传）。freepi 在 free 层响应末尾注入推广。
