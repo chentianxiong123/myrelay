@@ -19,7 +19,7 @@
   实例绑定下拉区分出口（1:1）与代理池（多出口）；模型探测支持按出口/池解析。
 - **fix(test)**：一键测试 / 每日任务的失败归因同步下沉到池：绑池实例按结果里的出口名记 `(实例,出口)` 或出口连通冷却，不再误冷却整个实例；绑单出口实例仍按实例级冷却。
 - **docs**：新增 `docs/代理出口与代理池设计.md`。
-- **test**：`test/proxy-pool.test.ts`（10 条：配置迁移、出口/实例×出口健康、选路重试与归因、503、状态落盘 v2）。
+- **test**：`test/proxy-pool.test.ts`（10 条）+ `test/proxy-pool-edge.test.ts`（31 条：出口类型推断/旧格式混存、round-robin/random/排除/停用/冷却到期、退避封顶、模板 quota 覆盖、minFails、快照恢复与过期、retryAttempts=0/用尽、500 不重试、ban 升级、forceExit、silent 不写健康、全停用 503、单出口失败归因、旧 proxyPool→出口、ECH、embed 走池、applyTestOutcomes 池/实例/直连三分支、egressProxyForInstance）。
 
 ## 2026-12-27
 
