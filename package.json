@@ -16,7 +16,8 @@
     "health": "bash scripts/healthcheck.sh",
     "logs": "bash scripts/logs.sh",
     "myrelay": "bun run src/cli/index.ts",
-    "cli": "bun run src/cli/index.ts"
+    "cli": "bun run src/cli/index.ts",
+    "test:web": "cd web && npx vitest run"
   },
   "devDependencies": {
     "@types/bun": "latest",

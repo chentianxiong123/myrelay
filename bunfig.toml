@@ -1,3 +1,6 @@
 [test]
 # 测试全局前置：把日志目录指到临时目录，避免 bun test 往生产 logs/ 里写噪音
 preload = ["./test/setup.ts"]
+# 后端测试只扫 test/；web/ 下是 vitest 测试（vi.stubGlobal 等 API bun 没有），
+# 混进来会被 bun test 误报失败。web 测试用 `cd web && npx vitest run`。
+pathIgnorePatterns = ["web/**", "dist/**"]
