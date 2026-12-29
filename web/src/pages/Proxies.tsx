@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown, Network } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
+import { fmtCooldown } from '@/lib/utils'
 
 type ExitInfo = {
   url: string
@@ -21,21 +22,11 @@ type PoolInfo = {
   retryAttempts: number
   noProxy: string
   bound: number
-  members: Array<{ name: string; url: string; isActive: boolean; health: { cooldownLeftMs: number; fails: number } | null }>
+  members: Array<{ name: string; url: string; isActive: boolean; health: { cooldownLeftMs: number; fails: number } | null; meta?: { ip?: string } | null }>
 }
 type TestRes = { ok: boolean; latencyMs?: number; ip?: string; warning?: string; error?: string }
 type StreamResult = { ok: boolean; status?: number; elapsedMs?: number; error?: string }
 
-/** 把毫秒时长压成 3s / 12m / 5h / 3d —— 出口页「连续可用」用 */
-function fmtDur(ms: number): string {
-  const s = Math.floor(ms / 1000)
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m`
-  const h = Math.floor(m / 60)
-  if (h < 24) return `${h}h`
-  return `${Math.floor(h / 24)}d`
-}
 
 export default function ProxiesPage() {
   const { t } = useApp()
@@ -118,17 +109,25 @@ export default function ProxiesPage() {
     finally { setMihomoBusy(null) }
   }
   useEffect(() => { if (tab === 'nodes') loadMihomo() }, [tab])
+  // 进页面就拉一次订阅概览：否则标签上「节点（0）」会误导（实际 2763 个）
+  useEffect(() => { api.mihomoStatus().then(st => setMihomoProviders(st.providers ?? [])).catch(() => {}) }, [])
 
-  const exitNames = useMemo(() => Object.keys(exits).sort(), [exits])
+  const exitNames = useMemo(() => Object.keys(exits).sort((a, b) => {
+    const pa = Number((exits[a].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
+    const pb = Number((exits[b].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
+    return pa - pb || a.localeCompare(b)
+  }), [exits])
   const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
   const exitStats = useMemo(() => {
     const list = Object.values(exits)
+    // 在用 = 被实例直接绑，或所在池被实例绑
+    const inUse = (e: ExitInfo) => e.bound > 0 || e.pools.some(p => (pools[p]?.bound ?? 0) > 0)
     return {
       total: list.length,
       ok: list.filter(e => e.isActive && !(e.health && e.health.cooldownLeftMs > 0)).length,
-      bound: list.filter(e => e.bound > 0).length,
+      bound: list.filter(inUse).length,
     }
-  }, [exits])
+  }, [exits, pools])
 
   // mihomo 节点层（连通性）：只读 + 过滤，不新建 listener 端口
   const [mihomoProviders, setMihomoProviders] = useState<Array<{ name: string; nodeCount: number; aliveCount: number; updatedAt: string | null }>>([])
@@ -302,7 +301,7 @@ export default function ProxiesPage() {
         <PageHeader
           icon={Layers}
           title={t('代理')}
-          subtitle={t('出口（1:1）与代理池（多出口 + 内部测试）')}
+          subtitle={t('出口 = 稳定 IP（1:1）；代理池 = 多出口轮换')}
           actions={
             <>
               <button
@@ -349,7 +348,7 @@ export default function ProxiesPage() {
 
         {/* Tab 切换 */}
         <div className="mb-4 flex gap-2 border-b border-gray-800">
-          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `节点（${mihomoNodes.length}）`]] as const).map(([id, label]) => (
+          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `节点（${mihomoProviders.reduce((a, p) => a + p.nodeCount, 0)}）`]] as const).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -375,7 +374,7 @@ export default function ProxiesPage() {
               <div className="mb-3 flex flex-wrap gap-2 text-xs">
                 <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('出口')} {exitStats.total}</span>
                 <span className="rounded bg-emerald-900/30 px-2 py-1 text-emerald-300">{t('可用')} {exitStats.ok}</span>
-                <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('绑定中')} {exitStats.bound}</span>
+                <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('在用')} {exitStats.bound}</span>
               </div>
               <div className="space-y-2">
                 {exitNames.map(name => {
@@ -392,9 +391,9 @@ export default function ProxiesPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-medium text-gray-100">{name}</span>
                             <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{ex.type}</span>
-                            {ex.isActive
-                              ? <span className="rounded bg-emerald-900/40 px-1.5 py-0.5 text-[10px] text-emerald-300">{t('稳定')}</span>
-                              : <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-500">{t('停用')}</span>}
+                            {!ex.isActive && (
+                              <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-500">{t('停用')}</span>
+                            )}
                             {cd > 0 && (
                               <span className="rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-300" title={t('连通性冷却中')}>
                                 {t('冷却')} {cd}s
@@ -402,20 +401,20 @@ export default function ProxiesPage() {
                             )}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                            <span className="font-mono text-lg text-emerald-300">{ip || '—'}</span>
+                            <span className={ip ? 'font-mono text-lg text-emerald-300' : 'text-sm text-gray-600'}>{ip || t('未测')}</span>
                             <span className="font-mono text-[11px] text-gray-600">{ex.url}</span>
                           </div>
                           <div className="mt-1 text-xs text-gray-500">
                             {ex.bound > 0 ? `${ex.bound}${t('个实例')} · ` : ''}
                             {ex.pools.length > 0 ? `${ex.pools.length}${t('个池')}` : t('未使用')}
                             {ex.health?.fails ? ` · ${t('失败')} ${ex.health.fails}` : ''}
-                            {since > 0 ? ` · ${t('连续可用')} ${fmtDur(since)}` : ''}
+                            {since > 0 ? ` · ${t('连续可用')} ${fmtCooldown(since)}` : ''}
                           </div>
                         </div>
                         <span className="flex shrink-0 items-center gap-1.5">
                           <button onClick={() => testExit(name)} disabled={busy === name}
-                            className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50" title={t('测试连接')}>
-                            <Plug className="h-3.5 w-3.5" />
+                            className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50" title={t('测试连接')}>
+                            <Plug className="h-3.5 w-3.5" />{busy === name ? t('测速中…') : t('测速')}
                           </button>
                           <button onClick={() => openExitEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700" title={t('编辑')}>
                             <Pencil className="h-3.5 w-3.5" />
@@ -518,7 +517,7 @@ export default function ProxiesPage() {
                           >
                             {busy === `inst:${name}` && inst?.instanceId === bi.id && progress
                               ? `${bi.name || bi.id} ${progress.done}/${progress.total}`
-                              : t('测试')} {bi.name || bi.id}
+                              : t('测额度')} {bi.name || bi.id}
                           </button>
                         ))}
                         {busy === `conn:${name}` && (
@@ -541,6 +540,7 @@ export default function ProxiesPage() {
                                 <span className={`h-1.5 w-1.5 rounded-full ${down ? 'bg-red-400' : 'bg-emerald-400'}`} />
                                 <span className="text-gray-300">{m.name}</span>
                                 <span className="truncate font-mono text-gray-600">{m.url}</span>
+                                {m.meta?.ip && <span className="font-mono text-gray-500">{m.meta.ip}</span>}
                                 {down && <span className="text-red-400">{t('不通')} {Math.ceil(m.health!.cooldownLeftMs / 1000)}s</span>}
                                 {cr && (cr.ok ? <span className="text-emerald-400">{t('连通')} {cr.latencyMs}ms</span> : <span className="text-red-400">{t('不通')}</span>)}
                                 {ir && (ir.ok ? <span className="text-emerald-400">{t('可用')}{ir.elapsedMs ? ` ${ir.elapsedMs}ms` : ''}</span> : <span className="text-red-400">{t('不可用')} {ir.status ?? ''}</span>)}

@@ -38,10 +38,13 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
+  const authed = session?.authed ?? false
+  // 登录后要重跑：mount 时还没登录，/api/* 会 401，侧栏会一直卡在「离线」
   useEffect(() => {
+    if (!authed) return
     api.getStats().then(() => setHealth({ ok: true, text: t('在线') }))
       .catch(e => setHealth({ ok: false, text: `${t('离线')}: ${e.message}` }))
-  }, [])
+  }, [authed])
 
   useEffect(() => {
     api.getSession().then(setSession).catch(() => setSession({ loginEnabled: false, authed: true }))

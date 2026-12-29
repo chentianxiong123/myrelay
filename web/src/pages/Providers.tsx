@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/PageHeader'
 import ModelManager from '@/components/ModelManager'
 import TemplateToggle from '@/components/TemplateToggle'
 import { api } from '@/lib/api'
+import { fmtCooldown } from '@/lib/utils'
 import {
   filterInstances, filterTemplateSummaries, isInstanceConfigured,
   isInstanceCooling, summarizeTemplates,
@@ -185,7 +186,7 @@ function StatusPill({ instance, template }: { instance: InstanceInfo; template: 
   if (isInstanceCooling(instance)) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-400">
-        <XCircle className="h-3 w-3" />{t('冷却')}{Math.ceil((instance.health?.cooldownLeftMs ?? 0) / 1000)}s
+        <XCircle className="h-3 w-3" />{t('冷却')}{fmtCooldown(instance.health?.cooldownLeftMs ?? 0)}
       </span>
     )
   }
@@ -279,7 +280,7 @@ function TemplateRow({ summary, onOpen }: { summary: TemplateSummary; onOpen: ()
   )
 }
 
-function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe, test }: {
+function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, onUnban, probe, test, pairHealth, onTestQuota }: {
   instance: InstanceInfo
   template: TemplateInfo
   pending: boolean
@@ -289,8 +290,16 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
   onUnban?: () => void
   probe?: { ok: boolean; count?: number; error?: string; elapsedMs?: number }
   test?: { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }
+  pairHealth?: Record<string, { cooldownLeftMs: number; fails: number }>
+  onTestQuota?: () => void
 }) {
   const { t } = useApp()
+  // 绑池实例：哪些出口的额度还在冷却（pairHealth key = `${instanceId}\0${exitName}`）
+  const quotaCooled = instance.proxyPool && pairHealth
+    ? Object.entries(pairHealth)
+        .filter(([k, h]) => k.startsWith(`${instance.id}\u0000`) && h.cooldownLeftMs > 0)
+        .map(([k, h]) => ({ name: k.slice(k.indexOf('\u0000') + 1), ms: h.cooldownLeftMs }))
+    : []
   const stats = instance.stats
   const rate = stats && stats.total > 0 ? (100 - stats.error_rate).toFixed(1) : '—'
   const closeMenu = (e: MouseEvent<HTMLButtonElement>) => e.currentTarget.closest('details')?.removeAttribute('open')
@@ -304,6 +313,14 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate text-sm font-medium text-gray-100">{instance.name || instance.id}</span>
             <StatusPill instance={instance} template={template} />
+            {quotaCooled.length > 0 && (
+              <span
+                title={quotaCooled.map(q => `${q.name} · ${fmtCooldown(q.ms)}`).join('\n')}
+                className="shrink-0 rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-300"
+              >
+                {t('额度冷却')} {quotaCooled.length}
+              </span>
+            )}
             {probe && (
               <span
                 title={probe.ok ? t('上游可达') : (probe.error || t('上游不可达'))}
@@ -353,6 +370,10 @@ function InstanceRow({ instance, template, pending, onOpen, onToggle, onDelete, 
                 <Ban className="h-3.5 w-3.5" />{t('解除隔离')}</button>
             )}
 
+            {onTestQuota && (
+              <button onClick={e => { closeMenu(e); onTestQuota() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-gray-300 hover:bg-gray-700">
+                <FlaskConical className="h-3.5 w-3.5" />{t('测试额度')}</button>
+            )}
             <button onClick={e => { closeMenu(e); onDelete() }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-red-400 hover:bg-red-500/10">
               <Trash2 className="h-3.5 w-3.5" />{t('删除')}</button>
           </div>
@@ -608,6 +629,22 @@ export default function Providers() {
     }
   }
 
+  /** 绑池实例：用它的身份对池内每个出口发真实请求，筛掉额度耗尽的出口（写 pairHealth） */
+  const testInstanceQuota = async (instance: InstanceInfo) => {
+    if (!instance.proxyPool) return
+    const label = instance.name || instance.id
+    setMsg(`${label} 额度测试中…`)
+    try {
+      await api.testPoolInstanceStream(instance.proxyPool, instance.id, undefined, ev => {
+        if (ev.type === 'start') setMsg(`${label} 额度测试中… 0/${ev.total ?? 0}`)
+        else if (ev.type === 'done') setMsg(`${label} 额度测试：${ev.usable}/${ev.total} 可用`)
+      })
+      await load()
+    } catch (e: any) {
+      setMsg(e?.name === 'AbortError' ? '已取消' : `额度测试失败：${e.message}`)
+    }
+  }
+
   const toggleInstance = async (instance: InstanceInfo, next: boolean) => {
     const previous = pendingToggle[instance.id] ?? instance.enabled === true
     setPendingToggle(current => ({ ...current, [instance.id]: next }))
@@ -804,6 +841,8 @@ export default function Providers() {
                 onUnban={instance.banned || instance.health?.banned ? () => unbanInstance(instance.id) : undefined}
                 probe={batchProbe?.[instance.id]}
                 test={batchTest?.[instance.id]}
+                pairHealth={cfg?.pairHealth}
+                onTestQuota={instance.proxyPool ? () => testInstanceQuota(instance) : undefined}
               />
             ))}
           </div>

@@ -420,6 +420,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           url: exits[ex]?.url ?? "",
           isActive: exits[ex]?.isActive !== false,
           health: gw.exitHealth[ex] ?? null,
+          meta: getAllExitMeta()[ex] ?? null,
         })),
       }])),
     });

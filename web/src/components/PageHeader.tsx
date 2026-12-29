@@ -29,7 +29,7 @@ export function PageHeader({
         </h1>
         {subtitle && <p className="mt-1 truncate text-sm text-gray-400" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
 }
