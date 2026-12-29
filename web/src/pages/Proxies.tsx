@@ -24,6 +24,7 @@ type PoolInfo = {
   members: Array<{ name: string; url: string; isActive: boolean; health: { cooldownLeftMs: number; fails: number } | null }>
 }
 type TestRes = { ok: boolean; latencyMs?: number; ip?: string; warning?: string; error?: string }
+type StreamResult = { ok: boolean; status?: number; elapsedMs?: number; error?: string }
 
 /** 把毫秒时长压成 3s / 12m / 5h / 3d —— 出口页「连续可用」用 */
 function fmtDur(ms: number): string {
@@ -44,11 +45,13 @@ export default function ProxiesPage() {
 
   const [exits, setExits] = useState<Record<string, ExitInfo>>({})
   const [pools, setPools] = useState<Record<string, PoolInfo>>({})
+  const [instances, setInstances] = useState<Array<{ id: string; name?: string; proxyPool?: string; exit?: string }>>([])
 
   /** 出口单测结果 */
   const [exitTest, setExitTest] = useState<Record<string, TestRes>>({})
   /** 池的测试结果：连通性 / 实例内部测试 */
   const [poolConn, setPoolConn] = useState<Record<string, Record<string, TestRes>>>({})
+  const [poolInst, setPoolInst] = useState<Record<string, { instanceId: string; results: Record<string, StreamResult> }>>({})
   const [progress, setProgress] = useState<{ pool: string; kind: 'conn' | 'inst'; done: number; total: number } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -88,6 +91,7 @@ export default function ProxiesPage() {
       const [e, p, c] = await Promise.all([api.getExits(), api.getProxyPools(), api.getConfig()])
       setExits(e.exits ?? {})
       setPools(p.pools ?? {})
+      setInstances((c.instances ?? []).map((i: any) => ({ id: i.id, name: i.name, proxyPool: i.proxyPool, exit: i.exit })))
     } catch (e: any) {
       setMsg(`加载失败：${e.message}`)
     }
@@ -238,6 +242,29 @@ export default function ProxiesPage() {
           setProgress(p => p ? { ...p, done: p.done + 1 } : p)
         } else if (ev.type === 'done') {
           setMsg(`池「${pool}」连通性：${ev.reachable}/${ev.total} 可达`)
+        }
+      }, ac.signal)
+    } catch (e: any) {
+      setMsg(e?.name === 'AbortError' ? '已取消' : `测试失败：${e.message}`)
+    } finally {
+      setBusy(null); setProgress(null); abortRef.current = null
+      await loadAll()
+    }
+  }
+
+  const testPoolInstance = async (pool: string, instanceId: string) => {
+    const ac = new AbortController(); abortRef.current = ac
+    setBusy(`inst:${pool}`)
+    setPoolInst(s => ({ ...s, [pool]: { instanceId, results: {} } }))
+    setProgress({ pool, kind: 'inst', done: 0, total: pools[pool]?.exits?.length ?? 0 })
+    try {
+      await api.testPoolInstanceStream(pool, instanceId, undefined, ev => {
+        if (ev.type === 'start') setProgress({ pool, kind: 'inst', done: 0, total: Number(ev.total) || 0 })
+        else if (ev.type === 'result') {
+          setPoolInst(s => ({ ...s, [pool]: { instanceId, results: { ...(s[pool]?.results ?? {}), [ev.name]: { ok: ev.ok, status: ev.status, elapsedMs: ev.elapsedMs, error: ev.error } } } }))
+          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
+        } else if (ev.type === 'done') {
+          setMsg(`池「${pool}」内部测试（${instanceId}）：${ev.usable}/${ev.total} 可用`)
         }
       }, ac.signal)
     } catch (e: any) {
@@ -432,6 +459,8 @@ export default function ProxiesPage() {
               {poolNames.map(name => {
                 const p = pools[name]
                 const conn = poolConn[name]
+                const inst = poolInst[name]
+                const boundInsts = instances.filter(i => i.proxyPool === name)
                 const connOk = conn ? Object.values(conn).filter(r => r.ok).length : null
                 /** 连通可用数：启用 + 未被连通性冷却 */
                 const availCount = p.members.filter(m => m.isActive && !(m.health && m.health.cooldownLeftMs > 0)).length
@@ -475,6 +504,29 @@ export default function ProxiesPage() {
                       <span className="text-xs text-gray-500">/ {p.exits.length} {t('连通')}</span>
                     </div>
 
+                    {/* 内部测试：绑池实例 × 池内出口（额度筛） */}
+                    {boundInsts.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
+                        <span className="text-gray-500">{t('内部测试（实例×出口）')}：</span>
+                        {boundInsts.map(bi => (
+                          <button
+                            key={bi.id}
+                            onClick={() => testPoolInstance(name, bi.id)}
+                            disabled={busy !== null}
+                            className="rounded border border-emerald-800/60 bg-emerald-950/30 px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
+                            title={t('用这个实例的身份对池内每个出口跑真实测试，筛掉额度耗尽的出口')}
+                          >
+                            {busy === `inst:${name}` && inst?.instanceId === bi.id && progress
+                              ? `${bi.name || bi.id} ${progress.done}/${progress.total}`
+                              : t('测试')} {bi.name || bi.id}
+                          </button>
+                        ))}
+                        {busy === `conn:${name}` && (
+                          <button onClick={() => abortRef.current?.abort()} className="text-red-400 hover:text-red-300">{t('停止')}</button>
+                        )}
+                      </div>
+                    )}
+
                     {/* 成员列表：连通性 */}
                     {p.exits.length > 0 && (
                       <div className="border-t border-gray-800/60 px-4 py-2">
@@ -482,6 +534,7 @@ export default function ProxiesPage() {
                         <div className="space-y-1">
                           {p.members.map(m => {
                             const cr = conn?.[m.name]
+                            const ir = inst?.results?.[m.name]
                             const down = m.health && m.health.cooldownLeftMs > 0
                             return (
                               <div key={m.name} className="flex flex-wrap items-center gap-2 text-xs">
@@ -490,6 +543,7 @@ export default function ProxiesPage() {
                                 <span className="truncate font-mono text-gray-600">{m.url}</span>
                                 {down && <span className="text-red-400">{t('不通')} {Math.ceil(m.health!.cooldownLeftMs / 1000)}s</span>}
                                 {cr && (cr.ok ? <span className="text-emerald-400">{t('连通')} {cr.latencyMs}ms</span> : <span className="text-red-400">{t('不通')}</span>)}
+                                {ir && (ir.ok ? <span className="text-emerald-400">{t('可用')}{ir.elapsedMs ? ` ${ir.elapsedMs}ms` : ''}</span> : <span className="text-red-400">{t('不可用')} {ir.status ?? ''}</span>)}
                               </div>
                             )
                           })}
