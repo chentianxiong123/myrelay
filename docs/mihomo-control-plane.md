@@ -46,7 +46,7 @@ POST /api/mihomo/config/reload        热重载 config.yaml
 
 ## 分期
 
-1. **一期（本次）**：controller 安全 + mihomo API 客户端 + 代理页面「节点」页签（只读 + 过滤 + 手动测延迟）。
+1. **一期（已完成）**：controller 安全（绑 127.0.0.1 + secret）+ mihomo API 客户端（`src/mihomo-control.ts`）+ 代理页面「节点」页签（只读 + 过滤 + 触发订阅健康检查）。
 2. 二期：连通性过滤真正参与选路（死节点不进池）。
 3. 三期：实例页面额度控制（`test-instance` + `pairHealth` 已有，补 UI）。
 4. 四期（可选）：免费池逐节点额度批测（并发归因待定）。

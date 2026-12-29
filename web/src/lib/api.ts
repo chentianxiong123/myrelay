@@ -188,6 +188,20 @@ export const api = {
     postSSE('/api/proxy-pool/test-instance', { pool, instanceId, ...(opts ?? {}), stream: true }, onEvent, signal),
   syncMihomo: (cfg?: Record<string, any>) =>
     postJSON<{ ok: boolean; created: number; updated: number; unchanged: number; total: number; exits?: number; mode: string; error?: string }>('/api/proxy-pool/sync-mihomo', cfg ?? {}),
+  mihomoStatus: () =>
+    fetchJSON<{ ok: boolean; controller: string; providers: Array<{ name: string; nodeCount: number; aliveCount: number; updatedAt: string | null }>; error?: string }>('/api/mihomo/status'),
+  mihomoNodes: (params: { provider?: string; alive?: boolean; q?: string; maxDelay?: number }) => {
+    const sp = new URLSearchParams()
+    if (params.provider) sp.set('provider', params.provider)
+    if (params.alive !== undefined) sp.set('alive', params.alive ? '1' : '0')
+    if (params.q) sp.set('q', params.q)
+    if (params.maxDelay !== undefined) sp.set('maxDelay', String(params.maxDelay))
+    return fetchJSON<{ ok: boolean; nodes: Array<{ name: string; type: string; provider: string; alive: boolean; delay: number | null }>; total: number }>(`/api/mihomo/nodes?${sp.toString()}`)
+  },
+  mihomoHealthCheck: (provider: string) =>
+    postJSON<{ ok: boolean; provider?: string }>('/api/mihomo/healthcheck', { provider }),
+  mihomoReload: () =>
+    postJSON<{ ok: boolean }>('/api/mihomo/reload', {}),
   getMihomoSync: () =>
     fetchJSON<{ mode: string; path: string; url: string; controller: string; secret: string; host: string; prefix: string; overwrite: boolean }>('/api/proxy-pool/sync-mihomo'),
   testProxyPool: (proxyUrl: string, type?: string) =>

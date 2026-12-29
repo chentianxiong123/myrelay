@@ -35,6 +35,7 @@ import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "../sear
 import { handleMcp, type McpTool } from "../mcp.ts";
 import { json } from "../http.ts";
 import { applyTestOutcomes, pickTestModel, runChatTest, runWithConcurrency } from "../test-run.ts";
+import { listProviders as listMihomoProviders, listNodes as listMihomoNodes, healthCheckProvider, reloadConfig as reloadMihomoConfig, type MihomoConn } from "../mihomo-control.ts";
 
 /**
  * 解析 mihomo config.yaml 的 `listeners:` 块（行级，无 yaml 依赖）。
@@ -431,6 +432,60 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       // 读不出来 ≠ 没配置过。以前这里回 200 + 一份默认值，前端看不出区别
       return json(500, { error: "config.json 读不出来", detail: String(e).slice(0, 240) });
     }
+  }
+
+  // ── mihomo 控制面：节点层连通性（只读 + 手动刷新） ──
+  // 出口层/额度层仍归 myrelay；这里只回答「订阅里哪些节点还活着、延迟多少」。
+  const mihomoConn = (): MihomoConn => {
+    const s = readConfigFile()["mihomoSync"] ?? {};
+    return { controller: s.controller ?? "127.0.0.1:9090", secret: s.secret ?? "" };
+  };
+
+  if (path === "/api/mihomo/status") {
+    try {
+      const conn = mihomoConn();
+      const providers = await listMihomoProviders(conn);
+      return json(200, { ok: true, controller: conn.controller, providers });
+    } catch (e) { return json(502, { ok: false, error: String(e).slice(0, 200) }); }
+  }
+
+  if (path === "/api/mihomo/providers") {
+    try {
+      const conn = mihomoConn();
+      return json(200, { ok: true, providers: await listMihomoProviders(conn) });
+    } catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
+  }
+
+  if (path === "/api/mihomo/nodes") {
+    try {
+      const conn = mihomoConn();
+      const provider = url.searchParams.get("provider") || undefined;
+      const aliveRaw = url.searchParams.get("alive");
+      const alive = aliveRaw === null ? undefined : (aliveRaw === "1" || aliveRaw === "true");
+      const q = url.searchParams.get("q") || undefined;
+      const maxDelayRaw = url.searchParams.get("maxDelay");
+      const maxDelayNum = maxDelayRaw ? Number(maxDelayRaw) : NaN;
+      const maxDelay = Number.isFinite(maxDelayNum) ? maxDelayNum : undefined;
+      const nodes = await listMihomoNodes(conn, { provider, alive, q, maxDelay });
+      return json(200, { ok: true, nodes, total: nodes.length });
+    } catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
+  }
+
+  if (req.method === "POST" && path === "/api/mihomo/healthcheck") {
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const name = String(body.provider ?? "").trim();
+    if (!name) return json(400, { error: "provider required" });
+    try { await healthCheckProvider(mihomoConn(), name); return json(200, { ok: true, provider: name }); }
+    catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
+  }
+
+  if (req.method === "POST" && path === "/api/mihomo/reload") {
+    try {
+      const s = readConfigFile()["mihomoSync"] ?? {};
+      await reloadMihomoConfig(mihomoConn(), s.path ?? "/etc/mihomo/config.yaml");
+      return json(200, { ok: true });
+    } catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
   }
 
   if (path === "/api/logs") {
@@ -934,12 +989,15 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const exits = cfg.exits ?? {};
     const gw = deps.router().gateway;
     const router = deps.router();
-    const names = (pool.exits ?? []).filter(n => exits[n] && exits[n].isActive !== false);
+    const allNames = (pool.exits ?? []).filter(n => exits[n] && exits[n].isActive !== false);
+    // 先过连通性筛：连通性冷却中的出口跳过（不让已判死的出口浪费真实请求）
+    const names = allNames.filter(n => gw.exitHealthy(n));
+    const skipped = allNames.filter(n => !gw.exitHealthy(n));
     const model = pickTestModel(tpl, inst, body.model);
     const prompt = String(body.prompt ?? "").trim() || (cfg.testPrompt?.trim() ? cfg.testPrompt : "请只回复：OK");
     const results: Record<string, any> = {};
     const runAll = async (emit?: (ev: Record<string, any>) => void | Promise<void>) => {
-      await emit?.({ type: "start", pool: poolName, instanceId, model, total: names.length });
+      await emit?.({ type: "start", pool: poolName, instanceId, model, total: names.length, skipped });
       await runWithConcurrency(names, Math.max(1, Math.min(6, Number(body.concurrency) || 3)), async (exitName) => {
         // 强制走该出口（silent，不污染真实统计）
         const testInst = { ...inst, proxyPool: poolName } as any;
@@ -961,8 +1019,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         await emit?.({ type: "result", name: exitName, ...results[exitName] });
       });
       const okCount = names.filter(n => results[n]?.ok).length;
-      await emit?.({ type: "done", pool: poolName, instanceId, total: names.length, usable: okCount, results });
-      return { ok: true, pool: poolName, instanceId, total: names.length, usable: okCount, results };
+      await emit?.({ type: "done", pool: poolName, instanceId, total: names.length, usable: okCount, skipped, results });
+      return { ok: true, pool: poolName, instanceId, total: names.length, usable: okCount, skipped, results };
     };
     if (body.stream === true) return sseStream(async (emit) => { await runAll(emit); });
     return json(200, await runAll());
