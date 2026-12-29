@@ -13,7 +13,7 @@ function baseCfg(overrides: Partial<AppConfig> = {}): AppConfig {
     autoCheckUpgrade: false, logLevel: "error", dailyTest: { enabled: false, hour: 4, minute: 0, concurrency: 3 },
     logPath: "logs", default: "t", strategy: "sticky",
     cooldownMs: 30000, quotaCooldownMs: 120000, cooldownStrategy: "linear", cooldownMaxMs: 1800000,
-    cooldownRules: [], testPrompt: "", sticky: { ttlSeconds: 86400, maxEntries: 10000, requireSession: false },
+    cooldownRules: [], testPrompt: "", sticky: { persist: false, ttlSeconds: 86400, maxEntries: 10000, requireSession: false },
     stats: { blockCount: 20, blockMinutes: 10 }, monitor: { errorRateThreshold: 10 },
     templates: { t: { type: "openai", upstream: "http://up", models: ["m"] } },
     instances: [{ id: "i1", template: "t", name: "inst", enabled: true, proxyPool: "p" }],

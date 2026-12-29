@@ -34,10 +34,15 @@ export function isDue(nowMs: number, sched: { hour: number; minute: number }, la
   return nowMs >= at && lastRunAt < at;
 }
 
-/** 模板的生效调度：模板级覆盖 → 全局默认 */
+/**
+ * 模板的生效调度：模板级覆盖 → 全局默认。
+ * 全局 dailyTest.enabled 同时是总开关：关掉时任何模板都不调度（模板不能越过总开关单独打开）。
+ */
 export function effectiveSchedule(cfg: Pick<AppConfig, "dailyTest" | "templates">, template: string): ResolvedDailyTest {
   const base = cfg.dailyTest ?? DEFAULT_FALLBACK;
-  return normalizeDailyTest(cfg.templates?.[template]?.dailyTest, base);
+  const sched = normalizeDailyTest(cfg.templates?.[template]?.dailyTest, base);
+  if (!base.enabled) return { ...sched, enabled: false };
+  return sched;
 }
 
 const DEFAULT_FALLBACK: ResolvedDailyTest = { enabled: false, hour: 4, minute: 0, concurrency: 3 };
@@ -95,9 +100,12 @@ export async function runDailyTest(deps: DailyTestDeps, template: string): Promi
 }
 
 export interface DailyTestScheduler {
+  /** 启动调度（不再轮询：按下一个到点时间 setTimeout；无启用任务时零定时器） */
   start: (intervalMs?: number) => void;
   stop: () => void;
-  /** 手动跑一轮检查（测试用；生产由 start 起的定时器调用） */
+  /** 配置/实例变化后重算下一次唤醒时间（热重载/开关模板时调用） */
+  reschedule: () => void;
+  /** 手动跑一轮检查（测试用；生产由定时器到点调用） */
   tick: () => Promise<void>;
   /** 立即跑某个模板（面板按钮） */
   runNow: (template: string) => Promise<DailyTestSummary>;
@@ -106,6 +114,8 @@ export interface DailyTestScheduler {
   status: () => {
     templates: Record<string, { schedule: ResolvedDailyTest; lastRunAt: number; last: DailyTestSummary | null }>;
     running: boolean;
+    /** 下一次唤醒时间（epoch ms）；null = 没有任何启用的每日任务（零定时器） */
+    nextRunAt: number | null;
   };
 }
 
@@ -121,25 +131,78 @@ export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestSchedule
     if (v?.lastRunAt) lastRunAt.set(t, v.lastRunAt);
     if (v?.last) lastSummary.set(t, v.last);
   }
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
+  let started = false;
+
+  /** 该模板当前是否有启用的实例（没有就不值得为它起定时器/跑空任务） */
+  const hasTargets = (cfg: AppConfig, template: string): boolean =>
+    (cfg.instances ?? []).some((i: any) => i.template === template && i.enabled === true);
 
   /** 启动时把「今天已经过去的点」记成已跑：重启不该补跑一批测试 */
   const seed = (now = Date.now()): void => {
     const cfg = deps.cfg();
     for (const t of Object.keys(cfg.templates ?? {})) {
       const s = effectiveSchedule(cfg, t);
-      if (!s.enabled) continue;
+      if (!s.enabled || !hasTargets(cfg, t)) continue;
       const at = scheduledAt(now, s.hour, s.minute);
       if (now >= at) lastRunAt.set(t, at);
     }
   };
 
+  /** 所有启用模板里最早的一个「下次该跑」时间；没有则 null */
+  const computeNextWake = (now: number): number | null => {
+    const cfg = deps.cfg();
+    let next: number | null = null;
+    for (const t of Object.keys(cfg.templates ?? {})) {
+      const s = effectiveSchedule(cfg, t);
+      if (!s.enabled || !hasTargets(cfg, t)) continue;
+      const at = scheduledAt(now, s.hour, s.minute);
+      const last = lastRunAt.get(t) ?? 0;
+      let due: number;
+      if (now < at) {
+        due = last >= at ? nextDayAt(at) : at;
+      } else {
+        due = last < at ? now : nextDayAt(at);
+      }
+      if (next === null || due < next) next = due;
+    }
+    return next;
+  };
+
+  const nextDayAt = (at: number): number => {
+    const d = new Date(at);
+    d.setDate(d.getDate() + 1);
+    return d.getTime();
+  };
+
+  const clearTimer = (): void => {
+    if (timer) { clearTimeout(timer); timer = null; }
+  };
+
+  /** 按下一个到点时间重排定时器；没有任何启用任务 → 不创建定时器（零空转） */
+  const scheduleNext = (): void => {
+    clearTimer();
+    if (!started) return;
+    const now = Date.now();
+    const next = computeNextWake(now);
+    if (next === null) return;
+    // 上限 24h：防止系统时间被改/休眠后一次性睡太久
+    const delay = Math.max(0, Math.min(next - now, 24 * 60 * 60 * 1000));
+    timer = setTimeout(async () => {
+      timer = null;
+      await tick();
+      scheduleNext();
+    }, delay);
+    timer.unref?.();
+  };
+
   const runNow = async (template: string): Promise<DailyTestSummary> => {
     const s = await runDailyTest(deps, template);
-    lastRunAt.set(template, scheduledAt(Date.now(), effectiveSchedule(deps.cfg(), template).hour,
-      effectiveSchedule(deps.cfg(), template).minute));
+    const eff = effectiveSchedule(deps.cfg(), template);
+    lastRunAt.set(template, scheduledAt(Date.now(), eff.hour, eff.minute));
     lastSummary.set(template, s);
+    if (started) scheduleNext();
     return s;
   };
 
@@ -149,7 +212,7 @@ export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestSchedule
     const cfg = deps.cfg();
     for (const t of Object.keys(cfg.templates ?? {})) {
       const s = effectiveSchedule(cfg, t);
-      if (!s.enabled) continue;
+      if (!s.enabled || !hasTargets(cfg, t)) continue;
       if (!isDue(now, s, lastRunAt.get(t) ?? 0)) continue;
       running = true;
       try {
@@ -164,13 +227,17 @@ export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestSchedule
   };
 
   return {
-    start(intervalMs = 60_000) {
+    start(_intervalMs?: number) {
+      started = true;
       seed();
-      timer = setInterval(() => { void tick(); }, intervalMs);
+      scheduleNext();
     },
     stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
+      started = false;
+      clearTimer();
+    },
+    reschedule() {
+      scheduleNext();
     },
     tick,
     runNow,
@@ -189,7 +256,8 @@ export function createDailyTestScheduler(deps: DailyTestDeps): DailyTestSchedule
           last: lastSummary.get(t) ?? null,
         };
       }
-      return { templates, running };
+      const now = Date.now();
+      return { templates, running, nextRunAt: computeNextWake(now) };
     },
   };
 }

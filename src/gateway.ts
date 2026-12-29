@@ -70,6 +70,7 @@ export class Gateway {
     seedPool?: { exitHealth?: Record<string, ExitHealth>; pairHealth?: Record<string, ExitHealth> },
   ) {
     this.stickyCfg = {
+      persist: sticky?.persist === true,
       ttlSeconds: sticky?.ttlSeconds ?? 86400,
       maxEntries: sticky?.maxEntries ?? 10000,
       requireSession: sticky?.requireSession !== false,

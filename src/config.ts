@@ -228,6 +228,8 @@ export function normalizeMonitorConfig(raw?: Partial<MonitorConfig> | null): Mon
 
 /** 黏性会话缓存（学 cpa gateway/cache + routing：TTL 淘汰 + 容量上限，可配置）。 */
 export interface StickyConfig {
+  /** 是否把 sticky pin 落盘到 logs/sticky.json（重启后恢复会话绑定）。默认 false = 只留内存。 */
+  persist: boolean;
   /** 会话 pin 空闲超时（秒）：距上次命中超过此值才重选实例。每次命中都会续期。默认 86400（1 天）。 */
   ttlSeconds: number;
   /** 缓存条目上限；达到后先清过期、再淘汰最旧（按 pinnedAt）。默认 10000。 */
@@ -246,6 +248,7 @@ export interface StickyConfig {
 }
 
 export const DEFAULT_STICKY_CONFIG: Readonly<StickyConfig> = {
+  persist: false,
   ttlSeconds: 86400,
   maxEntries: 10000,
   requireSession: true,
@@ -257,6 +260,7 @@ export function normalizeStickyConfig(raw?: Partial<StickyConfig> | null): Stick
     return Number.isSafeInteger(n) && n > 0 ? n : fallback;
   };
   return {
+    persist: raw?.persist === true,
     ttlSeconds: positiveInt(raw?.ttlSeconds, DEFAULT_STICKY_CONFIG.ttlSeconds),
     maxEntries: positiveInt(raw?.maxEntries, DEFAULT_STICKY_CONFIG.maxEntries),
     // 只有显式写 false 才放开；写错/没写都按严格的来

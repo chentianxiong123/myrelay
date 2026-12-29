@@ -140,6 +140,16 @@ interface Source {
 
 let source: Source | null = null;
 let lastSavedVersion = -1;
+/** 是否允许落盘（由 server 按 config.sticky.persist 设置；默认 true 保持库层行为/单测） */
+let persistEnabled = true;
+
+export function setStickyPersistEnabled(v: boolean): void {
+  persistEnabled = v;
+}
+
+export function isStickyPersistEnabled(): boolean {
+  return persistEnabled;
+}
 
 /** 绑定（或换绑）当前 Gateway。热重载重建 Router 后要重新绑定。 */
 export function bindStickySource(
@@ -154,6 +164,7 @@ export function bindStickySource(
 export function resetStickyBinding(): void {
   source = null;
   lastSavedVersion = -1;
+  persistEnabled = true;
 }
 
 /**
@@ -164,6 +175,7 @@ export function resetStickyBinding(): void {
  */
 export function flushSticky(force = false): boolean {
   if (!source) return false;
+  if (!persistEnabled) return false;
   const rev = source.getVersion();
   if (!force && rev === lastSavedVersion) return false;
   saveSticky(source.getMap(), source.ttlSeconds);

@@ -19,7 +19,7 @@ import { runProviderAction } from "./providers/actions.ts";
 import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "./search/index.ts";
 import { handleMcp, type McpTool } from "./mcp.ts";
 import { catalogDetail } from "./mcp-catalog.ts";
-import { loadSticky, bindStickySource, flushSticky } from "./sticky-store.ts";
+import { loadSticky, bindStickySource, flushSticky, setStickyPersistEnabled } from "./sticky-store.ts";
 
 export function buildRouter(
   cfg: AppConfig,
@@ -155,7 +155,10 @@ export function createServer(cfg: AppConfig) {
   // 以前这些只在内存里，重启或一次热重载就全忘 —— 「429 已冻结 24 小时」立刻失效。
   let persisted: PersistedState | null = loadState();
   let dailyTest: ReturnType<typeof createDailyTestScheduler> | null = null;
-  let router = buildRouter(liveCfg, loadSticky(liveCfg.sticky.ttlSeconds), persistBan, logCooldown, persisted?.health, {
+  // sticky 落盘默认关闭（只留内存）：未开启时不读 logs/sticky.json、不写盘、不承担任何定时器
+  setStickyPersistEnabled(liveCfg.sticky.persist === true);
+  const initialSticky = liveCfg.sticky.persist ? loadSticky(liveCfg.sticky.ttlSeconds) : new Map();
+  let router = buildRouter(liveCfg, initialSticky, persistBan, logCooldown, persisted?.health, {
     exitHealth: persisted?.exitHealth,
     pairHealth: persisted?.pairHealth,
   });
@@ -235,6 +238,7 @@ export function createServer(cfg: AppConfig) {
   const reloadRuntime = (): AppConfig => {
     const next = loadConfig();
     assertInstancesSurvived(liveCfg?.instances?.length ?? 0, next);
+    const prevStickyPersist = liveCfg?.sticky?.persist === true;
     liveCfg = next;
     configureStats(next.stats);
     configureMonitor(next.monitor);
@@ -251,6 +255,16 @@ export function createServer(cfg: AppConfig) {
     router = buildRouter(next, seedSticky, persistBan, logCooldown, seedHealth, seedPool);
     router.gateway.onChange = scheduleSave;
     bindSticky(router);
+    // sticky 落盘开关随配置热生效：关 → 停定时器/停写盘；开 → 起定时器（并把磁盘上未过期的 pin 并回内存）
+    const nextPersist = next.sticky.persist === true;
+    applyStickyPersistence(nextPersist);
+    if (nextPersist && !prevStickyPersist) {
+      for (const [k, v] of loadSticky(next.sticky.ttlSeconds)) {
+        if (!router.gateway.stickyMap.has(k)) router.gateway.stickyMap.set(k, v);
+      }
+    }
+    // 每日任务调度：配置/实例变化后重算下一次唤醒（没有启用任务时保持零定时器）
+    dailyTest?.reschedule();
     gatewayKeys = gatewayKeysOf(next);
     configError = null;
     lastMtimeError = "";
@@ -490,10 +504,20 @@ export function createServer(cfg: AppConfig) {
   }];
 
   logSystem("startup", `myrelay started, port=${cfg.port ?? 8787}, instances=${cfg.instances?.length ?? 0}, exits=${Object.keys(cfg.exits ?? {}).length}, pools=${Object.keys(cfg.proxyPools ?? {}).length}`);
-  // sticky 定时落盘：30 秒比对版本号，没变就不写。timer unref，不挡进程退出。
-  // 退出时的强制落盘在 index.ts 的 SIGINT/SIGTERM 处理里。
-  const stickySaver = setInterval(() => { flushSticky(); }, 30_000);
-  stickySaver.unref?.();
+  // sticky 定时落盘：仅在 sticky.persist=true 时启用（30 秒比对版本号，没变就不写，timer unref）。
+  // 默认 false = sticky 只留内存，零定时器、不碰磁盘。退出时的强制落盘在 index.ts 里（受同一开关约束）。
+  let stickySaver: ReturnType<typeof setInterval> | null = null;
+  const applyStickyPersistence = (persist: boolean): void => {
+    setStickyPersistEnabled(persist);
+    if (persist && !stickySaver) {
+      stickySaver = setInterval(() => { flushSticky(); }, 30_000);
+      stickySaver.unref?.();
+    } else if (!persist && stickySaver) {
+      clearInterval(stickySaver);
+      stickySaver = null;
+    }
+  };
+  applyStickyPersistence(liveCfg.sticky.persist === true);
 
   // 每日任务调度器：每分钟看一眼「到点没」，到点就按模板跑一次测试示例，
   // 失败的实例交给现有冷却规则链处理（自动排除坏实例）。

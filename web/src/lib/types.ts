@@ -43,6 +43,8 @@ export interface SettingsInfo {
   cooldownMaxMs?: number;
   cooldownRules?: CooldownRule[];
   stats?: SettingsStats;
+  sticky?: { persist?: boolean; ttlSeconds?: number; maxEntries?: number; requireSession?: boolean };
+  dailyTest?: { enabled?: boolean; hour?: number; minute?: number; concurrency?: number; prompt?: string };
 }
 
 export interface StatusBlock {

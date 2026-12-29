@@ -2,6 +2,13 @@
 
 本项目变更日志。日期格式 YYYY-MM-DD，按日期倒序。
 
+## 2026-12-29
+
+- **feat(scheduler)**：每日任务调度器不再每 60 秒空转 —— 改成**按下一个到点时间 `setTimeout`**（无启用任务时零定时器）；跳过没有启用实例的模板；配置热重载/开关模板自动重算下次唤醒；`status()` 暴露 `nextRunAt`。全局 `dailyTest.enabled` 作为总开关（默认关，模板不能越过总开关单独打开）。
+- **feat(sticky)**：sticky 落盘改为可配置且**默认关闭**（`sticky.persist=false` = 只留内存：不读/不写 `logs/sticky.json`、不起 30 秒落盘定时器、退出也不写盘）；开启时恢复原逻辑（热重载切换开关即时生效，并可把磁盘上未过期 pin 并回内存）。
+- **feat(panel)**：设置页新增「定时与持久化」区：sticky 落盘开关 + 每日任务总开关/时间/并发，`POST /api/settings/runtime`。
+- **test**：新增每日任务总开关/无启用实例 nextRunAt=null/下次唤醒时间、sticky 落盘门控测试（合计 503 通过）。
+
 ## 2026-12-28
 
 - **feat(proxy)**：把「代理池」拆成两层：**出口（exit，1:1 连接串）** 与 **代理池（pool，一批出口 + 内部测试）**。

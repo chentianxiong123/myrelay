@@ -95,6 +95,14 @@ describe("生效调度：模板覆盖 → 全局默认", () => {
     expect(effectiveSchedule(cfg, "tpl")).toMatchObject({ enabled: true, hour: 23, minute: 30 });
   });
 
+  it("全局总开关关闭 → 模板即使写了 enabled:true 也不生效（总开关优先）", () => {
+    const cfg = {
+      dailyTest: normalizeDailyTest({ enabled: false, hour: 6, minute: 30 }),
+      templates: { tpl: { dailyTest: { enabled: true, hour: 23 } } },
+    } as any;
+    expect(effectiveSchedule(cfg, "tpl").enabled).toBe(false);
+  });
+
   it("非法值回退：hour=99 / minute=-1 / concurrency=0", () => {
     const r = normalizeDailyTest({ enabled: true, hour: 99, minute: -1, concurrency: 0 }, DEFAULT_DAILY_TEST);
     expect(r).toMatchObject({ hour: 4, minute: 0, concurrency: 3 });
@@ -177,6 +185,29 @@ describe("调度器：一天一次、不补跑、可手动跑", () => {
       s.start(999_999_999);
       await s.tick();
       expect(router.calls.fail).toHaveLength(0);
+    } finally { s.stop(); restore(); }
+  });
+
+  it("无启用实例的模板不参与调度：nextRunAt 为 null（零定时器）", () => {
+    const router = fakeRouter({ good: { status: 200 }, quota: { status: 429 } });
+    const cfg = fakeCfg({ instances: [mkInst("off", false)] });
+    const nowRef = { t: new Date(2026, 11, 27, 1, 0, 0).getTime() };
+    const { s, restore } = mkScheduler(cfg, router, nowRef);
+    try {
+      s.start();
+      expect(s.status().nextRunAt).toBeNull();
+      expect(s.status().templates.tpl.lastRunAt).toBe(0);
+    } finally { s.stop(); restore(); }
+  });
+
+  it("nextRunAt 指向下一个到点时间（不再 60s 轮询）", () => {
+    const router = fakeRouter({ good: { status: 200 }, quota: { status: 429 } });
+    const nowRef = { t: new Date(2026, 11, 27, 1, 0, 0).getTime() };
+    const { s, restore } = mkScheduler(fakeCfg(), router, nowRef);
+    try {
+      expect(s.status().nextRunAt).toBe(new Date(2026, 11, 27, 4, 0, 0).getTime());
+      s.start();
+      expect(s.status().nextRunAt).toBe(new Date(2026, 11, 27, 4, 0, 0).getTime());
     } finally { s.stop(); restore(); }
   });
 

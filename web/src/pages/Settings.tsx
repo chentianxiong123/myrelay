@@ -45,9 +45,27 @@ export default function SettingsPage() {
   const [ruleDraft, setRuleDraft] = useState<CooldownRule[]>([])
   const [ruleBusy, setRuleBusy] = useState(false)
   const [ruleMsg, setRuleMsg] = useState('')
+  // 定时与持久化
+  const [stickyPersist, setStickyPersist] = useState(false)
+  const [dtEnabled, setDtEnabled] = useState(false)
+  const [dtHour, setDtHour] = useState('4')
+  const [dtMinute, setDtMinute] = useState('0')
+  const [dtConc, setDtConc] = useState('3')
+  const [runtimeBusy, setRuntimeBusy] = useState(false)
 
   const load = async () => {
-    try { const c = await api.getConfig(); setCfg(c); return c }
+    try {
+      const c = await api.getConfig(); setCfg(c)
+      setStickyPersist(c.settings?.sticky?.persist === true)
+      const dt = c.settings?.dailyTest
+      if (dt) {
+        setDtEnabled(dt.enabled === true)
+        setDtHour(String(dt.hour ?? 4))
+        setDtMinute(String(dt.minute ?? 0))
+        setDtConc(String(dt.concurrency ?? 3))
+      }
+      return c
+    }
     catch (e: any) { setMsg(`加载失败：${e.message}`); return null }
   }
 
@@ -255,6 +273,25 @@ export default function SettingsPage() {
   const parseTemplates = (raw: string): string[] =>
     raw.split(/[,，]/).map(s => s.trim()).filter(Boolean)
 
+  const saveRuntime = async () => {
+    setRuntimeBusy(true); setMsg('')
+    try {
+      const r = await api.saveRuntimeSettings({
+        stickyPersist,
+        dailyTest: {
+          enabled: dtEnabled,
+          hour: Number(dtHour) || 0,
+          minute: Number(dtMinute) || 0,
+          concurrency: Number(dtConc) || 3,
+        },
+      })
+      setMsg(`已保存：sticky 落盘${r.sticky?.persist ? '开' : '关'}；每日任务${r.dailyTest?.enabled ? '开' : '关'}（生效模板 ${r.dailyTestEnabledTemplates?.length ?? 0} 个）`)
+      await load()
+    } catch (e: any) {
+      setMsg(`保存失败：${e.message}`)
+    } finally { setRuntimeBusy(false) }
+  }
+
   /** 保存规则链 */
   const saveRules = async () => {
     // 校验：每条规则至少要有 status / keywords / minFails / templates 之一，否则后端会丢弃
@@ -346,6 +383,42 @@ export default function SettingsPage() {
             </button>
           </div>
         </div>
+        {/* 定时与持久化 */}
+        <div className="border-t border-gray-800 pt-4 space-y-3">
+          <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+            <Clock className="w-4 h-4" />{t('定时与持久化')}
+            <InfoHint text={t('默认全关：不启定时器、不写 sticky 磁盘（零空转）。sticky 落盘仅用于重启后保留会话绑定；每日任务总开关打开后才按时间创建定时器（仅对启用实例的模板）。')} />
+          </div>
+          <label className="flex items-start gap-2 text-xs text-gray-400">
+            <input type="checkbox" checked={stickyPersist} onChange={e => setStickyPersist(e.target.checked)} className="mt-0.5 accent-emerald-500" />
+            <span>{t('sticky 落盘（logs/sticky.json）')} — <span className="text-gray-500">{t('关闭=只留内存，不读不写磁盘，不启动 30 秒落盘定时器')}</span></span>
+          </label>
+          <div className="rounded border border-gray-800 p-3 space-y-2">
+            <label className="flex items-start gap-2 text-xs text-gray-400">
+              <input type="checkbox" checked={dtEnabled} onChange={e => setDtEnabled(e.target.checked)} className="mt-0.5 accent-emerald-500" />
+              <span>{t('每日任务总开关')} — <span className="text-gray-500">{t('关闭=不创建任何调度定时器（零空转）；开启后按下面时间对未单独关闭的模板生效（模板级设置优先）')}</span></span>
+            </label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label className="text-xs text-gray-500">{t('小时（0-23）')}
+                <input value={dtHour} onChange={e => setDtHour(e.target.value)} inputMode="numeric"
+                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+              </label>
+              <label className="text-xs text-gray-500">{t('分钟（0-59）')}
+                <input value={dtMinute} onChange={e => setDtMinute(e.target.value)} inputMode="numeric"
+                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+              </label>
+              <label className="text-xs text-gray-500">{t('并发（1-8）')}
+                <input value={dtConc} onChange={e => setDtConc(e.target.value)} inputMode="numeric"
+                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+              </label>
+            </div>
+          </div>
+          <button onClick={saveRuntime} disabled={runtimeBusy}
+            className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 rounded disabled:opacity-50">
+            {runtimeBusy ? t('保存中…') : t('保存')}
+          </button>
+        </div>
+
         {/* 供应商管理：按钮 → 弹出面板 */}
         <div className="border-t border-gray-800 pt-4 flex items-center justify-between">
           <div>

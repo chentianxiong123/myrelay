@@ -23,7 +23,7 @@
 import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, normalizeDailyTest, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, getLogDir, logSystem, getMonitorConfig } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
@@ -352,6 +352,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         cooldownMaxMs: deps.cfg().cooldownMaxMs ?? 1800000,
         cooldownRules: deps.cfg().cooldownRules ?? [],
         sticky: deps.cfg().sticky,
+        dailyTest: deps.cfg().dailyTest,
         stats: getStatsConfig(),
         monitor: getMonitorConfig(),
       },
@@ -1481,6 +1482,45 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     }
   }
 
+
+  if (req.method === "POST" && path === "/api/settings/runtime") {
+    // 定时/持久化开关：sticky 落盘（默认关）、每日任务总开关/默认时间/并发
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    try {
+      const res = await updateConfigFile((raw: any) => {
+        if (body.stickyPersist !== undefined) {
+          raw.sticky = { ...(raw.sticky ?? {}), persist: body.stickyPersist === true };
+        }
+        if (body.dailyTest !== undefined) {
+          const cur = raw.dailyTest ?? {};
+          const patch = body.dailyTest ?? {};
+          const merged: any = { ...cur };
+          if (patch.enabled !== undefined) merged.enabled = patch.enabled === true;
+          if (patch.hour !== undefined) merged.hour = Number(patch.hour);
+          if (patch.minute !== undefined) merged.minute = Number(patch.minute);
+          if (patch.concurrency !== undefined) merged.concurrency = Number(patch.concurrency);
+          raw.dailyTest = normalizeDailyTest(merged);
+        }
+        return { raw };
+      });
+      if (res instanceof Response) return res;
+      const next = deps.reloadRuntime();
+      const dtStatus: any = deps.dailyTest?.status();
+      logSystem("runtime_settings", `sticky.persist=${next.sticky.persist} dailyTest=${JSON.stringify(next.dailyTest)}`, "info");
+      return json(200, {
+        ok: true,
+        sticky: next.sticky,
+        dailyTest: next.dailyTest,
+        dailyTestEnabledTemplates: dtStatus
+          ? Object.entries(dtStatus.templates).filter(([, v]: any) => v?.schedule?.enabled).map(([k]) => k)
+          : [],
+        nextRunAt: dtStatus?.nextRunAt ?? null,
+      });
+    } catch (e) {
+      return json(500, { error: String(e).slice(0, 120) });
+    }
+  }
 
   if (req.method === "POST" && path === "/api/settings/stats") {
     // 概览状态窗口：写 config.json，并立即应用到当前进程（改粒度会丢弃旧时间桶）

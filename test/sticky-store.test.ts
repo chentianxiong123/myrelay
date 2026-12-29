@@ -6,6 +6,7 @@ import {
   loadSticky,
   saveSticky,
   flushSticky,
+  setStickyPersistEnabled,
   bindStickySource,
   resetStickyBinding,
   stickyFilePath,
@@ -13,7 +14,7 @@ import {
 } from "../src/sticky-store.ts";
 import { Gateway } from "../src/gateway.ts";
 import type { StickyEntry } from "../src/gateway.ts";
-import type { InstanceConfig } from "../src/config.ts";
+import { DEFAULT_STICKY_CONFIG, type InstanceConfig } from "../src/config.ts";
 
 let dir: string;
 const TTL = 3600; // 1 小时
@@ -180,5 +181,35 @@ describe("Gateway.stickyVersion：落盘节流靠它", () => {
     const v = g.stickyVersion;
     for (let i = 0; i < 5; i++) g.selectRoundRobin(insts);
     expect(g.stickyVersion).toBe(v);
+  });
+});
+
+describe("sticky 落盘总开关（默认只留内存）", () => {
+  it("setStickyPersistEnabled(false) 后 flushSticky 不写盘；重新打开后恢复", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "myrelay-sticky-gate-")), "sticky.json");
+    __setStickyFilePath(f);
+    try {
+      const g = new Gateway("sticky", 100);
+      const testInsts: InstanceConfig[] = [
+        { id: "a", template: "t", enabled: true },
+        { id: "b", template: "t", enabled: true },
+      ];
+      g.select("s", testInsts);
+      bindStickySource(() => g.stickyMap, () => g.stickyVersion, 86400);
+      setStickyPersistEnabled(false);
+      expect(flushSticky(true)).toBe(false);
+      expect(existsSync(f)).toBe(false);
+      setStickyPersistEnabled(true);
+      expect(flushSticky(true)).toBe(true);
+      expect(existsSync(f)).toBe(true);
+    } finally {
+      setStickyPersistEnabled(true);
+      __setStickyFilePath(null);
+      resetStickyBinding();
+    }
+  });
+
+  it("DEFAULT_STICKY_CONFIG.persist 默认 false", () => {
+    expect(DEFAULT_STICKY_CONFIG.persist).toBe(false);
   });
 });
