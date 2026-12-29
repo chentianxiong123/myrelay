@@ -348,7 +348,7 @@ export default function ProxiesPage() {
 
         {/* Tab 切换 */}
         <div className="mb-4 flex gap-2 border-b border-gray-800">
-          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `节点（${mihomoProviders.reduce((a, p) => a + p.nodeCount, 0)}）`]] as const).map(([id, label]) => (
+          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `订阅节点（${mihomoProviders.reduce((a, p) => a + p.nodeCount, 0)}）`]] as const).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -372,8 +372,7 @@ export default function ProxiesPage() {
           ) : (
             <>
               <div className="mb-3 flex flex-wrap gap-2 text-xs">
-                <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('出口')} {exitStats.total}</span>
-                <span className="rounded bg-emerald-900/30 px-2 py-1 text-emerald-300">{t('可用')} {exitStats.ok}</span>
+                <span className="rounded bg-emerald-900/30 px-2 py-1 text-emerald-300">{t('连通')} {exitStats.ok} / {exitStats.total}</span>
                 <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('在用')} {exitStats.bound}</span>
               </div>
               <div className="space-y-2">
@@ -383,6 +382,12 @@ export default function ProxiesPage() {
                   const ip = tr?.ip || ex.meta?.ip || ''
                   const cd = ex.health && ex.health.cooldownLeftMs > 0 ? Math.ceil(ex.health.cooldownLeftMs / 1000) : 0
                   const since = ex.meta?.okSince ? Date.now() - ex.meta.okSince : 0
+                  // 信息行用「 · 」拼接，避免未绑定时开头出现孤立的 ·
+                  const infoParts = [
+                    ex.bound > 0 ? `${ex.bound}${t('个实例')}` : (ex.pools.length === 0 ? t('未使用') : ''),
+                    ex.health?.fails ? `${t('失败')} ${ex.health.fails}` : '',
+                    since > 0 ? `${t('连续可用')} ${fmtCooldown(since)}` : '',
+                  ].filter(Boolean)
                   return (
                     <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
                       <div className="flex flex-wrap items-start gap-3 px-4 py-3">
@@ -390,7 +395,6 @@ export default function ProxiesPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-medium text-gray-100">{name}</span>
-                            <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{ex.type}</span>
                             {!ex.isActive && (
                               <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-500">{t('停用')}</span>
                             )}
@@ -402,14 +406,11 @@ export default function ProxiesPage() {
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                             <span className={ip ? 'font-mono text-lg text-emerald-300' : 'text-sm text-gray-600'}>{ip || t('未测')}</span>
-                            <span className="font-mono text-[11px] text-gray-600">{ex.url}</span>
+                            <span className="font-mono text-[11px] text-gray-600" title={ex.url}>{t('端口')} {(ex.url.match(/:(\d+)\/?$/) ?? [])[1] ?? ex.url}</span>
                           </div>
-                          <div className="mt-1 text-xs text-gray-500">
-                            {ex.bound > 0 ? `${ex.bound}${t('个实例')} · ` : ''}
-                            {ex.pools.length > 0 ? `${ex.pools.length}${t('个池')}` : t('未使用')}
-                            {ex.health?.fails ? ` · ${t('失败')} ${ex.health.fails}` : ''}
-                            {since > 0 ? ` · ${t('连续可用')} ${fmtCooldown(since)}` : ''}
-                          </div>
+                          {infoParts.length > 0 && (
+                            <div className="mt-1 text-xs text-gray-500">{infoParts.join(' · ')}</div>
+                          )}
                         </div>
                         <span className="flex shrink-0 items-center gap-1.5">
                           <button onClick={() => testExit(name)} disabled={busy === name}
@@ -506,7 +507,7 @@ export default function ProxiesPage() {
                     {/* 内部测试：绑池实例 × 池内出口（额度筛） */}
                     {boundInsts.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
-                        <span className="text-gray-500">{t('内部测试（实例×出口）')}：</span>
+                        <span className="text-gray-500">{t('额度测试')}：</span>
                         {boundInsts.map(bi => (
                           <button
                             key={bi.id}
@@ -539,7 +540,6 @@ export default function ProxiesPage() {
                               <div key={m.name} className="flex flex-wrap items-center gap-2 text-xs">
                                 <span className={`h-1.5 w-1.5 rounded-full ${down ? 'bg-red-400' : 'bg-emerald-400'}`} />
                                 <span className="text-gray-300">{m.name}</span>
-                                <span className="truncate font-mono text-gray-600">{m.url}</span>
                                 {m.meta?.ip && <span className="font-mono text-gray-500">{m.meta.ip}</span>}
                                 {down && <span className="text-red-400">{t('不通')} {Math.ceil(m.health!.cooldownLeftMs / 1000)}s</span>}
                                 {cr && (cr.ok ? <span className="text-emerald-400">{t('连通')} {cr.latencyMs}ms</span> : <span className="text-red-400">{t('不通')}</span>)}
