@@ -20,8 +20,16 @@ export interface ExitMeta {
 let cache: Record<string, ExitMeta> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
+let customPath: string | null = null;
+
 function filePath(): string {
-  return join(projectRoot(), "exit-meta.json");
+  return customPath ?? join(projectRoot(), "exit-meta.json");
+}
+
+/** 测试用：把缓存文件指到临时目录，避免往仓库根目录写 */
+export function setExitMetaFile(p: string | null): void {
+  customPath = p;
+  cache = null;
 }
 
 function load(): Record<string, ExitMeta> {
