@@ -61,7 +61,7 @@ export async function runDailyTest(deps: DailyTestDeps, template: string): Promi
   const rtTpl = router.templates.get(template);
   const targets = cfg.instances.filter(i => i.template === template && i.enabled === true);
 
-  const results: Record<string, { ok: boolean; status: number; error: string }> = {};
+  const results: Record<string, { ok: boolean; status: number; error: string; transport?: boolean; exitName?: string }> = {};
   await runWithConcurrency(targets, sched.concurrency, async (inst) => {
     if (!tpl || !rtTpl) {
       results[inst.id] = { ok: false, status: 0, error: `未知模板：${template}` };
@@ -69,12 +69,13 @@ export async function runDailyTest(deps: DailyTestDeps, template: string): Promi
     }
     const model = pickTestModel(tpl, inst);
     const r = await runChatTest(router, rtTpl, inst, model, prompt, 64);
-    results[inst.id] = { ok: r.ok, status: r.status, error: r.error };
+    results[inst.id] = { ok: r.ok, status: r.status, error: r.error, transport: r.transport, exitName: r.exitName };
   });
 
   // 失败 → gateway.fail（走冷却规则）；成功 → gateway.ok（清冷却）
   applyTestOutcomes(router, cfg, targets.map(i => ({
     id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error,
+    transport: results[i.id]?.transport, exitName: results[i.id]?.exitName,
   })));
 
   const health = router.status().health;

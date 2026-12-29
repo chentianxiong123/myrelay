@@ -1268,7 +1268,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       && (!instFilter || i.id === instFilter)
       && (!onlyEnabled || i.enabled === true));
 
-    const results: Record<string, { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string }> = {};
+    const results: Record<string, { ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string; transport?: boolean; exitName?: string }> = {};
     const runAll = async (onResult?: (id: string, r: (typeof results)[string]) => void) => {
       await runWithConcurrency(targets, CONCURRENCY, async (inst) => {
         // 模型清单在 config 模板上，chat 在 router 模板上 —— 两个都要，别混用
@@ -1295,7 +1295,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         const okCount = targets.filter(i => results[i.id]?.ok).length;
         if (recordCooldown) {
           applyTestOutcomes(deps.router(), deps.cfg(),
-            targets.map(i => ({ id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error })));
+            targets.map(i => ({ id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error, exitName: results[i.id]?.exitName, transport: results[i.id]?.transport })));
           logSystem("test_cooldown", `source=test-all failed=${targets.filter(i => !results[i.id]?.ok).map(i => i.id).join(",") || "-"}`, "info");
         }
         emit({ type: "done", total: targets.length, ok: okCount, recordCooldown, health: deps.router().status().health });
@@ -1305,7 +1305,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const okCount = targets.filter(i => results[i.id]?.ok).length;
     if (recordCooldown) {
       applyTestOutcomes(deps.router(), deps.cfg(),
-        targets.map(i => ({ id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error })));
+        targets.map(i => ({ id: i.id, ok: !!results[i.id]?.ok, status: results[i.id]?.status ?? 0, error: results[i.id]?.error, exitName: results[i.id]?.exitName, transport: results[i.id]?.transport })));
       logSystem("test_cooldown", `source=test-all failed=${targets.filter(i => !results[i.id]?.ok).map(i => i.id).join(",") || "-"}`, "info");
     }
     return json(200, { ok: true, total: targets.length, okCount, recordCooldown, health: deps.router().status().health, results });

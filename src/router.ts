@@ -250,9 +250,11 @@ export class Router {
         if (forceExit) {
           const ex = this.cfg.exits[forceExit];
           const proxy = this.exitProxyOf(forceExit);
-          return this.callInstance(resolved, body, headers, {
+          const r = await this.callInstance(resolved, body, headers, {
             apiKey, proxy, noProxy: pool.noProxy || ex?.noProxy || inst.noProxy,
           });
+          r.exitName = forceExit;
+          return r;
         }
         return this.chatViaPool(resolved, egress.poolName, pool, body, headers, session, opts, apiKey, egress.noProxy);
       }
@@ -283,6 +285,7 @@ export class Router {
     const inst2: InstanceConfig = { ...inst, apiKey, proxy, noProxy: egress.noProxy ?? inst.noProxy };
     const t0 = performance.now();
     const result = await this.callInstance(resolved, body, headers, inst2);
+    if (egress.kind === "exit" && egress.exitName) result.exitName = egress.exitName;
     const ms = Math.round(performance.now() - t0);
     if (!opts?.silent) {
       const errText = result.status === 200 ? undefined : await extractErrorText(result);
@@ -332,20 +335,23 @@ export class Router {
       const result = await this.callInstance(resolved, body, headers, {
         apiKey, proxy, noProxy: pool.noProxy || ex?.noProxy || noProxy || inst.noProxy,
       });
+      result.exitName = exitName;
       lastResult = result;
 
       if (result.status === 200) {
         const ms = Math.round(performance.now() - tStart);
-        gw.exitOk(exitName);
-        gw.pairOk(inst.id, exitName);
-        gw.ok(inst.id);
-        if (!opts?.silent) logRequest(200, resolved.model, inst.id, ms, inst.template, session, undefined, body, opts?.path);
+        if (!opts?.silent) {
+          gw.exitOk(exitName);
+          gw.pairOk(inst.id, exitName);
+          gw.ok(inst.id);
+          logRequest(200, resolved.model, inst.id, ms, inst.template, session, undefined, body, opts?.path);
+        }
         return result;
       }
 
       if (result.transport) {
-        gw.exitFail(exitName);
         if (!opts?.silent) {
+          gw.exitFail(exitName);
           logSystem("pool_exit_fail", `instance=${inst.id} pool=${poolName} exit=${exitName} error=${String(result.errorText ?? "").slice(0, 120)}`, "warn");
         }
         continue; // 换下一个出口重试

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { normalizeExits, normalizeProxyPools, type AppConfig } from "../src/config.ts";
 import { Gateway } from "../src/gateway.ts";
 import { Router } from "../src/router.ts";
+import { applyTestOutcomes } from "../src/test-run.ts";
 import { loadState, saveState, mergeState, type PersistedState } from "../src/state-store.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -164,6 +165,38 @@ describe("Router：绑池实例的选路 / 重试 / 归因", () => {
     const text = await new Response(res.body).text();
     expect(text).toContain("pool_exhausted");
     expect(r.status().health["i1"]).toBeUndefined();
+  });
+});
+
+describe("测试冷却下延到池（applyTestOutcomes）", () => {
+  it("绑池实例测试失败：HTTP 错误冷却 (实例,出口)，传输失败冷却出口，不冷却实例", () => {
+    const cfg = baseCfg({
+      cooldownRules: [{ name: "429冻结", status: [429], templates: ["t"], cooldownMs: 24 * HOUR, strategy: "fixed" }],
+    });
+    const r = fakeRouter(cfg, () => ({ status: 200, body: null }));
+    const gw = r.gateway;
+    // HTTP 429 on e1
+    applyTestOutcomes(r, cfg, [{ id: "i1", ok: false, status: 429, error: "FreeUsageLimitError", exitName: "e1" }]);
+    expect(gw.pairHealthy("i1", "e1")).toBe(false);
+    expect(gw.pairHealthy("i1", "e2")).toBe(true);
+    expect(r.status().health["i1"]).toBeUndefined();
+    // 传输失败 on e2 → 出口连通冷却，不冷却实例
+    applyTestOutcomes(r, cfg, [{ id: "i1", ok: false, status: 0, error: "timeout", exitName: "e2", transport: true }]);
+    expect(gw.exitHealthy("e2")).toBe(false);
+    expect(r.status().health["i1"]).toBeUndefined();
+    // 没有 exitName（池全筛空）→ 什么都不冷却
+    applyTestOutcomes(r, cfg, [{ id: "i1", ok: false, status: 503, error: "pool_exhausted" }]);
+    expect(r.status().health["i1"]).toBeUndefined();
+  });
+
+  it("绑单出口实例测试失败仍走实例级冷却", () => {
+    const cfg = baseCfg({
+      instances: [{ id: "i2", template: "t", name: "单出口", enabled: true, exit: "e1" }],
+    });
+    const r = fakeRouter(cfg, () => ({ status: 200, body: null }));
+    applyTestOutcomes(r, cfg, [{ id: "i2", ok: false, status: 502, error: "boom", exitName: "e1" }]);
+    expect(r.status().health["i2"]).toBeDefined();
+    expect(r.status().health["i2"].cooldownLeftMs).toBeGreaterThan(0);
   });
 });
 

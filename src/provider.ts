@@ -12,6 +12,8 @@ export interface ChatResult {
   errorText?: string;
   /** 传输层失败（连不上/超时/代理错，没拿到上游响应）——供池内换出口重试与归因用 */
   transport?: boolean;
+  /** 本次请求实际使用的出口名（绑池/单出口时由 router 填，供归因与测试冷却用） */
+  exitName?: string;
 }
 
 /**
