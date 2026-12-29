@@ -12,6 +12,7 @@ type ExitInfo = {
   bound: number
   pools: string[]
   health: { cooldownLeftMs: number; fails: number } | null
+  meta?: { ip?: string; ipAt?: number; okSince?: number; lastFailAt?: number } | null
 }
 type PoolInfo = {
   exits: string[]
@@ -24,6 +25,18 @@ type PoolInfo = {
 }
 type TestRes = { ok: boolean; latencyMs?: number; ip?: string; warning?: string; error?: string }
 type StreamResult = { ok: boolean; status?: number; elapsedMs?: number; error?: string }
+type PairHealth = { cooldownLeftMs: number; fails: number }
+
+/** 把毫秒时长压成 3s / 12m / 5h / 3d —— 出口页「连续可用」用 */
+function fmtDur(ms: number): string {
+  const s = Math.floor(ms / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h`
+  return `${Math.floor(h / 24)}d`
+}
 
 export default function ProxiesPage() {
   const { t } = useApp()
@@ -34,6 +47,8 @@ export default function ProxiesPage() {
   const [exits, setExits] = useState<Record<string, ExitInfo>>({})
   const [pools, setPools] = useState<Record<string, PoolInfo>>({})
   const [instances, setInstances] = useState<Array<{ id: string; name?: string; proxyPool?: string; exit?: string }>>([])
+  /** 实例×出口额度健康：key = `${instanceId}\0${exitName}` */
+  const [pairHealth, setPairHealth] = useState<Record<string, PairHealth>>({})
 
   /** 出口单测结果 */
   const [exitTest, setExitTest] = useState<Record<string, TestRes>>({})
@@ -80,6 +95,7 @@ export default function ProxiesPage() {
       setExits(e.exits ?? {})
       setPools(p.pools ?? {})
       setInstances((c.instances ?? []).map((i: any) => ({ id: i.id, name: i.name, proxyPool: i.proxyPool, exit: i.exit })))
+      setPairHealth(c.pairHealth ?? {})
     } catch (e: any) {
       setMsg(`加载失败：${e.message}`)
     }
@@ -109,6 +125,14 @@ export default function ProxiesPage() {
 
   const exitNames = useMemo(() => Object.keys(exits).sort(), [exits])
   const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
+  const exitStats = useMemo(() => {
+    const list = Object.values(exits)
+    return {
+      total: list.length,
+      ok: list.filter(e => e.isActive && !(e.health && e.health.cooldownLeftMs > 0)).length,
+      bound: list.filter(e => e.bound > 0).length,
+    }
+  }, [exits])
 
   // mihomo 节点层（连通性）：只读 + 过滤，不新建 listener 端口
   const [mihomoProviders, setMihomoProviders] = useState<Array<{ name: string; nodeCount: number; aliveCount: number; updatedAt: string | null }>>([])
@@ -329,7 +353,7 @@ export default function ProxiesPage() {
 
         {/* Tab 切换 */}
         <div className="mb-4 flex gap-2 border-b border-gray-800">
-          {([['exits', `出口列表（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `节点（${mihomoNodes.length}）`]] as const).map(([id, label]) => (
+          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `节点（${mihomoNodes.length}）`]] as const).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -344,69 +368,91 @@ export default function ProxiesPage() {
           <div className="mb-4 rounded border border-emerald-900/60 bg-emerald-950/40 p-3 text-sm text-emerald-200">{msg}</div>
         )}
 
-        {/* ========== 出口列表 ========== */}
+        {/* ========== 出口页（稳定 IP） ========== */}
         {tab === 'exits' && (
           !exitNames.length ? (
             <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
               {t('还没有出口。点击「新建出口」创建，或在「高级」中批量导入 / mihomo 同步。')}
             </div>
           ) : (
-            <div className="space-y-2">
-              {exitNames.map(name => {
-                const ex = exits[name]
-                const tr = exitTest[name]
-                return (
-                  <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
-                    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${ex.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
-                      <span className="font-medium text-gray-100">{name}</span>
-                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{ex.type}</span>
-                      {ex.health && (ex.health.cooldownLeftMs > 0) && (
-                        <span className="rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-300" title={t('连通性冷却中')}>
-                          {t('冷却')} {Math.ceil(ex.health.cooldownLeftMs / 1000)}s
+            <>
+              <div className="mb-3 flex flex-wrap gap-2 text-xs">
+                <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('出口')} {exitStats.total}</span>
+                <span className="rounded bg-emerald-900/30 px-2 py-1 text-emerald-300">{t('可用')} {exitStats.ok}</span>
+                <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('绑定中')} {exitStats.bound}</span>
+              </div>
+              <div className="space-y-2">
+                {exitNames.map(name => {
+                  const ex = exits[name]
+                  const tr = exitTest[name]
+                  const ip = tr?.ip || ex.meta?.ip || ''
+                  const cd = ex.health && ex.health.cooldownLeftMs > 0 ? Math.ceil(ex.health.cooldownLeftMs / 1000) : 0
+                  const since = ex.meta?.okSince ? Date.now() - ex.meta.okSince : 0
+                  return (
+                    <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
+                      <div className="flex flex-wrap items-start gap-3 px-4 py-3">
+                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ex.isActive ? (cd ? 'bg-amber-400' : 'bg-emerald-400') : 'bg-gray-600'}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-gray-100">{name}</span>
+                            <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{ex.type}</span>
+                            {ex.isActive
+                              ? <span className="rounded bg-emerald-900/40 px-1.5 py-0.5 text-[10px] text-emerald-300">{t('稳定')}</span>
+                              : <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-500">{t('停用')}</span>}
+                            {cd > 0 && (
+                              <span className="rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-300" title={t('连通性冷却中')}>
+                                {t('冷却')} {cd}s
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span className="font-mono text-lg text-emerald-300">{ip || '—'}</span>
+                            <span className="font-mono text-[11px] text-gray-600">{ex.url}</span>
+                          </div>
+                          <div className="mt-1 text-xs text-gray-500">
+                            {ex.bound > 0 ? `${ex.bound}${t('个实例')} · ` : ''}
+                            {ex.pools.length > 0 ? `${ex.pools.length}${t('个池')}` : t('未使用')}
+                            {ex.health?.fails ? ` · ${t('失败')} ${ex.health.fails}` : ''}
+                            {since > 0 ? ` · ${t('连续可用')} ${fmtDur(since)}` : ''}
+                          </div>
+                        </div>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <button onClick={() => testExit(name)} disabled={busy === name}
+                            className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50" title={t('测试连接')}>
+                            <Plug className="h-3.5 w-3.5" />
+                          </button>
+                          <button onClick={() => openExitEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700" title={t('编辑')}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button onClick={() => toggleExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
+                            {ex.isActive ? t('停用') : t('启用')}
+                          </button>
+                          <button onClick={() => removeExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40" title={t('删除')}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </span>
-                      )}
-                      <span className="text-xs text-gray-500">
-                        {ex.bound > 0 ? `${ex.bound}${t('个实例')} · ` : ''}{ex.pools.length > 0 ? `${ex.pools.length}${t('个池')}` : t('未使用')}
-                      </span>
-                      <span className="ml-auto flex items-center gap-1.5">
-                        <button onClick={() => testExit(name)} disabled={busy === name}
-                          className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50" title={t('测试连接')}>
-                          <Plug className="h-3.5 w-3.5" />
-                        </button>
-                        <button onClick={() => openExitEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700" title={t('编辑')}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button onClick={() => toggleExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
-                          {ex.isActive ? t('停用') : t('启用')}
-                        </button>
-                        <button onClick={() => removeExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40" title={t('删除')}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    </div>
-                    <div className="border-t border-gray-800/60 px-4 py-2 font-mono text-xs text-gray-500">{ex.url}</div>
-                    {tr && (
-                      <div className="px-4 pb-2 text-xs">
-                        {tr.ok ? (
-                          <span className="text-emerald-400">
-                            {t('通 ·')}{typeof tr.latencyMs === 'number' ? `${tr.latencyMs}ms` : '—'}
-                            {tr.ip ? <span className="ml-2 font-mono text-gray-500">{tr.ip}</span> : null}
-                            {tr.warning ? <span className="ml-2 text-amber-400">{tr.warning}</span> : null}
-                          </span>
-                        ) : (
-                          <span className="text-red-400">{t('不通')}{tr.error ? `：${tr.error}` : ''}</span>
-                        )}
                       </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+                      {tr && (
+                        <div className="px-4 pb-2 text-xs">
+                          {tr.ok ? (
+                            <span className="text-emerald-400">
+                              {t('通 ·')}{typeof tr.latencyMs === 'number' ? `${tr.latencyMs}ms` : '—'}
+                              {tr.warning ? <span className="ml-2 text-amber-400">{tr.warning}</span> : null}
+                            </span>
+                          ) : (
+                            <span className="text-red-400">{t('不通')}{tr.error ? `：${tr.error}` : ''}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </>
           )
         )}
 
-        {/* ========== 代理池 ========== */}
+        {/* ========== 代理池页（轮换 + 额度） ========== */}
         {tab === 'pools' && (
           !poolNames.length ? (
             <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
@@ -420,13 +466,28 @@ export default function ProxiesPage() {
                 const inst = poolInst[name]
                 const boundInsts = instances.filter(i => i.proxyPool === name)
                 const connOk = conn ? Object.values(conn).filter(r => r.ok).length : null
+                /** 某个出口对绑池实例的额度状态（取所有绑池实例里最差的） */
+                const quotaOf = (exName: string) => {
+                  if (!boundInsts.length) return null
+                  const states = boundInsts.map(bi => pairHealth[`${bi.id}\u0000${exName}`]).filter(Boolean) as PairHealth[]
+                  if (!states.length) return null
+                  const cooled = states.filter(s => s.cooldownLeftMs > 0)
+                  if (!cooled.length) return { ok: true as const, left: 0 }
+                  return { ok: false as const, left: Math.max(...cooled.map(s => s.cooldownLeftMs)) }
+                }
+                const availCount = p.members.filter(m => {
+                  if (!m.isActive) return false
+                  if (m.health && m.health.cooldownLeftMs > 0) return false
+                  const q = quotaOf(m.name)
+                  return !q || q.ok
+                }).length
                 return (
                   <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
                     <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${p.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
                       <span className="font-medium text-gray-100">{name}</span>
-                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.exits.length} {t('出口')}</span>
                       <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.strategy}</span>
+                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{t('重试')} {p.retryAttempts}</span>
                       <span className="text-xs text-gray-500">{p.bound}{t('个实例使用中')}</span>
                       {connOk !== null && <span className="text-xs text-emerald-400">{t('连通')} {connOk}/{p.exits.length}</span>}
                       <span className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -454,6 +515,15 @@ export default function ProxiesPage() {
                       </span>
                     </div>
 
+                    {/* 可用数：额度筛后的结果 */}
+                    <div className="flex flex-wrap items-baseline gap-2 border-t border-gray-800/60 px-4 py-2">
+                      <span className="font-mono text-lg text-emerald-300">{availCount}</span>
+                      <span className="text-xs text-gray-500">/ {p.exits.length} {t('可用')}</span>
+                      {boundInsts.length > 0 && (
+                        <span className="text-xs text-gray-600">{t('（已扣除连通性冷却与额度冷却）')}</span>
+                      )}
+                    </div>
+
                     {/* 内部测试：绑池实例 × 池内出口（额度筛） */}
                     {boundInsts.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
@@ -477,29 +547,32 @@ export default function ProxiesPage() {
                       </div>
                     )}
 
-                    {/* 成员列表（最近一次连通/内部测试结果） */}
+                    {/* 成员列表：连通性 + 额度状态 */}
                     {p.exits.length > 0 && (
-                      <details className="border-t border-gray-800/60 px-4 py-2">
-                        <summary className="cursor-pointer text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</summary>
-                        <div className="mt-2 space-y-1">
+                      <div className="border-t border-gray-800/60 px-4 py-2">
+                        <div className="mb-2 text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</div>
+                        <div className="space-y-1">
                           {p.members.map(m => {
                             const cr = conn?.[m.name]
                             const ir = inst?.results?.[m.name]
+                            const q = quotaOf(m.name)
+                            const down = m.health && m.health.cooldownLeftMs > 0
                             return (
                               <div key={m.name} className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className={`h-1.5 w-1.5 rounded-full ${m.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
+                                <span className={`h-1.5 w-1.5 rounded-full ${down ? 'bg-red-400' : (q && !q.ok ? 'bg-amber-400' : 'bg-emerald-400')}`} />
                                 <span className="text-gray-300">{m.name}</span>
                                 <span className="truncate font-mono text-gray-600">{m.url}</span>
-                                {m.health && m.health.cooldownLeftMs > 0 && (
-                                  <span className="text-amber-400">{t('冷却')} {Math.ceil(m.health.cooldownLeftMs / 1000)}s</span>
-                                )}
+                                {down && <span className="text-red-400">{t('不通')} {Math.ceil(m.health!.cooldownLeftMs / 1000)}s</span>}
+                                {!down && q && !q.ok && <span className="text-amber-400">{t('额度冷却')} {fmtDur(q.left)}</span>}
+                                {!down && q && q.ok && <span className="text-emerald-400">{t('有额度')}</span>}
+                                {!down && !q && m.isActive && <span className="text-gray-500">{t('待测')}</span>}
                                 {cr && (cr.ok ? <span className="text-emerald-400">{t('连通')} {cr.latencyMs}ms</span> : <span className="text-red-400">{t('不通')}</span>)}
                                 {ir && (ir.ok ? <span className="text-emerald-400">{t('可用')}{ir.elapsedMs ? ` ${ir.elapsedMs}ms` : ''}</span> : <span className="text-red-400">{t('不可用')} {ir.status ?? ''}</span>)}
                               </div>
                             )
                           })}
                         </div>
-                      </details>
+                      </div>
                     )}
                   </div>
                 )
@@ -507,6 +580,7 @@ export default function ProxiesPage() {
             </div>
           )
         )}
+
         {/* ========== mihomo 节点（连通性） ========== */}
         {tab === 'nodes' && (
           <div className="space-y-3">

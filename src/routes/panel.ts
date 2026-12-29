@@ -36,6 +36,7 @@ import { handleMcp, type McpTool } from "../mcp.ts";
 import { json } from "../http.ts";
 import { applyTestOutcomes, pickTestModel, runChatTest, runWithConcurrency } from "../test-run.ts";
 import { listProviders as listMihomoProviders, listNodes as listMihomoNodes, healthCheckProvider, reloadConfig as reloadMihomoConfig, type MihomoConn } from "../mihomo-control.ts";
+import { getAllExitMeta, recordExitTest, forgetExit } from "../exit-meta.ts";
 
 /**
  * 解析 mihomo config.yaml 的 `listeners:` 块（行级，无 yaml 依赖）。
@@ -393,6 +394,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         bound: boundInstances[name] ?? 0,
         pools: usedByPools[name] ?? [],
         health: gw.exitHealth[name] ?? null,
+        meta: getAllExitMeta()[name] ?? null,
       }])),
     });
   }
@@ -827,7 +829,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         ? (exits[name]?.url ?? "")
         : String(body.url ?? "").trim();
       const url = isLocalProxy(raw) ? "" : raw;
-      return json(200, await testProxy(url, body.ipFamily ?? "auto"));
+      const res = await testProxy(url, body.ipFamily ?? "auto");
+      if (name) recordExitTest(name, res.ok === true, res.ip);
+      return json(200, res);
     }
 
     if (path === "/api/exit/delete") {
@@ -847,6 +851,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
             if (instRefs > 0) return json(409, { error: "exit in use", bound: instRefs, hint: `还有 ${instRefs} 个实例绑定「${name}」，先改掉它们再删` });
             if (exMap[name]) delete exMap[name];
             if (legacy) delete raw.proxyPools[name];
+            forgetExit(name);
             return { raw };
           });
           if (res instanceof Response) return res;
