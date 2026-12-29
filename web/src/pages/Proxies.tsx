@@ -30,7 +30,7 @@ type StreamResult = { ok: boolean; status?: number; elapsedMs?: number; error?: 
 
 export default function ProxiesPage() {
   const { t } = useApp()
-  const [tab, setTab] = useState<'exits' | 'pools' | 'nodes'>('exits')
+  const [tab, setTab] = useState<'exits' | 'pools'>('exits')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -89,56 +89,12 @@ export default function ProxiesPage() {
   }
   useEffect(() => { loadAll() }, [])
 
-  const loadMihomo = async () => {
-    setMihomoBusy('load')
-    try {
-      const md = nodeMaxDelay ? Number(nodeMaxDelay) : undefined
-      const [st, ns] = await Promise.all([
-        api.mihomoStatus(),
-        api.mihomoNodes({
-          provider: nodeProvider || undefined,
-          alive: nodeAliveOnly ? true : undefined,
-          q: nodeQ || undefined,
-          maxDelay: Number.isFinite(md as number) ? md : undefined,
-        }),
-      ])
-      setMihomoProviders(st.providers ?? [])
-      setMihomoNodes(ns.nodes ?? [])
-      setMihomoErr('')
-    } catch (e: any) { setMihomoErr(String(e?.message ?? e)) }
-    finally { setMihomoBusy(null) }
-  }
-  useEffect(() => { if (tab === 'nodes') loadMihomo() }, [tab])
-  // 进页面就拉一次订阅概览：否则标签上「节点（0）」会误导（实际 2763 个）
-  useEffect(() => { api.mihomoStatus().then(st => setMihomoProviders(st.providers ?? [])).catch(() => {}) }, [])
-
   const exitNames = useMemo(() => Object.keys(exits).sort((a, b) => {
     const pa = Number((exits[a].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
     const pb = Number((exits[b].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
     return pa - pb || a.localeCompare(b)
   }), [exits])
   const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
-  const exitStats = useMemo(() => {
-    const list = Object.values(exits)
-    // 在用 = 被实例直接绑，或所在池被实例绑
-    const inUse = (e: ExitInfo) => e.bound > 0 || e.pools.some(p => (pools[p]?.bound ?? 0) > 0)
-    return {
-      total: list.length,
-      ok: list.filter(e => e.isActive && !(e.health && e.health.cooldownLeftMs > 0)).length,
-      bound: list.filter(inUse).length,
-    }
-  }, [exits, pools])
-
-  // mihomo 节点层（连通性）：只读 + 过滤，不新建 listener 端口
-  const [mihomoProviders, setMihomoProviders] = useState<Array<{ name: string; nodeCount: number; aliveCount: number; updatedAt: string | null }>>([])
-  const [mihomoNodes, setMihomoNodes] = useState<Array<{ name: string; type: string; provider: string; alive: boolean; delay: number | null }>>([])
-  const [mihomoErr, setMihomoErr] = useState('')
-  const [nodeProvider, setNodeProvider] = useState('')
-  const [nodeAliveOnly, setNodeAliveOnly] = useState(true)
-  const [nodeQ, setNodeQ] = useState('')
-  const [nodeMaxDelay, setNodeMaxDelay] = useState('')
-  const [mihomoBusy, setMihomoBusy] = useState<string | null>(null)
-
   // ---------- 出口操作 ----------
   const openExitCreate = () => {
     setEditingExit(null); setExitName(''); setExitUrl(''); setExitType('http'); setExitActive(true); setShowExitForm(true)
@@ -301,7 +257,6 @@ export default function ProxiesPage() {
         <PageHeader
           icon={Layers}
           title={t('代理')}
-          subtitle={t('出口 = 稳定 IP（1:1）；代理池 = 多出口轮换')}
           actions={
             <>
               <button
@@ -326,20 +281,12 @@ export default function ProxiesPage() {
                     <Plus className="h-3.5 w-3.5" />{t('新建出口')}
                   </button>
                 </>
-              ) : tab === 'pools' ? (
+              ) : (
                 <button
                   onClick={openPoolCreate}
                   className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
                 >
                   <Plus className="h-3.5 w-3.5" />{t('新建代理池')}
-                </button>
-              ) : (
-                <button
-                  onClick={loadMihomo}
-                  disabled={mihomoBusy !== null}
-                  className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
-                >
-                  <Network className="h-3.5 w-3.5" />{t('刷新节点')}
                 </button>
               )}
             </>
@@ -348,7 +295,7 @@ export default function ProxiesPage() {
 
         {/* Tab 切换 */}
         <div className="mb-4 flex gap-2 border-b border-gray-800">
-          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`], ['nodes', `订阅节点（${mihomoProviders.reduce((a, p) => a + p.nodeCount, 0)}）`]] as const).map(([id, label]) => (
+          {([['exits', `出口（${exitNames.length}）`], ['pools', `代理池（${poolNames.length}）`]] as const).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -371,10 +318,6 @@ export default function ProxiesPage() {
             </div>
           ) : (
             <>
-              <div className="mb-3 flex flex-wrap gap-2 text-xs">
-                <span className="rounded bg-emerald-900/30 px-2 py-1 text-emerald-300">{t('连通')} {exitStats.ok} / {exitStats.total}</span>
-                <span className="rounded bg-gray-800 px-2 py-1 text-gray-400">{t('在用')} {exitStats.bound}</span>
-              </div>
               <div className="space-y-2">
                 {exitNames.map(name => {
                   const ex = exits[name]
@@ -557,70 +500,6 @@ export default function ProxiesPage() {
           )
         )}
 
-        {/* ========== mihomo 节点（连通性） ========== */}
-        {tab === 'nodes' && (
-          <div className="space-y-3">
-            {mihomoErr && (
-              <div className="rounded border border-red-900/60 bg-red-950/40 p-3 text-sm text-red-300">{mihomoErr}</div>
-            )}
-            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-gray-800 bg-gray-900/60 p-3">
-              <div>
-                <label className="text-xs text-gray-500">{t('订阅')}</label>
-                <select value={nodeProvider} onChange={e => setNodeProvider(e.target.value)}
-                  className="mt-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs">
-                  <option value="">{t('全部')}</option>
-                  {mihomoProviders.map(p => (
-                    <option key={p.name} value={p.name}>{p.name}（{p.aliveCount}/{p.nodeCount}）</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-gray-500">{t('关键词')}</label>
-                <input value={nodeQ} onChange={e => setNodeQ(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') loadMihomo() }}
-                  placeholder={t('节点名')} className="mt-1 w-36 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
-              </div>
-              <div>
-                <label className="text-xs text-gray-500">{t('最大延迟 ms')}</label>
-                <input value={nodeMaxDelay} onChange={e => setNodeMaxDelay(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') loadMihomo() }}
-                  placeholder="500" className="mt-1 w-24 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
-              </div>
-              <label className="flex items-center gap-1.5 text-xs text-gray-400">
-                <input type="checkbox" checked={nodeAliveOnly} onChange={e => setNodeAliveOnly(e.target.checked)} />
-                {t('只看存活')}
-              </label>
-              <button onClick={loadMihomo} disabled={mihomoBusy !== null}
-                className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">
-                {mihomoBusy === 'load' ? t('加载中…') : t('查询')}
-              </button>
-            </div>
-
-            <div className="text-xs text-gray-500">
-              {t('节点')} {mihomoNodes.length} / {t('订阅')} {mihomoProviders.length}
-            </div>
-
-            {mihomoNodes.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
-                {t('没有匹配的节点。点「刷新」重新拉取 mihomo 的节点状态。')}
-              </div>
-            ) : (
-              <div className="max-h-[60vh] space-y-1 overflow-y-auto rounded-lg border border-gray-800 bg-gray-900/40 p-2">
-                {mihomoNodes.map((n, i) => (
-                  <div key={`${n.provider}/${n.name}/${i}`} className="flex items-center gap-2 rounded px-2 py-1 text-xs hover:bg-gray-800/60">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${n.alive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
-                    <span className="truncate text-gray-200">{n.name}</span>
-                    <span className="shrink-0 rounded bg-gray-800 px-1 text-[10px] text-gray-500">{n.provider}</span>
-                    <span className="shrink-0 text-[10px] text-gray-600">{n.type}</span>
-                    <span className={`ml-auto shrink-0 ${n.alive ? 'text-emerald-400' : 'text-gray-600'}`}>
-                      {n.alive ? (n.delay ? `${n.delay}ms` : t('存活')) : t('死')}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* 出口弹窗 */}
