@@ -316,6 +316,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         cooldownRules: deps.cfg().cooldownRules ?? [],
         sticky: deps.cfg().sticky,
         dailyTest: deps.cfg().dailyTest,
+        sessionMax: deps.cfg().sessionMax ?? 8,
         stats: getStatsConfig(),
         monitor: getMonitorConfig(),
       },
@@ -1292,6 +1293,10 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
     try {
       const res = await updateConfigFile((raw: any) => {
+        if (body.sessionMax !== undefined) {
+          const n = Number(body.sessionMax);
+          raw.sessionMax = Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(4096, Math.floor(n))) : 8;
+        }
         if (body.stickyPersist !== undefined) {
           raw.sticky = { ...(raw.sticky ?? {}), persist: body.stickyPersist === true };
         }

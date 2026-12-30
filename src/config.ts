@@ -418,6 +418,8 @@ export interface AppConfig {
   /** 日志目录：相对项目根或绝对路径。以前这个字段只存在 config.json 里，
    *  运行时（AppConfig）不带着，所以重启后就回到默认 logs/。 */
   logPath: string;
+  /** wreq 会话缓存上限（每个出口一个会话；越多越省重复建会话，但每个约 0.8MB）。默认 8 */
+  sessionMax?: number;
   /** 默认模板名（裸模型名走它） */
   default: string;
   /** 选路策略：sticky（默认，同会话固定实例）/ round-robin（按请求分散）。config.json 里配。 */
@@ -863,6 +865,8 @@ export function loadConfig(): AppConfig {
     logLevel: normalizeLogLevel(raw.logLevel),
     dailyTest: normalizeDailyTest(raw.dailyTest),
     logPath: typeof raw.logPath === "string" && raw.logPath.trim() ? raw.logPath.trim() : "logs",
+    sessionMax: Number.isFinite(Number(raw.sessionMax)) && Number(raw.sessionMax) > 0
+      ? Math.max(1, Math.min(4096, Math.floor(Number(raw.sessionMax)))) : 8,
     default: defaultName,
     strategy: raw.strategy === "round-robin" ? "round-robin" : "sticky",
     cooldownMs: raw.cooldownMs ?? 30000,

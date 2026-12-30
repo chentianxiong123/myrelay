@@ -45,6 +45,7 @@ export interface SettingsInfo {
   stats?: SettingsStats;
   sticky?: { persist?: boolean; ttlSeconds?: number; maxEntries?: number; requireSession?: boolean };
   dailyTest?: { enabled?: boolean; hour?: number; minute?: number; concurrency?: number; prompt?: string };
+  sessionMax?: number;
 }
 
 export interface StatusBlock {

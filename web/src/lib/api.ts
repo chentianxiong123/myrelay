@@ -69,7 +69,7 @@ export const api = {
   clearLogs: (kind: 'requests' | 'system' = 'requests') => postJSON<{ cleared: string[] }>('/api/logs/clear', { kind }),
   setLogLevel: (level: string) => postJSON<{ ok: boolean; level: string }>('/api/config/log-level', { level }),
   saveCooldown: (data: Record<string, any>) => postJSON<{ ok: boolean }>('/api/config/cooldown', data),
-  saveRuntimeSettings: (data: { stickyPersist?: boolean; dailyTest?: { enabled?: boolean; hour?: number; minute?: number; concurrency?: number } }) =>
+  saveRuntimeSettings: (data: { stickyPersist?: boolean; sessionMax?: number; dailyTest?: { enabled?: boolean; hour?: number; minute?: number; concurrency?: number } }) =>
     postJSON<{ ok: boolean; sticky?: any; dailyTest?: any; dailyTestEnabledTemplates?: string[]; nextRunAt?: number | null }>('/api/settings/runtime', data),
   unbanInstance: (instanceId: string) => postJSON<{ ok: boolean }>('/api/instance/unban', { instanceId }),
   /** 每日任务现状（全局默认 + 每模板生效调度与上次结果） */

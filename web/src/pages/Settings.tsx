@@ -47,6 +47,7 @@ export default function SettingsPage() {
   const [ruleMsg, setRuleMsg] = useState('')
   // 定时与持久化
   const [stickyPersist, setStickyPersist] = useState(false)
+  const [sessionMax, setSessionMax] = useState('8')
   const [dtEnabled, setDtEnabled] = useState(false)
   const [dtHour, setDtHour] = useState('4')
   const [dtMinute, setDtMinute] = useState('0')
@@ -57,6 +58,7 @@ export default function SettingsPage() {
     try {
       const c = await api.getConfig(); setCfg(c)
       setStickyPersist(c.settings?.sticky?.persist === true)
+      setSessionMax(String(c.settings?.sessionMax ?? 8))
       const dt = c.settings?.dailyTest
       if (dt) {
         setDtEnabled(dt.enabled === true)
@@ -278,6 +280,7 @@ export default function SettingsPage() {
     try {
       const r = await api.saveRuntimeSettings({
         stickyPersist,
+        sessionMax: Number(sessionMax) || 8,
         dailyTest: {
           enabled: dtEnabled,
           hour: Number(dtHour) || 0,
@@ -392,6 +395,11 @@ export default function SettingsPage() {
           <label className="flex items-start gap-2 text-xs text-gray-400">
             <input type="checkbox" checked={stickyPersist} onChange={e => setStickyPersist(e.target.checked)} className="mt-0.5 accent-emerald-500" />
             <span>{t('sticky 落盘（logs/sticky.json）')} — <span className="text-gray-500">{t('关闭=只留内存，不读不写磁盘，不启动 30 秒落盘定时器')}</span></span>
+          </label>
+          <label className="text-xs text-gray-500">{t('出口会话缓存上限（每个出口一个会话，约 0.8MB）')}
+            <input value={sessionMax} onChange={e => setSessionMax(e.target.value)} inputMode="numeric"
+              className="mt-1 w-24 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm text-gray-100" />
+            <span className="ml-2 text-gray-600">{t('越大越省重复建会话；1-4096，默认 8')}</span>
           </label>
           <div className="rounded border border-gray-800 p-3 space-y-2">
             <label className="flex items-start gap-2 text-xs text-gray-400">

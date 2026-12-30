@@ -20,7 +20,18 @@ const OPENCODE_CIPHER_LIST = [
 ].join(":");
 
 const sessionsByProxy = new Map<string, Promise<any>>();
-const SESSIONS_MAX = 8;
+/** 会话缓存上限（可配：config.json 的 sessionMax，热重载生效） */
+let sessionsMax = 8;
+
+export function setSessionCacheMax(n: number): void {
+  const v = Number(n);
+  sessionsMax = Number.isFinite(v) && v > 0 ? Math.max(1, Math.min(4096, Math.floor(v))) : 8;
+  while (sessionsByProxy.size > sessionsMax) {
+    const k = sessionsByProxy.keys().next().value as string;
+    sessionsByProxy.get(k)?.then?.((s: any) => s?.close?.()).catch(() => {});
+    sessionsByProxy.delete(k);
+  }
+}
 
 function proxyKey(url: string): string {
   try {
@@ -39,7 +50,7 @@ function proxyKey(url: string): string {
 async function getSession(proxyUrl: string): Promise<any> {
   const key = proxyKey(proxyUrl);
   if (!sessionsByProxy.has(key)) {
-    if (sessionsByProxy.size >= SESSIONS_MAX) {
+    if (sessionsByProxy.size >= sessionsMax) {
       const k = sessionsByProxy.keys().next().value as string;
       sessionsByProxy.get(k)?.then?.((s: any) => s?.close?.()).catch(() => {});
       sessionsByProxy.delete(k);

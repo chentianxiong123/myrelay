@@ -12,7 +12,7 @@ import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatu
 import { getVersion, getCommit } from "./version.ts";
 import { checkUpgrade } from "./upgrade.ts";
 import { probeUpstream } from "./probe.ts";
-import { probeAlive } from "./net.ts";
+import { probeAlive, setSessionCacheMax } from "./net.ts";
 import { claudeReqToChat, chatResToClaude, chatStreamToClaude } from "./protocols/claude.ts";
 import { responsesReqToChat, chatResToResponses, chatStreamToResponses } from "./protocols/responses.ts";
 import { runProviderAction } from "./providers/actions.ts";
@@ -117,6 +117,7 @@ export function createServer(cfg: AppConfig) {
   // 同理：logPath 以前只有面板保存那一刻生效，重启就丢（回到默认 logs/），
   // 而且绝对路径会被 join 成 <项目根>/<绝对路径>。
   setLogPath(cfg.logPath || "logs");
+  setSessionCacheMax(cfg.sessionMax ?? 8);
   configureStats(cfg.stats);
   configureMonitor(cfg.monitor);
 
@@ -244,6 +245,7 @@ export function createServer(cfg: AppConfig) {
     configureMonitor(next.monitor);
     configureLogLevel(next.logLevel);
     setLogPath(next.logPath || "logs");
+    setSessionCacheMax(next.sessionMax ?? 8);
     // 热重载保留旧网关的会话绑定（sticky），避免 reload 后会话重选出口（身份漂移）
     const seedSticky = router?.gateway?.stickyMap;
     // 热重载同样要把 health 带过去：一次 config 改动不该把所有冷却清空
