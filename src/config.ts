@@ -432,6 +432,8 @@ export interface AppConfig {
   cooldownStrategy?: "fixed" | "linear" | "exponential";
   /** 指数退避上限（毫秒），防止冷却无限膨胀。默认 30 分钟 */
   cooldownMaxMs?: number;
+  /** 出口连通失败后的冷却（毫秒）：失败即踢出池。默认 24 小时 */
+  exitCooldownMs?: number;
   /**
    * 冷却规则链：按数组顺序匹配，首个命中即用；全不命中走默认退避。
    * 匹配条件（同一规则内为「与」关系）：
@@ -880,6 +882,8 @@ export function loadConfig(): AppConfig {
     quotaCooldownMs: raw.quotaCooldownMs ?? 300000,
     cooldownStrategy: ["fixed","linear","exponential"].includes(raw.cooldownStrategy) ? raw.cooldownStrategy : "linear",
     cooldownMaxMs: raw.cooldownMaxMs ?? 1800000,
+    exitCooldownMs: Number.isFinite(Number(raw.exitCooldownMs)) && Number(raw.exitCooldownMs) > 0
+      ? Math.floor(Number(raw.exitCooldownMs)) : 86400000,
     cooldownRules: normalizeCooldownRules(raw.cooldownRules),
     testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),

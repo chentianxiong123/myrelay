@@ -127,6 +127,9 @@ export class Router {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
     }
     this.gateway = new Gateway(cfg.strategy, cfg.cooldownMs, cfg.sticky, seedSticky, cfg.quotaCooldownMs, cfg.cooldownStrategy, cfg.cooldownMaxMs, cfg.cooldownRules ?? [], onBan, onCooldown, seedHealth, seedPool);
+    if (Number.isFinite(Number(cfg.exitCooldownMs)) && Number(cfg.exitCooldownMs) > 0) {
+      this.gateway.exitCooldownMs = Math.floor(Number(cfg.exitCooldownMs));
+    }
   }
 
   /** 模型名 → 它属于哪个模板（支持 template/model 前缀；模型名本身可能含 /） */

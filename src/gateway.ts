@@ -51,6 +51,9 @@ export class Gateway {
    */
   private stickyRev = 0;
 
+  /** 出口连通失败后的冷却（默认 24h）：失败的出口直接踢出池，直到手动重测通过 */
+  public exitCooldownMs: number = 86400000;
+
   constructor(
     public strategy: Strategy = "sticky",
     public cooldownMs: number = 30000,
@@ -176,17 +179,13 @@ export class Gateway {
     if (had) this.onChange?.();
   }
 
-  /** 出口连通层失败：短冷却（base = cooldownMs，不占用实例/模板规则） */
+  /** 出口连通层失败：直接踢出（长冷却 exitCooldownMs，默认 24h），不再 60 秒后反复重试 */
   exitFail(exitName: string): void {
     const h = this.exitHealth.get(exitName) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    const base = Math.max(1000, this.cooldownMs || 30000);
-    const raw = this.cooldownStrategy === "fixed" ? base
-      : this.cooldownStrategy === "exponential" ? base * Math.pow(2, Math.min(h.fails, 10))
-      : base * (1 + h.fails);
-    h.cooldownUntil = Date.now() + Math.min(raw, this.cooldownMaxMs || 1800000);
+    h.cooldownUntil = Date.now() + this.exitCooldownMs;
     this.exitHealth.set(exitName, h);
-    this.onCooldown?.(exitName, "出口连通失败", h.cooldownUntil - Date.now());
+    this.onCooldown?.(exitName, "出口连通失败（踢出）", h.cooldownUntil - Date.now());
     this.onChange?.();
   }
 

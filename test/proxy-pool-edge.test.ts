@@ -120,19 +120,19 @@ describe("Gateway：出口/池选择细节", () => {
       Date.now = () => t;
       g.exitFail("e1");
       expect(g.poolCandidates("i1", cfg.proxyPools.p, cfg.exits)).toEqual(["e2"]);
-      t += 61_000; // 30s*(1+fails=1) = 60s 后到期
+      t += 24 * 3600 * 1000 + 1000; // exitCooldownMs 默认 24h
       expect(g.poolCandidates("i1", cfg.proxyPools.p, cfg.exits).sort()).toEqual(["e1", "e2"]);
     } finally {
       Date.now = real;
     }
   });
 
-  it("exitFail 指数退避封顶 cooldownMaxMs", () => {
+  it("exitFail 直接踢出：冷却 exitCooldownMs（默认 24h），不再短退避", () => {
     const g = new Gateway("sticky", 30000, undefined, undefined, 120000, "exponential", 5000);
-    for (let i = 0; i < 10; i++) g.exitFail("e1");
+    g.exitFail("e1");
     const left = g.status().exitHealth.e1.cooldownLeftMs;
-    expect(left).toBeGreaterThan(0);
-    expect(left).toBeLessThanOrEqual(5000);
+    expect(left).toBeGreaterThan(23 * 3600 * 1000);
+    expect(left).toBeLessThanOrEqual(24 * 3600 * 1000);
   });
 
   it("pairFail 无规则时走模板 quotaCooldownMs 覆盖", () => {
@@ -188,7 +188,7 @@ describe("Gateway：出口/池选择细节", () => {
     // 过期后 snapshot 不再带
     const real = Date.now;
     try {
-      Date.now = () => real() + 2 * HOUR;
+      Date.now = () => real() + 25 * HOUR;
       expect(g2.exitHealthy("e1")).toBe(true);
       expect(g2.pairHealthy("i1", "e2")).toBe(true);
       // 快照里 cooldownUntil 归零（只留 fails 计数，便于降权）
