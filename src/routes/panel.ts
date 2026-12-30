@@ -25,7 +25,7 @@ import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, exitTypeOf, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, normalizeDailyTest, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
-import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, getLogDir, logSystem, getMonitorConfig, logTestResult } from "../monitor.ts";
+import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, getLogDir, logSystem, getMonitorConfig } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
 import { checkUpgrade } from "../upgrade.ts";
 import { probeUpstream } from "../probe.ts";
@@ -955,7 +955,6 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           gw.pairFail(inst.id, exitName, Number(r.status) || 0, cfg.instances, cfg.templates, r.error, undefined);
         }
         results[exitName] = { ok: r.ok, status: r.status, elapsedMs: r.elapsedMs, error: r.error, transport: r.transport === true };
-        logTestResult(poolName, inst.id, exitName, r.ok === true, Number(r.status) || 0, Number(r.elapsedMs) || 0, r.error);
         await emit?.({ type: "result", name: exitName, ...results[exitName] });
       });
       const okCount = names.filter(n => results[n]?.ok).length;
