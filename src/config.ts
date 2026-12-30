@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
+import { loadWorkerMap, workerUrl } from "./worker-map.ts";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -318,6 +319,10 @@ export interface ExitConfig {
   /** 出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port），
    *  或填「本机」= 用本机自身出口（直连，不走代理），或填 ECH。 */
   url: string;
+  /** 由 worker-map 注入的虚拟出口（IN-USER worker），不是手写出口 */
+  worker?: boolean;
+  /** worker 出口所属的订阅（provider） */
+  provider?: string;
   /** 协议类型，缺省按 url 推断。socks5 用于 socks5:// 开头的连接串 */
   type?: "http" | "socks5" | "ech" | "local";
   /** 是否启用；false 时该出口不参与解析 */
@@ -333,6 +338,8 @@ export interface ExitConfig {
 export interface ProxyPoolConfig {
   /** 引用的出口名（exits 里的 key） */
   exits: string[];
+  /** 由 worker-map 自动生成的订阅级池 */
+  worker?: boolean;
   /** 是否启用 */
   isActive?: boolean;
   /** 选出口策略：random（默认）/ round-robin */
@@ -714,6 +721,48 @@ export function convertLegacyProviders(
   }
 }
 
+/**
+ * 把 worker-map.json 的节点注入成「虚拟出口」+ 订阅级代理池。
+ *
+ * 出口名 = mihomo 节点名；url = http://uN:pass@127.0.0.1:10030。
+ * 这样 myrelay 现有的出口/池/额度逻辑（forceExit、pairHealth）直接复用，
+ * 不用为 IN-USER 另造一套。
+ */
+export function mergeWorkerMap(
+  exits: Record<string, ExitConfig>,
+  pools: Record<string, ProxyPoolConfig>,
+): void {
+  const wm = loadWorkerMap();
+  if (!wm || !wm.nodes.length) return;
+  const byProvider: Record<string, string[]> = {};
+  for (const n of wm.nodes) {
+    // 节点名跨订阅会重复（NoMoreWalls 与 ermaozi 有 189 个同名）→ 出口名用 provider/name
+    const key = `${n.provider}/${n.name}`;
+    if (!exits[key]) {
+      exits[key] = {
+        url: workerUrl(wm, n.user),
+        type: "http",
+        isActive: true,
+        noProxy: "",
+        worker: true,
+        provider: n.provider,
+      };
+    }
+    (byProvider[n.provider] ??= []).push(key);
+  }
+  for (const [provider, names] of Object.entries(byProvider)) {
+    if (pools[provider]) continue;
+    pools[provider] = {
+      exits: names,
+      isActive: true,
+      strategy: "random",
+      retryAttempts: 1,
+      noProxy: "",
+      worker: true,
+    };
+  }
+}
+
 export function loadConfig(): AppConfig {
   const raw = loadJson<any>("config.json", {});
 
@@ -732,6 +781,10 @@ export function loadConfig(): AppConfig {
       instances.push({ id: `${name}-default`, template: name, name, enabled: false });
     }
   }
+
+  const exitsWithWorker = normalizeExits(raw);
+  const poolsWithWorker = normalizeProxyPools(raw.proxyPools);
+  mergeWorkerMap(exitsWithWorker, poolsWithWorker);
 
   return {
     bind: raw.bind ?? "127.0.0.1",
@@ -756,8 +809,8 @@ export function loadConfig(): AppConfig {
     monitor: normalizeMonitorConfig(raw.monitor),
     templates,
     instances,
-    exits: normalizeExits(raw),
-    proxyPools: normalizeProxyPools(raw.proxyPools),
+    exits: exitsWithWorker,
+    proxyPools: poolsWithWorker,
   };
 }
 

@@ -7,6 +7,8 @@ import { fmtCooldown } from '@/lib/utils'
 
 type ExitInfo = {
   url: string
+  worker?: boolean
+  provider?: string
   type: string
   isActive: boolean
   noProxy: string
@@ -17,6 +19,7 @@ type ExitInfo = {
 }
 type PoolInfo = {
   exits: string[]
+  worker?: boolean
   isActive: boolean
   strategy: string
   retryAttempts: number
@@ -43,6 +46,8 @@ export default function ProxiesPage() {
   /** 池的测试结果：连通性 / 实例内部测试 */
   const [poolConn, setPoolConn] = useState<Record<string, Record<string, TestRes>>>({})
   const [poolInst, setPoolInst] = useState<Record<string, { instanceId: string; results: Record<string, StreamResult> }>>({})
+  /** worker 池测额度时选的实例（未绑定池也要能测） */
+  const [workerTestInst, setWorkerTestInst] = useState<Record<string, string>>({})
   const [progress, setProgress] = useState<{ pool: string; kind: 'conn' | 'inst'; done: number; total: number } | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -89,12 +94,19 @@ export default function ProxiesPage() {
   }
   useEffect(() => { loadAll() }, [])
 
-  const exitNames = useMemo(() => Object.keys(exits).sort((a, b) => {
+  // 出口页只列真实端口出口；worker 节点（IN-USER 虚拟出口）归到池页
+  const exitNames = useMemo(() => Object.keys(exits).filter(n => !exits[n].worker).sort((a, b) => {
     const pa = Number((exits[a].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
     const pb = Number((exits[b].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
     return pa - pb || a.localeCompare(b)
   }), [exits])
-  const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
+  const poolNames = useMemo(() => Object.keys(pools).sort((a, b) => {
+    if (a === '全部出口') return -1
+    if (b === '全部出口') return 1
+    return a.localeCompare(b)
+  }), [pools])
+  const workerPoolNames = useMemo(() => poolNames.filter(n => pools[n].worker), [pools, poolNames])
+  const plainPoolNames = useMemo(() => poolNames.filter(n => !pools[n].worker), [pools, poolNames])
   // ---------- 出口操作 ----------
   const openExitCreate = () => {
     setEditingExit(null); setExitName(''); setExitUrl(''); setExitType('http'); setExitActive(true); setShowExitForm(true)
@@ -417,6 +429,7 @@ export default function ProxiesPage() {
                       <span className="text-xs text-gray-500">{p.bound}{t('个实例使用中')}</span>
                       {connOk !== null && <span className="text-xs text-emerald-400">{t('连通')} {connOk}/{p.exits.length}</span>}
                       <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                        {!p.worker && (
                         <button
                           onClick={() => testPoolConnectivity(name)}
                           disabled={busy !== null}
@@ -426,31 +439,63 @@ export default function ProxiesPage() {
                           <Network className="h-3.5 w-3.5" />
                           {busy === `conn:${name}` && progress ? `${progress.done}/${progress.total}` : t('测连通性')}
                         </button>
+                        )}
+                        {!p.worker && (
                         <button onClick={() => openInject(name)} className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
                           <Upload className="h-3.5 w-3.5" />{t('注入出口')}
                         </button>
+                        )}
+                        {!p.worker && (
                         <button onClick={() => openPoolEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        <button onClick={() => togglePool(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
-                          {p.isActive ? t('停用') : t('启用')}
-                        </button>
+                        )}
+                        {!p.worker && (
                         <button onClick={() => removePool(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
+                        )}
                       </span>
                     </div>
 
-                    {/* 连通可用数 */}
+                    {/* 连通可用数（worker 池是 IN-USER 节点，没有连通性筛选，只报节点数） */}
                     <div className="flex flex-wrap items-baseline gap-2 border-t border-gray-800/60 px-4 py-2">
-                      <span className="font-mono text-lg text-emerald-300">{availCount}</span>
-                      <span className="text-xs text-gray-500">/ {p.exits.length} {t('连通')}</span>
+                      {p.worker ? (
+                        <>
+                          <span className="font-mono text-lg text-emerald-300">{p.exits.length}</span>
+                          <span className="text-xs text-gray-500">{t('个节点')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-mono text-lg text-emerald-300">{availCount}</span>
+                          <span className="text-xs text-gray-500">/ {p.exits.length} {t('连通')}</span>
+                        </>
+                      )}
                     </div>
 
                     {/* 内部测试：绑池实例 × 池内出口（额度筛） */}
-                    {boundInsts.length > 0 && (
+                    {(boundInsts.length > 0 || p.worker) && (
                       <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
                         <span className="text-gray-500">{t('额度测试')}：</span>
+                        {p.worker && (
+                          <>
+                            <select
+                              value={workerTestInst[name] ?? ''}
+                              onChange={e => setWorkerTestInst(s => ({ ...s, [name]: e.target.value }))}
+                              className="rounded border border-gray-700 bg-gray-800 px-1.5 py-1 text-xs"
+                            >
+                              <option value="">{t('选实例')}</option>
+                              {instances.map(i => <option key={i.id} value={i.id}>{i.name || i.id}</option>)}
+                            </select>
+                            <button
+                              onClick={() => { const id = workerTestInst[name]; if (id) testPoolInstance(name, id) }}
+                              disabled={busy !== null || !workerTestInst[name]}
+                              className="rounded border border-emerald-800/60 bg-emerald-950/30 px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
+                            >
+                              {t('测额度')}
+                            </button>
+                          </>
+                        )}
                         {boundInsts.map(bi => (
                           <button
                             key={bi.id}
@@ -472,10 +517,10 @@ export default function ProxiesPage() {
 
                     {/* 成员列表：连通性 */}
                     {p.exits.length > 0 && (
-                      <div className="border-t border-gray-800/60 px-4 py-2">
-                        <div className="mb-2 text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</div>
-                        <div className="space-y-1">
-                          {p.members.map(m => {
+                      <details className="border-t border-gray-800/60 px-4 py-2">
+                        <summary className="cursor-pointer text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</summary>
+                        <div className="mt-2 max-h-80 space-y-1 overflow-y-auto">
+                          {(p.worker ? p.members.slice(0, 200) : p.members).map(m => {
                             const cr = conn?.[m.name]
                             const ir = inst?.results?.[m.name]
                             const down = m.health && m.health.cooldownLeftMs > 0
@@ -491,7 +536,10 @@ export default function ProxiesPage() {
                             )
                           })}
                         </div>
-                      </div>
+                        {p.worker && p.members.length > 200 && (
+                          <div className="mt-1 text-[11px] text-gray-600">{t('只显示前 200 / 共')} {p.members.length}</div>
+                        )}
+                      </details>
                     )}
                   </div>
                 )

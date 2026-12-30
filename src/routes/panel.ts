@@ -395,6 +395,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         pools: usedByPools[name] ?? [],
         health: gw.exitHealth[name] ?? null,
         meta: getAllExitMeta()[name] ?? null,
+        worker: ex.worker === true,
+        provider: ex.provider,
       }])),
     });
   }
@@ -415,6 +417,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         retryAttempts: p.retryAttempts ?? 1,
         noProxy: p.noProxy ?? "",
         bound: usage[name] ?? 0,
+        worker: p.worker === true,
         members: (p.exits ?? []).map(ex => ({
           name: ex,
           url: exits[ex]?.url ?? "",
