@@ -346,6 +346,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       const n = i.exit || (i.proxyPool && exits[i.proxyPool] && !pools[i.proxyPool] ? i.proxyPool : "");
       if (n) boundInstances[n] = (boundInstances[n] ?? 0) + 1;
     }
+    const allMeta = getAllExitMeta();
     return json(200, {
       exits: Object.fromEntries(Object.entries(exits).map(([name, ex]) => [name, {
         url: ex.url,
@@ -355,7 +356,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         bound: boundInstances[name] ?? 0,
         pools: usedByPools[name] ?? [],
         health: gw.exitHealth[name] ?? null,
-        meta: getAllExitMeta()[name] ?? null,
+        meta: allMeta[name] ?? null,
         worker: ex.worker === true,
         provider: ex.provider,
         source: ex.source ?? (ex.worker ? "worker" : "manual"),

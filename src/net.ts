@@ -8,6 +8,7 @@
  */
 import { resolve4, resolve6 } from "node:dns/promises";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { isEchProxy, readConfigFile } from "./config.ts";
 
 const OPENCODE_CIPHER_LIST = [
@@ -22,8 +23,17 @@ const sessionsByProxy = new Map<string, Promise<any>>();
 const SESSIONS_MAX = 8;
 
 function proxyKey(url: string): string {
-  try { const p = new URL(url); return `${p.protocol}//${p.hostname}${p.port ? `:${p.port}` : ""}`; }
-  catch { return url; }
+  try {
+    const p = new URL(url);
+    // 必须带凭据：worker 出口（http://uN:pass@127.0.0.1:10030）共用 host:port，
+    // 只用 host:port 当 key 会让 2763 个出口共用一个 wreq session（实际全走同一个节点）。
+    const user = p.username ? decodeURIComponent(p.username) : "";
+    const pass = p.password
+      ? createHash("sha256").update(decodeURIComponent(p.password)).digest("hex").slice(0, 8)
+      : "";
+    const auth = user || pass ? `${user}${pass ? `:${pass}` : ""}@` : "";
+    return `${p.protocol}//${auth}${p.hostname}${p.port ? `:${p.port}` : ""}`;
+  } catch { return url; }
 }
 
 async function getSession(proxyUrl: string): Promise<any> {
