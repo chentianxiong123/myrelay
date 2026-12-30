@@ -267,6 +267,43 @@ describe("Router：池请求/重试/嵌入/兼容分支", () => {
     expect(r.status().health["i1"]).toBeUndefined();
   });
 
+  it("额度类 429 按 (实例,出口) 冷却，不冷却实例；同请求内换下一个出口重试成功", async () => {
+    const cfg = baseCfg({
+      cooldownRules: [{ name: "429冻结", status: [429], templates: ["t"], cooldownMs: HOUR, strategy: "fixed" }],
+      proxyPools: { p: { exits: ["e1", "e2"], strategy: "round-robin", retryAttempts: 1 } },
+    });
+    const calls: string[] = [];
+    const r = fakeRouter(cfg, (proxy) => proxy.includes("10001")
+      ? { status: 429, body: new Response("limit").body, errorText: "Free usage limit reached" }
+      : { status: 200, body: null }, calls);
+    const pick = r.pick("m", "s1");
+    const res = await r.chat((pick as any).resolved, {});
+    expect(res.status).toBe(200);
+    expect(calls.length).toBe(2);
+    expect(r.status().health["i1"]).toBeUndefined();          // 实例不冻结
+    expect(r.gateway.pairHealthy("i1", "e1")).toBe(false);    // 429 的 (实例,出口) 冷却
+    expect(r.gateway.pairHealthy("i1", "e2")).toBe(true);     // 换到 e2 成功
+  });
+
+  it("额度类 429 全部候选耗尽：返回最后 429，pair 全冷却，实例不冷却，下次直接 503 pool_exhausted", async () => {
+    const cfg = baseCfg({
+      cooldownRules: [{ name: "429冻结", status: [429], templates: ["t"], cooldownMs: HOUR, strategy: "fixed" }],
+      proxyPools: { p: { exits: ["e1", "e2"], strategy: "round-robin", retryAttempts: 5 } },
+    });
+    const calls: string[] = [];
+    const r = fakeRouter(cfg, () => ({ status: 429, body: new Response("limit").body, errorText: "limit" }), calls);
+    const pick = r.pick("m", "s1");
+    const res = await r.chat((pick as any).resolved, {});
+    expect(res.status).toBe(429);
+    expect(calls.length).toBe(2);
+    expect(Object.keys(r.status().pairHealth).length).toBe(2);
+    expect(r.status().health["i1"]).toBeUndefined();
+    const res2 = await r.chat((pick as any).resolved, {});
+    expect(res2.status).toBe(503);
+    expect(await jsonBody(res2)).toContain("pool_exhausted");
+    expect(calls.length).toBe(2); // 冷却后不再路由
+  });
+
   it("ban 规则（401 invalid api key）冷却升级为实例永久隔离", async () => {
     const cfg = baseCfg({
       cooldownRules: [{ name: "无效密钥", status: [401], keywords: ["invalid api key"], action: "ban" }],

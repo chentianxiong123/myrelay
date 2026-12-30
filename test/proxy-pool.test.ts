@@ -133,7 +133,7 @@ describe("Router：绑池实例的选路 / 重试 / 归因", () => {
     expect(r.gateway.poolCandidates("i1", cfg.proxyPools.p, cfg.exits)).toEqual([]);
   });
 
-  it("HTTP 429 冷却 (实例,出口)，下次请求会换另一个出口", async () => {
+  it("HTTP 429 冷却 (实例,出口) 并在同请求内换另一个出口成功；后续不再走被冷却的出口", async () => {
     const cfg = baseCfg({
       cooldownRules: [{ name: "429冻结", status: [429], templates: ["t"], cooldownMs: 24 * HOUR, strategy: "fixed" }],
     });
@@ -146,12 +146,13 @@ describe("Router：绑池实例的选路 / 重试 / 归因", () => {
     }, calls);
     const pick = r.pick("m", "s1");
     const res1 = await r.chat((pick as any).resolved, {});
-    expect(res1.status).toBe(429);
-    expect(r.status().health["i1"]).toBeUndefined();
+    expect(res1.status).toBe(200);                       // 同请求内换出口重试成功
+    expect(r.status().health["i1"]).toBeUndefined();      // 实例不冷却
     expect(Object.keys(r.status().pairHealth).length).toBe(1);
+    expect(calls[0]).not.toBe(calls[1]);
     const res2 = await r.chat((pick as any).resolved, {});
     expect(res2.status).toBe(200);
-    expect(calls[0]).not.toBe(calls[1]);
+    expect(calls[2]).toBe(calls[1]);                      // 已冷却的出口不再被路由
   });
 
   it("全池被筛掉 → 503 pool_exhausted，不冷却实例", async () => {

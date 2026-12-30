@@ -141,11 +141,17 @@ export function createServer(cfg: AppConfig) {
   };
 
   /** 冷却事件 → 系统日志：冷却规则链命中 / 默认退避，面板系统日志里能看到 */
-  const logCooldown = (instanceId: string, ruleName: string, cooldownMs: number): void => {
+  const logCooldown = (target: string, ruleName: string, cooldownMs: number): void => {
     const secs = Math.round(cooldownMs / 1000);
     const hours = Math.round(cooldownMs / 3600000);
     const dur = hours >= 1 ? `${hours}小时` : `${secs}秒`;
-    logSystem("instance_cooldown", `instance=${instanceId} rule=${ruleName} duration=${dur}`, "warn");
+    // pair 级冷却传进来是 "instance@exit"，实例级冷却只是 "instance" —— 日志里分开写清楚
+    const at = target.lastIndexOf("@");
+    if (at > 0) {
+      logSystem("pair_cooldown", `instance=${target.slice(0, at)} exit=${target.slice(at + 1)} rule=${ruleName} duration=${dur}`, "warn");
+    } else {
+      logSystem("instance_cooldown", `instance=${target} rule=${ruleName} duration=${dur}`, "warn");
+    }
   };
 
   // 从磁盘载入 sticky pin（重启后不丢会话绑定，上游缓存不用重新热）

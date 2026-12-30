@@ -361,6 +361,7 @@ export class Router {
     const tried = new Set<string>();
     const tStart = performance.now();
     let lastResult: ChatResult | null = null;
+    let lastErrText: string | undefined;
     let hadCandidate = false;
 
     for (let i = 0; i < attempts; i++) {
@@ -396,11 +397,24 @@ export class Router {
       }
 
       // 上游真有 HTTP 响应：HTTP 错误 → 按冷却规则处理（pair 级；ban 则实例级）
-      const ms = Math.round(performance.now() - tStart);
       const errText = opts?.silent ? undefined : await extractErrorText(result);
       if (!opts?.silent) {
+        const banned = gw.pairFail(inst.id, exitName, result.status, cfg.instances, cfg.templates, errText, resolved.pinKey);
+        if (banned) {
+          const ms = Math.round(performance.now() - tStart);
+          logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
+          return result;
+        }
+        // 额度类错误：冷却落在 (实例,出口)，本次请求内立刻换下一个候选，不冻整个实例
+        if (Gateway.isQuotaError(result.status)) {
+          lastErrText = errText;
+          await result.body?.cancel().catch(() => {});
+          continue;
+        }
+      }
+      const ms = Math.round(performance.now() - tStart);
+      if (!opts?.silent) {
         logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
-        gw.pairFail(inst.id, exitName, result.status, cfg.instances, cfg.templates, errText, resolved.pinKey);
       }
       return result;
     }
@@ -420,11 +434,11 @@ export class Router {
       return res;
     }
 
-    // 尝试过的出口都传输失败 → 返回最后一次 502（不冷却实例）
+    // 尝试过的出口都失败（传输失败 / 额度冷却耗尽）→ 返回最后一次结果，不冷却实例
     const finalRes = lastResult ?? { status: 502, body: null, errorText: "pool exits failed", transport: true };
     if (!opts?.silent) {
       const ms = Math.round(performance.now() - tStart);
-      logRequest(finalRes.status || 502, resolved.model, inst.id, ms, inst.template, session, finalRes.errorText, body, opts?.path);
+      logRequest(finalRes.status || 502, resolved.model, inst.id, ms, inst.template, session, lastErrText ?? finalRes.errorText, body, opts?.path);
     }
     return finalRes;
   }
