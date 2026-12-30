@@ -807,9 +807,16 @@ export function mergeMihomoListeners(raw: any, exits: Record<string, ExitConfig>
   const s = raw?.mihomoSync ?? {};
   const path = typeof s.path === "string" && s.path.trim() ? s.path.trim() : "/etc/mihomo/config.yaml";
   const host = typeof s.host === "string" && s.host.trim() ? s.host.trim() : "127.0.0.1";
-  if (!existsSync(path)) return;
   let text: string;
-  try { text = readFileSync(path, "utf8"); } catch { return; }
+  if (s.mode === "url") {
+    // 远程：读 /api/mihomo/scan 拉回来的缓存（loadConfig 是同步的，不能在这里 fetch）
+    const cache = join(projectRoot(), "mihomo-config.cache");
+    if (!existsSync(cache)) return;
+    try { text = readFileSync(cache, "utf8"); } catch { return; }
+  } else {
+    if (!existsSync(path)) return;
+    try { text = readFileSync(path, "utf8"); } catch { return; }
+  }
   for (const l of parseMihomoListeners(text)) {
     if (!l.name || !l.port) continue;
     if (l.name === "worker") continue;   // worker 端口是 IN-USER 入口，不是出口

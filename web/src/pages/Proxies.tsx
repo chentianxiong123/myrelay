@@ -1,6 +1,6 @@
 import { useApp } from '@/ThemeProvider'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown, Network } from 'lucide-react'
+import { Layers, Pencil, Plug, Trash2, Upload, Zap, Settings, Plus, X, ChevronDown, Network, RefreshCw } from "lucide-react"
 import { PageHeader } from '@/components/PageHeader'
 import { api } from '@/lib/api'
 import { fmtCooldown } from '@/lib/utils'
@@ -158,6 +158,22 @@ export default function ProxiesPage() {
                 title={t('出口 / 池 / 额度的说明')}
               >
                 <Network className="h-3.5 w-3.5" />{t('说明')}
+              </button>
+              <button
+                onClick={async () => {
+                  setBusy('scan')
+                  try {
+                    const r = await api.mihomoScan()
+                    setMsg(`已扫描：${r.exits} 个出口（mode=${r.mode}${r.fetched ? '，已拉远程配置' : ''}）`)
+                    await loadAll()
+                  } catch (e: any) { setMsg(`扫描失败：${e.message}`) }
+                  finally { setBusy(null) }
+                }}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                title={t('重新扫描 mihomo 的 listeners → 出口')}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />{busy === 'scan' ? t('扫描中…') : t('扫描')}
               </button>
               {tab === 'exits' ? (
                 <>

@@ -107,6 +107,7 @@ function usage() {
   pools list                      代理池列表（含 worker 订阅池）
   mihomo status                    mihomo 控制面：订阅 / worker / 内存
   mihomo worker [sync]             worker 状态 / 重新生成（订阅刷新后跑）
+  mihomo scan                      重新扫描 mihomo listeners → 出口
   mihomo nodes [订阅]              mihomo 节点列表（只读）
   quota <pool> <instance>          测额度：用实例身份对池内每个节点发真实请求
   templates list                  模板列表
@@ -260,6 +261,11 @@ async function cmdMihomo(args: string[]) {
       console.log(`\nworker listener: 127.0.0.1:${wm.port} | 用户 ${wm.nodes?.length ?? 0} 个`);
       console.log("worker 池:", Object.entries(byProv).map(([k, v]) => `${k}(${v})`).join(" "));
     } catch { /* 没有 worker-map 就跳过 */ }
+    return;
+  }
+  if (sub === "scan") {
+    const r = await api<any>("/api/mihomo/scan", "POST", {});
+    console.log(`已扫描：${r.exits} 个出口（mode=${r.mode}${r.fetched ? '，已拉远程配置' : ''}）`);
     return;
   }
   if (sub === "worker") {

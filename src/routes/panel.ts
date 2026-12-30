@@ -20,7 +20,7 @@
  * 面板登录校验不在这里 —— server.ts 在所有 /api/* 之前统一拦截。
  */
 
-import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, normalizeDailyTest, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
@@ -492,6 +492,30 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
       await reloadMihomoConfig(mihomoConn(), s.path ?? "/etc/mihomo/config.yaml");
       return json(200, { ok: true });
     } catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
+  }
+
+  // 重新扫描 mihomo listeners → 出口（file 模式读本地 config.yaml；url 模式拉远程配置 + 认证）
+  if (req.method === "POST" && path === "/api/mihomo/scan") {
+    try {
+      const s = readConfigFile()["mihomoSync"] ?? {};
+      let fetched = false;
+      if (s.mode === "url") {
+        const u = String(s.url ?? "").trim();
+        if (!u) return json(400, { error: "mihomoSync.mode=url 需要 mihomoSync.url" });
+        const headers: Record<string, string> = { accept: "application/x-yaml, text/plain, */*" };
+        if (s.secret) headers.authorization = `Bearer ${s.secret}`;
+        const res = await fetch(u, { headers });
+        if (!res.ok) return json(502, { error: `fetch mihomo config HTTP ${res.status}` });
+        const text = await res.text();
+        if (text.length > 4 * 1024 * 1024) return json(400, { error: "mihomo 配置过大（>4MB）" });
+        writeFileSync(join(projectRoot(), "mihomo-config.cache"), text, "utf8");
+        fetched = true;
+      }
+      const cfg = deps.reloadRuntime();
+      const exits = cfg.exits ?? {};
+      const real = Object.values(exits).filter(e => !e.worker).length;
+      return json(200, { ok: true, fetched, mode: s.mode ?? "file", exits: real, total: Object.keys(exits).length });
+    } catch (e) { return json(500, { error: String(e).slice(0, 200) }); }
   }
 
   if (path === "/api/logs") {

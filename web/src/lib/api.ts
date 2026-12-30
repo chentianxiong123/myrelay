@@ -187,6 +187,8 @@ export const api = {
     fetchJSON<{ ok: boolean; port: number | null; users: number; updatedAt: number | null; providers: Record<string, number>; mapPath: string }>('/api/mihomo/worker'),
   mihomoWorkerSync: (body?: Record<string, any>) =>
     postJSON<{ ok: boolean; nodes: number; groups: number; users: number; rules: number; port: number; configPath: string; mapPath: string; error?: string }>('/api/mihomo/worker/sync', body ?? {}),
+  mihomoScan: () =>
+    postJSON<{ ok: boolean; fetched: boolean; mode: string; exits: number; total: number; error?: string }>('/api/mihomo/scan', {}),
   mihomoReload: () =>
     postJSON<{ ok: boolean }>('/api/mihomo/reload', {}),
   providerAction: (template: string, action: string, body: Record<string, any>) =>
