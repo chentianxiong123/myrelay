@@ -104,9 +104,12 @@ function usage() {
   instances add <tpl> <id> [--enable]  加实例
   instances enable|disable <id>   启用/禁用实例
   instances remove <id>           删实例
-  pools list                      代理池列表
+  pools list                      代理池列表（含 worker 订阅池）
   pools add <name> <type> <addr>  加池（type: http/socks5/本机）
   pools remove <name>             删池
+  mihomo status                    mihomo 控制面：订阅 / worker / 内存
+  mihomo nodes [订阅]              mihomo 节点列表（只读）
+  quota <pool> <instance>          测额度：用实例身份对池内每个节点发真实请求
   templates list                  模板列表
   settings / settings set <k> <v> 全局设置查看/修改
   stats                           概览（走服务 API）
@@ -232,10 +235,23 @@ async function cmdPools(args: string[]) {
   const [sub, name, type, addr] = args;
   const pools = () => (readConfigFile()?.proxyPools ?? {}) as Record<string, Record<string, unknown>>;
   if (sub === "list") {
+    // 优先走服务 API：那里能看到 worker 订阅池（config.json 里没有它们）
+    try {
+      const r = await api<{ pools: Record<string, any> }>("/api/proxy-pools");
+      const entries = Object.entries(r.pools ?? {});
+      if (entries.length === 0) { console.log("（无代理池）"); return; }
+      console.log("name\tkind\texits\tstrategy\tbound");
+      for (const [n, v] of entries) {
+        console.log([n, v.worker ? "worker" : "手动", v.exits?.length ?? 0, v.strategy ?? "", v.bound ?? 0].join("\t"));
+      }
+      return;
+    } catch {
+      // 服务没起：回落到配置文件
+    }
     const p = pools();
     if (Object.keys(p).length === 0) { console.log("（无代理池）"); return; }
-    console.log("name\ttype\taddress");
-    for (const [n, v] of Object.entries(p)) console.log([n, v?.type ?? "", v?.address ?? v?.addr ?? ""].join("\t"));
+    console.log("name\tkind\texits\tstrategy\tbound");
+    for (const [n, v] of Object.entries(p)) console.log([n, "手动", (v?.exits as unknown[])?.length ?? 0, String(v?.strategy ?? ""), ""].join("\t"));
     return;
   }
   if (sub === "add" && name && type && addr) {
@@ -254,6 +270,47 @@ async function cmdPools(args: string[]) {
   }
   console.error("用法：pools list | add <name> <type> <addr> | remove <name>");
   process.exit(1);
+}
+
+/** mihomo 控制面：status / nodes */
+async function cmdMihomo(args: string[]) {
+  const [sub, provider] = args;
+  if (sub === "status" || !sub) {
+    const r = await api<any>("/api/mihomo/status");
+    console.log("controller:", r.controller, "| ok:", r.ok);
+    console.log("name\tnodes\talive\tupdatedAt");
+    for (const p of (r.providers ?? [])) {
+      console.log([p.name, p.nodeCount, p.aliveCount, p.updatedAt ?? ""].join("\t"));
+    }
+    // worker 信息（从 worker-map.json 读，不走 API）
+    try {
+      const wm = JSON.parse(readFileSync(join(root, "worker-map.json"), "utf8"));
+      const byProv: Record<string, number> = {};
+      for (const n of wm.nodes ?? []) byProv[n.provider] = (byProv[n.provider] ?? 0) + 1;
+      console.log(`\nworker listener: 127.0.0.1:${wm.port} | 用户 ${wm.nodes?.length ?? 0} 个`);
+      console.log("worker 池:", Object.entries(byProv).map(([k, v]) => `${k}(${v})`).join(" "));
+    } catch { /* 没有 worker-map 就跳过 */ }
+    return;
+  }
+  if (sub === "nodes") {
+    const r = await api<any>(`/api/mihomo/nodes?alive=1${provider ? `&provider=${encodeURIComponent(provider)}` : ""}`);
+    console.log("name\tprovider\ttype\tdelay");
+    for (const n of (r.nodes ?? [])) console.log([n.name, n.provider, n.type, n.delay ?? ""].join("\t"));
+    return;
+  }
+  console.error("用法：mihomo status | mihomo nodes [订阅名]");
+  process.exit(1);
+}
+
+/** 测额度：用实例身份对池内每个出口发真实请求（会消耗上游额度！） */
+async function cmdQuota(args: string[]) {
+  const [pool, instanceId] = args;
+  if (!pool || !instanceId) { console.error("用法：quota <pool> <instanceId>"); process.exit(1); }
+  const r = await api<any>("/api/proxy-pool/test-instance", "POST", { pool, instanceId });
+  console.log(`池 ${pool} / 实例 ${instanceId}: ${r.usable}/${r.total} 可用`);
+  for (const [name, res] of Object.entries<any>(r.results ?? {})) {
+    console.log(`  ${res.ok ? "✓" : "✗"} ${name} ${res.status ?? ""} ${res.elapsedMs ? res.elapsedMs + "ms" : ""} ${res.error ?? ""}`.trim());
+  }
 }
 
 function cmdTemplates() {
@@ -313,6 +370,8 @@ switch (cmd) {
   case "config": await cmdConfig(rest); break;
   case "instances": await cmdInstances(rest); break;
   case "pools": await cmdPools(rest); break;
+  case "mihomo": await cmdMihomo(rest); break;
+  case "quota": await cmdQuota(rest); break;
   case "templates": cmdTemplates(); break;
   case "settings": await cmdSettings(rest); break;
   case "stats": await cmdStats(); break;

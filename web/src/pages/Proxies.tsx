@@ -424,6 +424,12 @@ export default function ProxiesPage() {
                     <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${p.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
                       <span className="font-medium text-gray-100">{name}</span>
+                      {p.worker && (
+                        <span
+                          title={t('mihomo 订阅级池：每个节点是一个 IN-USER 用户名，走 1 个 worker 端口')}
+                          className="rounded bg-sky-900/40 px-1.5 py-0.5 text-[10px] text-sky-300"
+                        >{t('mihomo 订阅')}</span>
+                      )}
                       <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.strategy}</span>
                       <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{t('重试')} {p.retryAttempts}</span>
                       <span className="text-xs text-gray-500">{p.bound}{t('个实例使用中')}</span>
