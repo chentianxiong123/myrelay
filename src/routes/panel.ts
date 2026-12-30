@@ -909,7 +909,13 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const raw = name ? (exits[name]?.url ?? "") : String(body.url ?? "").trim();
     const url = isLocalProxy(raw) ? "" : raw;
     const res = await testProxy(url, body.ipFamily ?? "auto");
-    if (name) recordExitTest(name, res.ok === true, res.ip);
+    if (name) {
+      recordExitTest(name, res.ok === true, res.ip);
+      // 代理页测速结果要直接作用到出口健康：不通 → 踢出（exitFail），通了 → 恢复（exitOk）
+      const gw = deps.router().gateway;
+      if (res.ok === true) gw.exitOk(name);
+      else gw.exitFail(name);
+    }
     return json(200, res);
   }
 

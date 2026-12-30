@@ -232,7 +232,7 @@ export default function ProxiesPage() {
                   return (
                     <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
                       <div className="flex flex-wrap items-start gap-3 px-4 py-3">
-                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${ex.isActive ? (cd ? 'bg-amber-400' : 'bg-emerald-400') : 'bg-gray-600'}`} />
+                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${!ex.isActive ? 'bg-gray-600' : cd ? 'bg-red-500' : 'bg-emerald-400'}`} />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-medium text-gray-100">{name}</span>
@@ -240,8 +240,8 @@ export default function ProxiesPage() {
                               <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-500">{t('停用')}</span>
                             )}
                             {cd > 0 && (
-                              <span className="rounded bg-amber-900/40 px-1.5 py-0.5 text-[10px] text-amber-300" title={t('连通性冷却中')}>
-                                {t('冷却')} {cd}s
+                              <span className="rounded bg-red-900/40 px-1.5 py-0.5 text-[10px] text-red-300" title={t('连通失败已踢出，直到重测通过')}>
+                                {t('已死')} · {fmtCooldown(cd * 1000)}
                               </span>
                             )}
                           </div>
