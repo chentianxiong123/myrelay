@@ -319,6 +319,8 @@ export interface ExitConfig {
   /** 出口代理连接串（http://host:port[:user:pass] 或 socks5://host:port），
    *  或填「本机」= 用本机自身出口（直连，不走代理），或填 ECH。 */
   url: string;
+  /** 出口来源：manual（手写直连代理）/ mihomo（listeners 自动扫）/ worker（IN-USER 虚拟出口） */
+  source?: "manual" | "mihomo" | "worker";
   /** 由 worker-map 注入的虚拟出口（IN-USER worker），不是手写出口 */
   worker?: boolean;
   /** worker 出口所属的订阅（provider） */
@@ -644,6 +646,7 @@ export function normalizeExits(raw: any): Record<string, ExitConfig> {
       type: t ?? exitTypeOf(url),
       isActive: v.isActive === undefined ? true : v.isActive === true,
       noProxy: typeof v.noProxy === "string" ? v.noProxy : "",
+      source: "manual",
     };
   };
   for (const [name, v] of Object.entries((raw?.exits ?? {}) as Record<string, any>)) add(name, v);
@@ -744,6 +747,7 @@ export function mergeWorkerMap(
         type: "http",
         isActive: true,
         noProxy: "",
+        source: "worker",
         worker: true,
         provider: n.provider,
       };
@@ -821,7 +825,7 @@ export function mergeMihomoListeners(raw: any, exits: Record<string, ExitConfig>
     if (!l.name || !l.port) continue;
     if (l.name === "worker") continue;   // worker 端口是 IN-USER 入口，不是出口
     if (exits[l.name]) continue;          // 已有（手写或 worker）不覆盖
-    exits[l.name] = { url: `http://${host}:${l.port}`, type: "http", isActive: true, noProxy: "" };
+    exits[l.name] = { url: `http://${host}:${l.port}`, type: "http", isActive: true, noProxy: "", source: "mihomo" };
   }
 }
 

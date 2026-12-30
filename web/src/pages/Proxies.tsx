@@ -450,6 +450,56 @@ sub-rules:
         </div>
       )}
 
+      {/* 出口弹窗（手写直连代理） */}
+      {showExitForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowExitForm(false)}>
+          <div className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-100">{editingExit ? `${t('编辑出口')}：${editingExit}` : t('新建出口')}</h3>
+              <button onClick={() => setShowExitForm(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs text-gray-500">{t('出口名')}</label>
+                  <input value={exitName} onChange={e => setExitName(e.target.value)} disabled={!!editingExit}
+                    placeholder={t('如 我的SOCKS5')} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500">{t('类型')}</label>
+                  <select value={exitType} onChange={e => setExitType(e.target.value)} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm">
+                    <option value="http">http</option>
+                    <option value="socks5">socks5</option>
+                    <option value="ech">ech</option>
+                    <option value="local">本机直连</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-gray-500">{t('连接串（1:1）')}</label>
+                <input value={exitUrl} onChange={e => setExitUrl(e.target.value)} placeholder="http://127.0.0.1:7890 或 socks5://user:pass@host:port"
+                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm" />
+                <div className="mt-1 text-[11px] text-gray-500">{t('支持 http / https / socks5；填「本机」= 直连，或填 ECH')}</div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-gray-400">
+                <input type="checkbox" checked={exitActive} onChange={e => setExitActive(e.target.checked)} className="accent-emerald-500" />{t('启用')}
+              </label>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setShowExitForm(false)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
+              <button onClick={async () => {
+                if (!exitName.trim() || !exitUrl.trim()) { setMsg('出口名和连接串不能为空'); return }
+                setBusy('save-exit')
+                try {
+                  await api.saveExit(editingExit ?? exitName.trim(), { url: exitUrl.trim(), type: exitType, isActive: exitActive })
+                  setShowExitForm(false); setMsg(editingExit ? '已保存出口' : '已创建出口'); await loadAll()
+                } catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
+              }} disabled={busy === 'save-exit'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 高级设置弹窗 */}
     </div>
   )

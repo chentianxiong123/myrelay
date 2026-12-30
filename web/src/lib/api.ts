@@ -161,6 +161,10 @@ export const api = {
   // ---- 出口（Exit）：1:1 连接串 ----
   getExits: () =>
     fetchJSON<{ exits: Record<string, { url: string; type: string; isActive: boolean; noProxy: string; bound: number; pools: string[]; health: { cooldownLeftMs: number; fails: number } | null }> }>('/api/exits'),
+  saveExit: (name: string, cfg: { url: string; type?: string; isActive?: boolean; noProxy?: string }) =>
+    postJSON<{ ok: boolean; name: string; error?: string }>('/api/exit/save', { name, ...cfg }),
+  deleteExit: (name: string) =>
+    postJSON<{ ok: boolean; name: string; error?: string }>('/api/exit/delete', { name }),
   testExit: (opts: { name?: string; url?: string; ipFamily?: string }) =>
     postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/exit/test', opts),
   // ---- 代理池（Pool）：一批出口 + 内部测试 ----

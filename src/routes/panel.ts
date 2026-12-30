@@ -23,7 +23,7 @@
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
-import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, normalizeDailyTest, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
+import { projectRoot, normalizeStatsConfig, loadConfig, resetConfigFromExample, isLocalProxy, exitTypeOf, normalizeLogLevel, normalizeCooldownRules, normalizeMonitorConfig, normalizeDailyTest, readConfigFile, writeConfigFile, configPath, updateConfigFile } from "../config.ts";
 import type { AppConfig } from "../config.ts";
 import { clearLogsBefore, readLogByDate, getOverview, getProviderStats, getStatusBlocks, getInstanceStats, getStatsConfig, getLogLevel, readLogTail, clearLogs, runSilent, setLogPath, getLogDir, logSystem, getMonitorConfig } from "../monitor.ts";
 import { getVersion, getCommit } from "../version.ts";
@@ -345,6 +345,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         meta: getAllExitMeta()[name] ?? null,
         worker: ex.worker === true,
         provider: ex.provider,
+        source: ex.source ?? (ex.worker ? "worker" : "manual"),
       }])),
     });
   }
@@ -841,6 +842,46 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const url = isLocalProxy(raw) ? "" : raw;   // 「本机」= 直连探针
     const r = await testProxy(url, body.ipFamily ?? "auto");
     return json(200, r);
+  }
+
+  // ---- 出口：手写直连代理（http/https/socks5）可增删改；mihomo listener / worker 出口只读 ----
+  if (req.method === "POST" && (path === "/api/exit/save" || path === "/api/exit/delete")) {
+    let body: any;
+    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
+    const name = String(body.name ?? "").trim();
+    if (!name) return json(400, { error: "name required" });
+    const cfg = deps.cfg();
+    const existing = cfg.exits?.[name];
+    if (existing && (existing.worker || existing.source === "mihomo" || existing.source === "worker")) {
+      return json(409, { error: `出口「${name}」来自 ${existing.source ?? "mihomo"}，不能手动改（改 mihomo 配置或用 mihomoSync）` });
+    }
+    try {
+      if (path === "/api/exit/save") {
+        const url = String(body.url ?? "").trim();
+        if (!url) return json(400, { error: "url required" });
+        const t = body.type === "socks5" || body.type === "ech" || body.type === "local" || body.type === "http" ? body.type : undefined;
+        await updateConfigFile((raw: any) => {
+          raw.exits = raw.exits ?? {};
+          raw.exits[name] = {
+            url,
+            type: t ?? exitTypeOf(url),
+            isActive: body.isActive === undefined ? true : body.isActive === true,
+            noProxy: typeof body.noProxy === "string" ? body.noProxy : "",
+          };
+          return raw;
+        });
+        deps.reloadRuntime();
+        return json(200, { ok: true, name });
+      }
+      // delete
+      if (!existing) return json(404, { error: "exit not found: " + name });
+      await updateConfigFile((raw: any) => {
+        if (raw.exits) delete raw.exits[name];
+        return raw;
+      });
+      deps.reloadRuntime();
+      return json(200, { ok: true, name });
+    } catch (e) { return json(500, { error: String(e).slice(0, 200) }); }
   }
 
   // ---- 出口：测速（出口 = mihomo listeners，自动扫；不再手动增删） ----
