@@ -13,7 +13,6 @@
  *   4. 写 worker-map.json（myrelay 用它把节点变成「虚拟出口」）
  *   5. 热重载 mihomo
  *
- * 对应脚本 scripts/gen-worker.py（历史上先有 python 版，这里是 TS 移植）。
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

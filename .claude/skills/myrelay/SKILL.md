@@ -97,7 +97,7 @@ sub-rules:
 myrelay 读 `worker-map.json`（`user → provider/name`）把它们变成「虚拟出口」，
 现有 `forceExit` / `pairHealth` / `test-instance` 直接复用。
 
-- 生成：`scripts/gen-worker.py`（幂等）或 `POST /api/mihomo/worker/sync`（TS 版，`src/worker-gen.ts`）
+- 生成：`POST /api/mihomo/worker/sync`（`src/worker-gen.ts`）或 CLI `mihomo worker sync`
 - **订阅刷新后要重跑**（节点名会变）
 - `worker-map.json` **不入库**（含节点名 + 密码）
 - 测额度：`POST /api/proxy-pool/test-instance {pool:"<订阅名>", instanceId:"<实例>"}`
