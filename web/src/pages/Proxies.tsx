@@ -273,12 +273,6 @@ export default function ProxiesPage() {
               >
                 <Network className="h-3.5 w-3.5" />{t('说明')}
               </button>
-              <button
-                onClick={() => { setShowSettings(true); loadMihomoCfg() }}
-                className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
-              >
-                <Settings className="h-3.5 w-3.5" />{t('高级')}
-              </button>
               {tab === 'exits' ? (
                 <>
                   <button
@@ -288,12 +282,7 @@ export default function ProxiesPage() {
                   >
                     <Zap className="h-3.5 w-3.5" />{busy === '__all-exits__' ? t('测速中…') : t('全部测速')}
                   </button>
-                  <button
-                    onClick={openExitCreate}
-                    className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
-                  >
-                    <Plus className="h-3.5 w-3.5" />{t('新建出口')}
-                  </button>
+
                 </>
               ) : null}
             </>
@@ -321,7 +310,7 @@ export default function ProxiesPage() {
         {tab === 'exits' && (
           !exitNames.length ? (
             <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
-              {t('还没有出口。点击「新建出口」创建，或在「高级」中批量导入 / mihomo 同步。')}
+              {t('还没有出口。出口来自 mihomo 的 listeners（config.yaml），检查 mihomo 是否在跑。')}
             </div>
           ) : (
             <>
@@ -367,15 +356,7 @@ export default function ProxiesPage() {
                             className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50" title={t('测试连接')}>
                             <Plug className="h-3.5 w-3.5" />{busy === name ? t('测速中…') : t('测速')}
                           </button>
-                          <button onClick={() => openExitEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700" title={t('编辑')}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button onClick={() => toggleExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
-                            {ex.isActive ? t('停用') : t('启用')}
-                          </button>
-                          <button onClick={() => removeExit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40" title={t('删除')}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+
                         </span>
                       </div>
                       {tr && (
@@ -567,144 +548,7 @@ sub-rules:
         </div>
       )}
 
-      {/* 出口弹窗 */}
-      {showExitForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowExitForm(false)}>
-          <div className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-100">{editingExit ? `${t('编辑出口')}：${editingExit}` : t('新建出口')}</h3>
-              <button onClick={() => setShowExitForm(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs text-gray-500">{t('出口名')}</label>
-                  <input value={exitName} onChange={e => setExitName(e.target.value)} disabled={!!editingExit}
-                    placeholder={t('如 香港03直连')} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500">{t('类型')}</label>
-                  <select value={exitType} onChange={e => setExitType(e.target.value)} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm">
-                    <option value="http">http</option>
-                    <option value="socks5">socks5</option>
-                    <option value="ech">ech</option>
-                    <option value="local">本机直连</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-gray-500">{t('连接串（1:1）')}</label>
-                <input value={exitUrl} onChange={e => setExitUrl(e.target.value)} placeholder="http://127.0.0.1:10002 或 socks5://user:pass@host:port"
-                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm" />
-              </div>
-              <label className="flex items-center gap-2 text-xs text-gray-400">
-                <input type="checkbox" checked={exitActive} onChange={e => setExitActive(e.target.checked)} className="accent-emerald-500" />{t('启用')}
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setShowExitForm(false)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
-              <button onClick={saveExit} disabled={busy === 'save-exit'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 高级设置弹窗 */}
-      {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowSettings(false)}>
-          <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-100">{t('高级功能')}</h3>
-              <button onClick={() => setShowSettings(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
-            </div>
-
-            {/* 批量导入出口 */}
-            <div className="mb-4 rounded-lg border border-gray-800 p-4">
-              <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-                <Upload className="h-4 w-4" />{t('批量导入出口')}<span className="text-xs font-normal text-gray-500">{t('每行一个，各自生成一个出口')}</span>
-              </div>
-              <div className="space-y-2">
-                <div className="flex gap-2">
-                  <input value={importPrefix} onChange={e => setImportPrefix(e.target.value)} placeholder={t('出口名前缀（如 机场A）')}
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm" />
-                  <select value={importScheme} onChange={e => setImportScheme(e.target.value)} className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm">
-                    <option value="http">http</option>
-                    <option value="socks5">socks5</option>
-                  </select>
-                </div>
-                <textarea value={importText} onChange={e => setImportText(e.target.value)} rows={4}
-                  placeholder={t('每行一个：\nhost:port:user:pass\nhost:port\nsocks5://host:port\n# 注释行忽略')}
-                  className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs" />
-                <button onClick={importExits} disabled={busy === 'import'}
-                  className="inline-flex items-center gap-1 rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50">
-                  <Upload className="h-3.5 w-3.5" />{busy === 'import' ? t('导入中…') : t('批量导入')}
-                </button>
-              </div>
-            </div>
-
-            {/* mihomo 同步 */}
-            <div className="rounded-lg border border-gray-800 p-4">
-              <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-300">
-                <ChevronDown className="h-4 w-4" />{t('mihomo 同步（listeners → 出口）')}
-                <button onClick={() => setShowMihomoHelp(!showMihomoHelp)} className="ml-auto text-xs text-gray-500 hover:text-gray-300">
-                  {showMihomoHelp ? t('收起教程') : t('怎么配置？')}
-                </button>
-              </div>
-              {showMihomoHelp && (
-                <div className="mb-4 rounded border border-gray-700 bg-gray-800/50 p-3 text-xs text-gray-400 space-y-2">
-                  <p>{t('myrelay 扫描 mihomo 配置里的 listeners 块，把每个 listener 导入为一个出口（1:1）。若填写「同步后注入池」，这些出口会一并加入该代理池。')}</p>
-                  <pre className="rounded bg-gray-900 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
-{t(`listeners:\n  - name: 香港节点\n    type: http\n    port: 7891\n    proxy: 香港节点名`)}
-                  </pre>
-                </div>
-              )}
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('来源模式')}</label>
-                  <select value={syncCfg.mode} onChange={e => setSyncCfg(c => ({ ...c, mode: e.target.value }))} className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs">
-                    <option value="file">{t('本地文件')}</option>
-                    <option value="url">HTTP URL</option>
-                  </select>
-                </div>
-                {syncCfg.mode === 'file' && (
-                  <div className="flex items-center gap-2">
-                    <label className="w-28 shrink-0 text-xs text-gray-400">{t('文件路径')}</label>
-                    <input value={syncCfg.path} onChange={e => setSyncCfg(c => ({ ...c, path: e.target.value }))} placeholder="/etc/mihomo/config.yaml"
-                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 font-mono text-xs" />
-                  </div>
-                )}
-                {syncCfg.mode === 'url' && (
-                  <div className="flex items-center gap-2">
-                    <label className="w-28 shrink-0 text-xs text-gray-400">URL</label>
-                    <input value={syncCfg.url} onChange={e => setSyncCfg(c => ({ ...c, url: e.target.value }))} placeholder="https://example.com/config.yaml"
-                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('出口主机')}</label>
-                  <input value={syncCfg.host} onChange={e => setSyncCfg(c => ({ ...c, host: e.target.value }))} placeholder="127.0.0.1"
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('出口名前缀')}</label>
-                  <input value={syncCfg.prefix} onChange={e => setSyncCfg(c => ({ ...c, prefix: e.target.value }))} placeholder={t('可选，如 家宽-')}
-                    className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <label className="w-28 shrink-0 text-xs text-gray-400">{t('同步后注入池')}</label>
-                  <select value={syncCfg.pool || ''} onChange={e => setSyncCfg(c => ({ ...c, pool: e.target.value }))} className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs">
-                    <option value="">{t('不注入')}</option>
-                    {poolNames.map(n => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                </div>
-                <button onClick={syncMihomo} disabled={busy === 'sync'} className="rounded bg-gray-800 px-3 py-1.5 text-xs hover:bg-gray-700 disabled:opacity-50">
-                  {busy === 'sync' ? t('同步中…') : t('同步')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

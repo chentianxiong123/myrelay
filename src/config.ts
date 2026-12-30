@@ -763,6 +763,61 @@ export function mergeWorkerMap(
   }
 }
 
+/**
+ * 解析 mihomo config.yaml 的 `listeners:` 块（行级，无 yaml 依赖）。
+ * 返回 [{ name, port, proxy }]，proxy = 该监听器固定的出站节点名。
+ */
+export function parseMihomoListeners(text: string): { name: string; port: number; proxy: string }[] {
+  const out: { name: string; port: number; proxy: string }[] = [];
+  const lines = text.split("\n");
+  let i = 0;
+  while (i < lines.length && lines[i].trim() !== "listeners:") i++;
+  if (i >= lines.length) return out;
+  i++;
+  const unq = (s: string) => (s.length >= 2 && ((s[0] === "'" && s[s.length - 1] === "'") || (s[0] === '"' && s[s.length - 1] === '"')) ? s.slice(1, -1) : s);
+  let cur: { name: string; port: number; proxy: string } | null = null;
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t) continue;
+    if (!/^\s/.test(line) && !t.startsWith("-") && /^[A-Za-z0-9_-]+:/.test(t)) {
+      if (cur) { out.push(cur); cur = null; }
+      break;
+    }
+    if (t.startsWith("- name:")) {
+      if (cur) out.push(cur);
+      cur = { name: unq(t.slice(7).trim()), port: 0, proxy: "" };
+    } else if (cur && t.startsWith("port:")) {
+      cur.port = parseInt(t.slice(5).trim(), 10) || 0;
+    } else if (cur && t.startsWith("proxy:")) {
+      cur.proxy = unq(t.slice(6).trim());
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/**
+ * 出口 = mihomo listeners（自动扫，不再手配）。
+ * 读 mihomo config.yaml 的 listeners 块，每个 listener 一个出口：
+ *   name = listener 名；url = http://<host>:<port>。
+ * worker listener（IN-USER）不是出口，跳过。
+ */
+export function mergeMihomoListeners(raw: any, exits: Record<string, ExitConfig>): void {
+  const s = raw?.mihomoSync ?? {};
+  const path = typeof s.path === "string" && s.path.trim() ? s.path.trim() : "/etc/mihomo/config.yaml";
+  const host = typeof s.host === "string" && s.host.trim() ? s.host.trim() : "127.0.0.1";
+  if (!existsSync(path)) return;
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch { return; }
+  for (const l of parseMihomoListeners(text)) {
+    if (!l.name || !l.port) continue;
+    if (l.name === "worker") continue;   // worker 端口是 IN-USER 入口，不是出口
+    if (exits[l.name]) continue;          // 已有（手写或 worker）不覆盖
+    exits[l.name] = { url: `http://${host}:${l.port}`, type: "http", isActive: true, noProxy: "" };
+  }
+}
+
 export function loadConfig(): AppConfig {
   const raw = loadJson<any>("config.json", {});
 
@@ -784,6 +839,7 @@ export function loadConfig(): AppConfig {
 
   const exitsWithWorker = normalizeExits(raw);
   const poolsWithWorker = normalizeProxyPools(raw.proxyPools);
+  mergeMihomoListeners(raw, exitsWithWorker);
   mergeWorkerMap(exitsWithWorker, poolsWithWorker);
 
   return {
