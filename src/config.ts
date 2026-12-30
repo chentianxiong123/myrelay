@@ -671,10 +671,12 @@ export function normalizeProxyPools(raw: any): Record<string, ProxyPoolConfig> {
   if (!raw || typeof raw !== "object") return out;
   for (const [name, v] of Object.entries(raw as Record<string, any>)) {
     if (!v || typeof v !== "object") continue;
-    if (!Array.isArray(v.exits)) continue;
-    const exits = [...new Set(
+    // 手写的禁用项可以只写 isActive:false（exits 由 worker-map 补全）
+    const hasExits = Array.isArray(v.exits);
+    if (!hasExits && v.isActive !== false) continue;
+    const exits = hasExits ? [...new Set(
       (v.exits as any[]).filter((x): x is string => typeof x === "string" && x.trim().length > 0).map(x => x.trim()),
-    )];
+    )] : [];
     const retry = Number(v.retryAttempts);
     out[name] = {
       exits,
@@ -757,7 +759,12 @@ export function mergeWorkerMap(
     (byProvider[n.provider] ??= []).push(key);
   }
   for (const [provider, names] of Object.entries(byProvider)) {
-    if (pools[provider]) continue;
+    if (pools[provider]) {
+      // 已存在的池（例如在 config.json 里手写了 isActive:false）不覆盖，
+      // 但 exits 为空时补全（否则列表里看不到成员）
+      if (!pools[provider].exits?.length) pools[provider].exits = names;
+      continue;
+    }
     pools[provider] = {
       exits: names,
       isActive: true,

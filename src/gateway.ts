@@ -262,6 +262,7 @@ export class Gateway {
     exits: Record<string, ExitConfig>,
     exclude?: Set<string>,
   ): string[] {
+    if (pool.isActive === false) return [];
     const out: string[] = [];
     for (const name of pool.exits ?? []) {
       if (exclude?.has(name)) continue;
