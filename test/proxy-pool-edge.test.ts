@@ -428,10 +428,14 @@ describe("egressProxyForInstance（面板探测用）", () => {
     const u = egressProxyForInstance(cfg, r, { id: "x", proxyPool: "p" });
     expect(u === "http://127.0.0.1:10001" || u === "http://127.0.0.1:10002").toBe(true);
   });
-  it("池内出口全冷却 → 空串（不回落直连）", () => {
+  it("池内出口全冷却 → null（拒绝直连）", () => {
     const g = new Gateway("sticky", 30000);
     g.exitFail("e1"); g.exitFail("e2");
-    expect(egressProxyForInstance(cfg, { gateway: g }, { id: "x", proxyPool: "p" })).toBe("");
+    expect(egressProxyForInstance(cfg, { gateway: g }, { id: "x", proxyPool: "p" })).toBeNull();
+  });
+  it("绑定的出口/池不存在 → null（拒绝直连）", () => {
+    expect(egressProxyForInstance(cfg, r, { id: "x", exit: "nope" })).toBeNull();
+    expect(egressProxyForInstance(cfg, r, { id: "x", proxyPool: "nope" })).toBeNull();
   });
   it("直连 / ECH / 旧 proxyPool 指向出口名", () => {
     expect(egressProxyForInstance(cfg, r, { id: "x" })).toBe("");

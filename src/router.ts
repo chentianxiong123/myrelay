@@ -189,10 +189,14 @@ export class Router {
   }
 
   /** 解析实例的出口绑定：单出口 / 池 / 直连（兼容旧配置的 proxyPool 指向出口名） */
-  private egressOf(inst: InstanceConfig): { kind: "direct" | "exit" | "pool"; exitName?: string; poolName?: string; proxy?: string; noProxy?: string } {
+  private egressOf(inst: InstanceConfig): { kind: "direct" | "exit" | "pool" | "missing"; exitName?: string; poolName?: string; proxy?: string; noProxy?: string } {
     const cfg = this.cfg;
     if (inst.exit) {
       const ex = cfg.exits[inst.exit];
+      if (!ex && inst.exit !== "ech" && inst.exit !== "ECH") {
+        // 绑定的出口已不存在：绝不回落直连（会泄真实 IP）
+        return { kind: "missing", exitName: inst.exit, noProxy: inst.noProxy };
+      }
       return { kind: "exit", exitName: inst.exit, proxy: this.exitProxyOf(inst.exit), noProxy: ex?.noProxy || inst.noProxy };
     }
     const name = inst.proxyPool;
@@ -202,6 +206,8 @@ export class Router {
         return { kind: "pool", poolName: name, noProxy: cfg.proxyPools[name].noProxy || inst.noProxy };
       }
       if (cfg.exits[name]) return { kind: "exit", exitName: name, proxy: this.exitProxyOf(name), noProxy: cfg.exits[name].noProxy || inst.noProxy };
+      // 绑定了池名，但池和出口都不存在：同样不能回落直连
+      return { kind: "pool", poolName: name, noProxy: inst.noProxy };
     }
     // 旧内联字段：proxies[] / proxy
     if (inst.proxies && inst.proxies.length) return { kind: "direct", proxy: inst.proxies[0], noProxy: inst.noProxy };
@@ -219,6 +225,29 @@ export class Router {
     }
     if (isLocalProxy(ex.url)) return "";
     return ex.url;
+  }
+
+  /** 无可用出口 / 出口缺失：返回 503，且不冷却实例（配置或池状态问题，不是上游失败） */
+  private noEgress(
+    status: number,
+    type: string,
+    msg: string,
+    resolved: Resolved,
+    inst: InstanceConfig,
+    opts?: { silent?: boolean; path?: string },
+    session?: string,
+    body?: Record<string, unknown>,
+  ): ChatResult {
+    const res: ChatResult = {
+      status,
+      body: new Response(JSON.stringify({ error: { message: msg, type } }), {
+        status, headers: { "content-type": "application/json" },
+      }).body,
+      headers: { "content-type": "application/json" },
+      errorText: msg,
+    };
+    if (!opts?.silent) logRequest(status, resolved.model, inst.id, 0, inst.template, session, msg, body, opts?.path);
+    return res;
   }
 
   private async callInstance(
@@ -243,21 +272,27 @@ export class Router {
     const egress = this.egressOf(inst);
     const forceExit = opts?.forceExit;
 
+    if (egress.kind === "missing") {
+      return this.noEgress(503, "exit_not_found", `exit ${egress.exitName ?? ""} not found for instance ${inst.id}`, resolved, inst, opts, session, body);
+    }
+    if (forceExit && !this.cfg.exits[forceExit] && forceExit !== "ech" && forceExit !== "ECH") {
+      return this.noEgress(503, "exit_not_found", `exit ${forceExit} not found for instance ${inst.id}`, resolved, inst, opts, session, body);
+    }
+
     // 绑池（或强制指定池内出口做内部测试）：在可用出口间挑选 + 传输失败同请求重试
     if (egress.kind === "pool" && egress.poolName) {
       const pool = this.cfg.proxyPools[egress.poolName];
-      if (pool) {
-        if (forceExit) {
-          const ex = this.cfg.exits[forceExit];
-          const proxy = this.exitProxyOf(forceExit);
-          const r = await this.callInstance(resolved, body, headers, {
-            apiKey, proxy, noProxy: pool.noProxy || ex?.noProxy || inst.noProxy,
-          });
-          r.exitName = forceExit;
-          return r;
-        }
-        return this.chatViaPool(resolved, egress.poolName, pool, body, headers, session, opts, apiKey, egress.noProxy);
+      if (!pool) return this.noEgress(503, "pool_not_found", `pool ${egress.poolName} not found for instance ${inst.id}`, resolved, inst, opts, session, body);
+      if (forceExit) {
+        const ex = this.cfg.exits[forceExit];
+        const proxy = this.exitProxyOf(forceExit);
+        const r = await this.callInstance(resolved, body, headers, {
+          apiKey, proxy, noProxy: pool.noProxy || ex?.noProxy || inst.noProxy,
+        });
+        r.exitName = forceExit;
+        return r;
       }
+      return this.chatViaPool(resolved, egress.poolName, pool, body, headers, session, opts, apiKey, egress.noProxy);
     }
 
     // 单出口 / 直连 / ECH
@@ -398,39 +433,33 @@ export class Router {
     const keys = inst.apiKeys ?? (inst.apiKey ? [inst.apiKey] : []);
     const apiKey = this.gateway.pickKey(inst.id, keys);
     const egress = this.egressOf(inst);
+    if (egress.kind === "missing") {
+      return this.noEgress(503, "exit_not_found", `exit ${egress.exitName ?? ""} not found for instance ${inst.id}`, resolved, inst, opts, session, body);
+    }
 
     if (egress.kind === "pool" && egress.poolName) {
       const pool = this.cfg.proxyPools[egress.poolName];
-      if (pool) {
-        const exitName = this.gateway.pickPoolExit(inst.id, egress.poolName, pool, this.cfg.exits);
-        if (!exitName) {
-          const msg = `pool ${egress.poolName} has no available exit for instance ${inst.id}`;
-          return {
-            status: 503,
-            body: new Response(JSON.stringify({ error: { message: msg, type: "pool_exhausted" } }), {
-              status: 503, headers: { "content-type": "application/json" },
-            }).body,
-            headers: { "content-type": "application/json" },
-            errorText: msg,
-          };
-        }
-        const proxy = this.exitProxyOf(exitName);
-        const result = await resolved.template.embed(resolved.model, body, {
-          ...inst, apiKey, proxy, noProxy: pool.noProxy || inst.noProxy,
-        });
-        const errText = result.status === 200 ? undefined : await extractErrorText(result);
-        logRequest(result.status, resolved.model, inst.id, 0, inst.template, session, errText, undefined, opts?.path);
-        if (result.status === 200) {
-          this.gateway.exitOk(exitName);
-          this.gateway.pairOk(inst.id, exitName);
-          this.gateway.ok(inst.id);
-        } else if (result.transport) {
-          this.gateway.exitFail(exitName);
-        } else {
-          this.gateway.pairFail(inst.id, exitName, result.status, this.cfg.instances, this.cfg.templates, errText, resolved.pinKey);
-        }
-        return result;
+      if (!pool) return this.noEgress(503, "pool_not_found", `pool ${egress.poolName} not found for instance ${inst.id}`, resolved, inst, opts, session, body);
+      const exitName = this.gateway.pickPoolExit(inst.id, egress.poolName, pool, this.cfg.exits);
+      if (!exitName) {
+        return this.noEgress(503, "pool_exhausted", `pool ${egress.poolName} has no available exit for instance ${inst.id}`, resolved, inst, opts, session, body);
       }
+      const proxy = this.exitProxyOf(exitName);
+      const result = await resolved.template.embed(resolved.model, body, {
+        ...inst, apiKey, proxy, noProxy: pool.noProxy || inst.noProxy,
+      });
+      const errText = result.status === 200 ? undefined : await extractErrorText(result);
+      logRequest(result.status, resolved.model, inst.id, 0, inst.template, session, errText, undefined, opts?.path);
+      if (result.status === 200) {
+        this.gateway.exitOk(exitName);
+        this.gateway.pairOk(inst.id, exitName);
+        this.gateway.ok(inst.id);
+      } else if (result.transport) {
+        this.gateway.exitFail(exitName);
+      } else {
+        this.gateway.pairFail(inst.id, exitName, result.status, this.cfg.instances, this.cfg.templates, errText, resolved.pinKey);
+      }
+      return result;
     }
 
     const proxy = egress.proxy ?? "";

@@ -57,19 +57,32 @@ export function countDistinctModels(models: { id: string; owned_by: string }[]):
   return seen.size;
 }
 
-/** 为实例解析一个当前可用的出站 proxy 字符串（用于显示/探测场景；真实请求走 router） */
-export function egressProxyForInstance(cfg: AppConfig, router: any, inst: any): string {
-  const pickUrl = (ex: any) => (ex && ex.isActive !== false && !isLocalProxy(ex.url) ? ex.url : "");
-  if (inst.exit && cfg.exits?.[inst.exit]) return pickUrl(cfg.exits[inst.exit]);
+/** 为实例解析一个当前可用的出站 proxy 字符串（用于显示/探测场景；真实请求走 router）。
+ *  返回 null = 绑定了出口/池但解析不出（出口已删 / 池已耗尽 / 池名不存在）→ 调用方必须报错，
+ *  **不能**当成空串去直连（会泄真实 IP）。 */
+export function egressProxyForInstance(cfg: AppConfig, router: any, inst: any): string | null {
+  const pickUrl = (ex: any): string | null => {
+    if (!ex) return null;
+    if (ex.isActive === false) return null;
+    if (isLocalProxy(ex.url)) return ""; // 显式本机/直连
+    return ex.url;
+  };
+  if (inst.exit) {
+    const ex = cfg.exits?.[inst.exit];
+    if (!ex) return inst.exit === "ech" || inst.exit === "ECH" ? "ECH" : null;
+    return pickUrl(ex);
+  }
   const n = inst.proxyPool;
   if (n && n !== "__none__") {
     if (cfg.proxyPools?.[n] && !cfg.exits?.[n]) {
       const pool = cfg.proxyPools[n];
       const name = router?.gateway?.pickPoolExit?.(inst.id, n, pool, cfg.exits ?? {});
-      return name ? pickUrl(cfg.exits?.[name]) : "";
+      if (!name) return null;
+      return pickUrl(cfg.exits?.[name]);
     }
     if (cfg.exits?.[n]) return pickUrl(cfg.exits[n]);
     if (n === "ech") return "ECH";
+    return null;
   }
   if (inst.proxies?.length) return inst.proxies[0];
   if (inst.proxy) return inst.proxy;
@@ -976,7 +989,9 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         exit: deps.cfg().exits?.[e] ? e : undefined,
         proxyPool: deps.cfg().proxyPools?.[e] ? e : undefined,
       };
-      proxyUrl = egressProxyForInstance(deps.cfg(), deps.router(), instForPick) || undefined;
+      const resolvedProxy = egressProxyForInstance(deps.cfg(), deps.router(), instForPick);
+      if (resolvedProxy === null) return json(400, { error: `egress unavailable for instance ${inst.id}: ${e}` });
+      proxyUrl = resolvedProxy || undefined;
     }
     const ipFamily = body.ipFamily === "ipv4" || body.ipFamily === "ipv6" ? body.ipFamily : "auto";
     return json(200, await probeUpstream(tpl, probeInst, proxyUrl, { ipFamily }));
@@ -1006,7 +1021,14 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
           return;
         }
         // 出口：单出口 / 池内挑一个可用出口 / 内联代理串；空 = 直连
-        const proxyUrl = egressProxyForInstance(deps.cfg(), deps.router(), inst) || undefined;
+        const resolvedProxy = egressProxyForInstance(deps.cfg(), deps.router(), inst);
+        if (resolvedProxy === null) {
+          const r = { ok: false, url: "", error: "出口不可用（出口已删 / 池已耗尽 / 池名不存在），已拒绝直连" };
+          results[inst.id] = r;
+          onResult?.(inst.id, r);
+          return;
+        }
+        const proxyUrl = resolvedProxy || undefined;
         await sleep(200 + Math.floor(Math.random() * 1300));
         const r = await probeUpstream(tpl, inst, proxyUrl);
         // 批量只要「通不通 + 模型数 + 耗时」，不带完整模型清单（响应体小得多）
