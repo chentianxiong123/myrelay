@@ -101,13 +101,7 @@ export default function ProxiesPage() {
     const pb = Number((exits[b].url.match(/:(\d+)\/?$/) ?? [])[1] ?? 0)
     return pa - pb || a.localeCompare(b)
   }), [exits])
-  const poolNames = useMemo(() => Object.keys(pools).sort((a, b) => {
-    if (a === '全部出口') return -1
-    if (b === '全部出口') return 1
-    return a.localeCompare(b)
-  }), [pools])
-  const workerPoolNames = useMemo(() => poolNames.filter(n => pools[n].worker), [pools, poolNames])
-  const plainPoolNames = useMemo(() => poolNames.filter(n => !pools[n].worker), [pools, poolNames])
+  const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
   // ---------- 出口操作 ----------
   const openExitCreate = () => {
     setEditingExit(null); setExitName(''); setExitUrl(''); setExitType('http'); setExitActive(true); setShowExitForm(true)
@@ -301,14 +295,7 @@ export default function ProxiesPage() {
                     <Plus className="h-3.5 w-3.5" />{t('新建出口')}
                   </button>
                 </>
-              ) : (
-                <button
-                  onClick={openPoolCreate}
-                  className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500"
-                >
-                  <Plus className="h-3.5 w-3.5" />{t('新建代理池')}
-                </button>
-              )}
+              ) : null}
             </>
           }
         />
@@ -411,150 +398,72 @@ export default function ProxiesPage() {
           )
         )}
 
-        {/* ========== 代理池页（轮换 + 连通性） ========== */}
+        {/* ========== 池页（mihomo 订阅 / 组） ========== */}
         {tab === 'pools' && (
           !poolNames.length ? (
             <div className="rounded-lg border border-dashed border-gray-800 p-8 text-center text-sm text-gray-500">
-              {t('还没有代理池。点击「新建代理池」，再从出口列表里批量注入出口。')}
+              {t('还没有池。池来自 mihomo 订阅（proxy-provider）。')}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {poolNames.map(name => {
                 const p = pools[name]
-                const conn = poolConn[name]
                 const inst = poolInst[name]
                 const boundInsts = instances.filter(i => i.proxyPool === name)
-                const connOk = conn ? Object.values(conn).filter(r => r.ok).length : null
-                /** 连通可用数：启用 + 未被连通性冷却 */
-                const availCount = p.members.filter(m => m.isActive && !(m.health && m.health.cooldownLeftMs > 0)).length
                 return (
                   <div key={name} className="rounded-lg border border-gray-800 bg-gray-900/60">
                     <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${p.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
                       <span className="font-medium text-gray-100">{name}</span>
-                      {p.worker && (
-                        <span
-                          title={t('mihomo 订阅级池：每个节点是一个 IN-USER 用户名，走 1 个 worker 端口')}
-                          className="rounded bg-sky-900/40 px-1.5 py-0.5 text-[10px] text-sky-300"
-                        >{t('mihomo 订阅')}</span>
-                      )}
-                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.strategy}</span>
-                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{t('重试')} {p.retryAttempts}</span>
-                      <span className="text-xs text-gray-500">{p.bound}{t('个实例使用中')}</span>
-                      {connOk !== null && <span className="text-xs text-emerald-400">{t('连通')} {connOk}/{p.exits.length}</span>}
-                      <span className="ml-auto flex flex-wrap items-center gap-1.5">
-                        {!p.worker && (
-                        <button
-                          onClick={() => testPoolConnectivity(name)}
-                          disabled={busy !== null}
-                          className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-50"
-                          title={t('测连通性（筛掉死出口）')}
-                        >
-                          <Network className="h-3.5 w-3.5" />
-                          {busy === `conn:${name}` && progress ? `${progress.done}/${progress.total}` : t('测连通性')}
-                        </button>
-                        )}
-                        {!p.worker && (
-                        <button onClick={() => openInject(name)} className="inline-flex items-center gap-1 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
-                          <Upload className="h-3.5 w-3.5" />{t('注入出口')}
-                        </button>
-                        )}
-                        {!p.worker && (
-                        <button onClick={() => openPoolEdit(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        )}
-                        {!p.worker && (
-                        <button onClick={() => removePool(name)} className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-red-900/40">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                        )}
-                      </span>
+                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] text-gray-400">{p.exits.length} {t('节点')}</span>
+                      <span className="text-xs text-gray-500">{p.strategy} · {t('重试')} {p.retryAttempts}</span>
+                      {p.bound > 0 && <span className="text-xs text-gray-500">{p.bound} {t('个实例使用中')}</span>}
                     </div>
 
-                    {/* 连通可用数（worker 池是 IN-USER 节点，没有连通性筛选，只报节点数） */}
-                    <div className="flex flex-wrap items-baseline gap-2 border-t border-gray-800/60 px-4 py-2">
-                      {p.worker ? (
-                        <>
-                          <span className="font-mono text-lg text-emerald-300">{p.exits.length}</span>
-                          <span className="text-xs text-gray-500">{t('个节点')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="font-mono text-lg text-emerald-300">{availCount}</span>
-                          <span className="text-xs text-gray-500">/ {p.exits.length} {t('连通')}</span>
-                        </>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
+                      <span className="text-gray-500">{t('测额度')}：</span>
+                      <select
+                        value={workerTestInst[name] ?? ''}
+                        onChange={e => setWorkerTestInst(s => ({ ...s, [name]: e.target.value }))}
+                        className="rounded border border-gray-700 bg-gray-800 px-1.5 py-1 text-xs"
+                      >
+                        <option value="">{t('选实例')}</option>
+                        {instances.map(i => <option key={i.id} value={i.id}>{i.name || i.id}</option>)}
+                      </select>
+                      <button
+                        onClick={() => { const id = workerTestInst[name]; if (id) testPoolInstance(name, id) }}
+                        disabled={busy !== null || !workerTestInst[name]}
+                        className="rounded border border-emerald-800/60 bg-emerald-950/30 px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
+                      >
+                        {busy === `inst:${name}` && inst && progress
+                          ? `${progress.done}/${progress.total}`
+                          : t('测额度')}
+                      </button>
+                      {busy === `inst:${name}` && (
+                        <button onClick={() => abortRef.current?.abort()} className="text-red-400 hover:text-red-300">{t('停止')}</button>
                       )}
                     </div>
 
-                    {/* 内部测试：绑池实例 × 池内出口（额度筛） */}
-                    {(boundInsts.length > 0 || p.worker) && (
-                      <div className="flex flex-wrap items-center gap-2 border-t border-gray-800/60 px-4 py-2 text-xs">
-                        <span className="text-gray-500">{t('额度测试')}：</span>
-                        {p.worker && (
-                          <>
-                            <select
-                              value={workerTestInst[name] ?? ''}
-                              onChange={e => setWorkerTestInst(s => ({ ...s, [name]: e.target.value }))}
-                              className="rounded border border-gray-700 bg-gray-800 px-1.5 py-1 text-xs"
-                            >
-                              <option value="">{t('选实例')}</option>
-                              {instances.map(i => <option key={i.id} value={i.id}>{i.name || i.id}</option>)}
-                            </select>
-                            <button
-                              onClick={() => { const id = workerTestInst[name]; if (id) testPoolInstance(name, id) }}
-                              disabled={busy !== null || !workerTestInst[name]}
-                              className="rounded border border-emerald-800/60 bg-emerald-950/30 px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
-                            >
-                              {t('测额度')}
-                            </button>
-                          </>
-                        )}
-                        {boundInsts.map(bi => (
-                          <button
-                            key={bi.id}
-                            onClick={() => testPoolInstance(name, bi.id)}
-                            disabled={busy !== null}
-                            className="rounded border border-emerald-800/60 bg-emerald-950/30 px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
-                            title={t('用这个实例的身份对池内每个出口跑真实测试，筛掉额度耗尽的出口')}
-                          >
-                            {busy === `inst:${name}` && inst?.instanceId === bi.id && progress
-                              ? `${bi.name || bi.id} ${progress.done}/${progress.total}`
-                              : t('测额度')} {bi.name || bi.id}
-                          </button>
-                        ))}
-                        {busy === `conn:${name}` && (
-                          <button onClick={() => abortRef.current?.abort()} className="text-red-400 hover:text-red-300">{t('停止')}</button>
-                        )}
+                    <details className="border-t border-gray-800/60 px-4 py-2">
+                      <summary className="cursor-pointer text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</summary>
+                      <div className="mt-2 max-h-80 space-y-1 overflow-y-auto">
+                        {(p.members ?? []).slice(0, 200).map(m => {
+                          const ir = inst?.results?.[m.name]
+                          return (
+                            <div key={m.name} className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className={`h-1.5 w-1.5 rounded-full ${m.isActive ? 'bg-emerald-400' : 'bg-gray-600'}`} />
+                              <span className="text-gray-300">{m.name}</span>
+                              {ir && (ir.ok
+                                ? <span className="text-emerald-400">{t('可用')}{ir.elapsedMs ? ` ${ir.elapsedMs}ms` : ''}</span>
+                                : <span className="text-red-400">{t('不可用')} {ir.status ?? ''}</span>)}
+                            </div>
+                          )
+                        })}
                       </div>
-                    )}
-
-                    {/* 成员列表：连通性 */}
-                    {p.exits.length > 0 && (
-                      <details className="border-t border-gray-800/60 px-4 py-2">
-                        <summary className="cursor-pointer text-xs text-gray-500">{t('成员出口')}（{p.exits.length}）</summary>
-                        <div className="mt-2 max-h-80 space-y-1 overflow-y-auto">
-                          {(p.worker ? p.members.slice(0, 200) : p.members).map(m => {
-                            const cr = conn?.[m.name]
-                            const ir = inst?.results?.[m.name]
-                            const down = m.health && m.health.cooldownLeftMs > 0
-                            return (
-                              <div key={m.name} className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className={`h-1.5 w-1.5 rounded-full ${down ? 'bg-red-400' : 'bg-emerald-400'}`} />
-                                <span className="text-gray-300">{m.name}</span>
-                                {m.meta?.ip && <span className="font-mono text-gray-500">{m.meta.ip}</span>}
-                                {down && <span className="text-red-400">{t('不通')} {Math.ceil(m.health!.cooldownLeftMs / 1000)}s</span>}
-                                {cr && (cr.ok ? <span className="text-emerald-400">{t('连通')} {cr.latencyMs}ms</span> : <span className="text-red-400">{t('不通')}</span>)}
-                                {ir && (ir.ok ? <span className="text-emerald-400">{t('可用')}{ir.elapsedMs ? ` ${ir.elapsedMs}ms` : ''}</span> : <span className="text-red-400">{t('不可用')} {ir.status ?? ''}</span>)}
-                              </div>
-                            )
-                          })}
-                        </div>
-                        {p.worker && p.members.length > 200 && (
-                          <div className="mt-1 text-[11px] text-gray-600">{t('只显示前 200 / 共')} {p.members.length}</div>
-                        )}
-                      </details>
-                    )}
+                      {p.exits.length > 200 && (
+                        <div className="mt-1 text-[11px] text-gray-600">{t('只显示前 200 / 共')} {p.exits.length}</div>
+                      )}
+                    </details>
                   </div>
                 )
               })}
@@ -695,111 +604,6 @@ sub-rules:
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setShowExitForm(false)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
               <button onClick={saveExit} disabled={busy === 'save-exit'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 代理池弹窗 */}
-      {showPoolForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowPoolForm(false)}>
-          <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-100">{editingPool ? `${t('编辑代理池')}：${editingPool}` : t('新建代理池')}</h3>
-              <button onClick={() => setShowPoolForm(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="text-xs text-gray-500">{t('池名')}</label>
-                  <input value={poolName} onChange={e => setPoolName(e.target.value)} disabled={!!editingPool}
-                    placeholder={t('如 海外池')} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500">{t('选出口策略')}</label>
-                  <select value={poolStrategy} onChange={e => setPoolStrategy(e.target.value)} className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm">
-                    <option value="random">{t('随机')}</option>
-                    <option value="round-robin">{t('轮询')}</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs text-gray-500">{t('传输失败重试次数')}</label>
-                  <input value={poolRetry} onChange={e => setPoolRetry(e.target.value)} type="number" min={0} max={5}
-                    className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-2 text-sm" />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-gray-500">{t('池内出口（可多选；也可保存后批量注入）')}</label>
-                {exitNames.length === 0 ? (
-                  <div className="mt-1 text-xs text-gray-500">{t('还没有出口，请先在「出口列表」新建。')}</div>
-                ) : (
-                  <div className="mt-1 max-h-64 space-y-1 overflow-y-auto rounded border border-gray-800 bg-gray-950/40 p-2">
-                    {exitNames.map(n => (
-                      <label key={n} className="flex items-center gap-2 py-0.5 text-xs text-gray-300">
-                        <input type="checkbox" checked={poolExits.includes(n)}
-                          onChange={e => setPoolExits(list => e.target.checked ? [...new Set([...list, n])] : list.filter(x => x !== n))}
-                          className="accent-emerald-500" />
-                        <span>{n}</span>
-                        <span className="truncate font-mono text-gray-600">{exits[n]?.url}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <label className="flex items-center gap-2 text-xs text-gray-400">
-                <input type="checkbox" checked={poolActive} onChange={e => setPoolActive(e.target.checked)} className="accent-emerald-500" />{t('启用')}
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setShowPoolForm(false)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
-              <button onClick={savePool} disabled={busy === 'save-pool'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('保存')}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 注入出口弹窗 */}
-      {injectPool && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setInjectPool(null)}>
-          <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-100">{t('注入出口到')}「{injectPool}」</h3>
-              <button onClick={() => setInjectPool(null)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs text-gray-500">{t('从已有出口里选')}</label>
-                <div className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded border border-gray-800 bg-gray-950/40 p-2">
-                  {exitNames.filter(n => !(pools[injectPool]?.exits ?? []).includes(n)).map(n => (
-                    <label key={n} className="flex items-center gap-2 py-0.5 text-xs text-gray-300">
-                      <input type="checkbox" checked={injectPicked.includes(n)}
-                        onChange={e => setInjectPicked(list => e.target.checked ? [...list, n] : list.filter(x => x !== n))}
-                        className="accent-emerald-500" />
-                      <span>{n}</span>
-                      <span className="truncate font-mono text-gray-600">{exits[n]?.url}</span>
-                    </label>
-                  ))}
-                  {exitNames.filter(n => !(pools[injectPool]?.exits ?? []).includes(n)).length === 0 && (
-                    <div className="text-xs text-gray-500">{t('没有可加入的现有出口')}</div>
-                  )}
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-gray-500">{t('或粘贴 URL 批量创建并注入')}</label>
-                  <select value={injectScheme} onChange={e => setInjectScheme(e.target.value)} className="rounded border border-gray-700 bg-gray-800 px-2 py-0.5 text-xs">
-                    <option value="http">http</option>
-                    <option value="socks5">socks5</option>
-                  </select>
-                </div>
-                <textarea value={injectUrls} onChange={e => setInjectUrls(e.target.value)} rows={5}
-                  placeholder={t('每行一个：host:port:user:pass 或 http://host:port')}
-                  className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-2 py-2 font-mono text-xs" />
-              </div>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setInjectPool(null)} className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800">{t('取消')}</button>
-              <button onClick={doInject} disabled={busy === 'inject'} className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500 disabled:opacity-50">{t('注入')}</button>
             </div>
           </div>
         </div>
