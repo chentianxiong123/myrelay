@@ -29,6 +29,7 @@ description: 运维 myrelay 服务。当需要查看 / 重启 / 备份 / 修改�
 | `pools add <name> <type> <addr>` / `pools remove <name>` | 加 / 删代理池 |
 | `mihomo status` | mihomo 控制面：订阅 / worker listener / 内存 |
 | `mihomo nodes [订阅]` | mihomo 节点列表（只读，存活节点） |
+| `mihomo worker [sync]` | worker 状态 / 重新生成（订阅刷新后跑） |
 | `quota <pool> <instance>` | 测额度：用实例身份对池内每个节点发真实请求（**会消耗上游额度**） |
 | `templates list` | 模板列表 |
 | `config validate` | 校验 config.json |
@@ -56,6 +57,8 @@ description: 运维 myrelay 服务。当需要查看 / 重启 / 备份 / 修改�
 | `GET /api/mihomo/nodes?provider=&alive=&q=&maxDelay=` | 节点列表 + 连通性 |
 | `POST /api/mihomo/healthcheck` | 触发订阅全量健康检查 |
 | `POST /api/mihomo/reload` | 热重载 mihomo 配置 |
+| `GET /api/mihomo/worker` | worker 状态（端口 / 用户数 / 订阅） |
+| `POST /api/mihomo/worker/sync` | 重新生成 worker 配置（写 config + worker-map + reload） |
 | `POST /api/proxy-pool/test-instance` | 测额度（实例 × 池内出口） |
 
 ## 出口 / 池 / 额度（核心模型）
@@ -94,7 +97,7 @@ sub-rules:
 myrelay 读 `worker-map.json`（`user → provider/name`）把它们变成「虚拟出口」，
 现有 `forceExit` / `pairHealth` / `test-instance` 直接复用。
 
-- 生成：`/root/gen-worker.py`（幂等）→ 写 mihomo config + `/opt/myrelay/worker-map.json`
+- 生成：`scripts/gen-worker.py`（幂等）或 `POST /api/mihomo/worker/sync`（TS 版，`src/worker-gen.ts`）
 - **订阅刷新后要重跑**（节点名会变）
 - `worker-map.json` **不入库**（含节点名 + 密码）
 - 测额度：`POST /api/proxy-pool/test-instance {pool:"<订阅名>", instanceId:"<实例>"}`

@@ -108,6 +108,7 @@ function usage() {
   pools add <name> <type> <addr>  加池（type: http/socks5/本机）
   pools remove <name>             删池
   mihomo status                    mihomo 控制面：订阅 / worker / 内存
+  mihomo worker [sync]             worker 状态 / 重新生成（订阅刷新后跑）
   mihomo nodes [订阅]              mihomo 节点列表（只读）
   quota <pool> <instance>          测额度：用实例身份对池内每个节点发真实请求
   templates list                  模板列表
@@ -290,6 +291,21 @@ async function cmdMihomo(args: string[]) {
       console.log(`\nworker listener: 127.0.0.1:${wm.port} | 用户 ${wm.nodes?.length ?? 0} 个`);
       console.log("worker 池:", Object.entries(byProv).map(([k, v]) => `${k}(${v})`).join(" "));
     } catch { /* 没有 worker-map 就跳过 */ }
+    return;
+  }
+  if (sub === "worker") {
+    const [action] = args.slice(1);
+    if (action === "sync") {
+      const r = await api<any>("/api/mihomo/worker/sync", "POST", {});
+      console.log(`worker 已同步：${r.nodes} 节点 / ${r.groups} 组 / ${r.users} 用户 / ${r.rules} 规则`);
+      console.log(`端口 ${r.port} · config ${r.configPath} · map ${r.mapPath}`);
+      return;
+    }
+    const r = await api<any>("/api/mihomo/worker");
+    console.log(`worker 端口 ${r.port ?? "?"} | 用户 ${r.users} 个`);
+    console.log("订阅:", Object.entries(r.providers ?? {}).map(([k, v]) => `${k}(${v})`).join(" "));
+    console.log("更新:", r.updatedAt ? new Date(r.updatedAt).toISOString() : "—");
+    console.log("map:", r.mapPath);
     return;
   }
   if (sub === "nodes") {

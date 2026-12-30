@@ -77,6 +77,7 @@ export default function ProxiesPage() {
   // 高级设置（mihomo 同步 + 批量导入）
   const [showSettings, setShowSettings] = useState(false)
   const [showMihomoHelp, setShowMihomoHelp] = useState(false)
+  const [showDocs, setShowDocs] = useState(false)
   const [syncCfg, setSyncCfg] = useState<Record<string, any>>({ mode: 'file', path: '/etc/mihomo/config.yaml', url: '', controller: '127.0.0.1:9090', secret: '', host: '127.0.0.1', prefix: '', overwrite: false, pool: '' })
   const [importPrefix, setImportPrefix] = useState('')
   const [importText, setImportText] = useState('')
@@ -271,6 +272,13 @@ export default function ProxiesPage() {
           title={t('代理')}
           actions={
             <>
+              <button
+                onClick={() => setShowDocs(true)}
+                className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
+                title={t('出口 / 池 / 额度的说明')}
+              >
+                <Network className="h-3.5 w-3.5" />{t('说明')}
+              </button>
               <button
                 onClick={() => { setShowSettings(true); loadMihomoCfg() }}
                 className="inline-flex items-center gap-1.5 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
@@ -555,6 +563,100 @@ export default function ProxiesPage() {
         )}
 
       </div>
+
+      {/* 说明：出口 / 池 / 额度 三层模型 */}
+      {showDocs && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowDocs(false)}>
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-100">{t('代理：出口 / 池 / 额度 说明')}</h3>
+              <button onClick={() => setShowDocs(false)} className="text-gray-500 hover:text-gray-300"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-4 text-xs leading-relaxed text-gray-400">
+              <section>
+                <h4 className="mb-1 font-semibold text-gray-200">{t('一、三层模型')}</h4>
+                <table className="w-full border-collapse text-left">
+                  <thead className="text-gray-500">
+                    <tr><th className="border-b border-gray-800 py-1 pr-2">{t('层')}</th><th className="border-b border-gray-800 py-1 pr-2">{t('归谁')}</th><th className="border-b border-gray-800 py-1">{t('是什么')}</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td className="border-b border-gray-800 py-1 pr-2 text-gray-300">{t('出口')}</td><td className="border-b border-gray-800 py-1 pr-2">mihomo</td><td className="border-b border-gray-800 py-1">{t('listeners 端口级：1 个端口 = 1 个固定节点 = 稳定 IP')}</td></tr>
+                    <tr><td className="border-b border-gray-800 py-1 pr-2 text-gray-300">{t('池')}</td><td className="border-b border-gray-800 py-1 pr-2">mihomo 订阅/组</td><td className="border-b border-gray-800 py-1">{t('proxy-provider（订阅）或 proxy-group（组）—— 一堆节点')}</td></tr>
+                    <tr><td className="py-1 pr-2 text-gray-300">{t('额度')}</td><td className="py-1 pr-2">myrelay</td><td className="py-1">{t('pairHealth（实例 × 出口）内部管理，不侵入 mihomo')}</td></tr>
+                  </tbody>
+                </table>
+              </section>
+
+              <section>
+                <h4 className="mb-1 font-semibold text-gray-200">{t('二、怎么绑定 mihomo')}</h4>
+                <p>{t('「高级」里填：controller 地址（默认 127.0.0.1:9090）+ secret（mihomo 的 external-controller secret）；出口 = 扫 config.yaml 的 listeners 块。')}</p>
+                <pre className="mt-1 rounded bg-gray-950 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{t(`# mihomo 配置（/etc/mihomo/config.yaml）
+external-controller: 127.0.0.1:9090
+secret: "你的secret"
+
+listeners:
+  - name: 香港01直连
+    type: http
+    port: 10000
+    proxy: 香港01直连`)}
+                </pre>
+              </section>
+
+              <section>
+                <h4 className="mb-1 font-semibold text-gray-200">{t('三、按节点发请求（IN-USER worker）')}</h4>
+                <p>{t('mihomo 的出口只能按端口指定（1 端口 = 1 节点）。节点几千个时端口会爆。解法：1 个 worker listener + N 个用户名 + IN-USER 规则 —— 连接 http://uN:pass@127.0.0.1:10030 就等于走第 N 个节点。')}</p>
+                <pre className="mt-1 rounded bg-gray-950 p-2 font-mono text-[10px] text-gray-300 overflow-x-auto">
+{t(`listeners:
+  - name: worker
+    type: http
+    port: 10030
+    listen: 127.0.0.1
+    rule: worker
+    users: [{ username: u1, password: pass }, ...]
+sub-rules:
+  worker:
+    - IN-USER,u1,w1
+    - IN-USER,u2,w2
+    - MATCH,DIRECT`)}
+                </pre>
+                <p className="mt-1">{t('myrelay 读 worker-map.json（user → provider/name）把节点变成「虚拟出口」，测额度/冷却逻辑直接复用。')}</p>
+                <button
+                  onClick={async () => {
+                    setBusy('worker-sync')
+                    try {
+                      const r = await api.mihomoWorkerSync({})
+                      setMsg(`worker 已同步：${r.nodes} 节点 / ${r.users} 用户`)
+                    } catch (e: any) { setMsg(`worker 同步失败：${e.message}`) }
+                    finally { setBusy(null) }
+                  }}
+                  disabled={busy !== null}
+                  className="mt-2 rounded bg-sky-800 px-2 py-1 text-sky-200 hover:bg-sky-700 disabled:opacity-50"
+                >
+                  {busy === 'worker-sync' ? t('同步中…') : t('重新生成 worker 配置（订阅刷新后跑）')}
+                </button>
+              </section>
+
+              <section>
+                <h4 className="mb-1 font-semibold text-gray-200">{t('四、测额度')}</h4>
+                <p>{t('在「代理池」页：选一个池 → 选实例 → 点「测额度」。会用该实例身份对池内每个出口发一次真实请求（200 = 有额度 / 429 = 额度耗尽），结果写 pairHealth 冷却，选路自动避开。')}</p>
+                <p className="mt-1 text-amber-400">{t('注意：测额度 = 真实请求，会消耗上游额度。2767 节点全量测约 30 分钟（并发 3）。')}</p>
+              </section>
+
+              <section>
+                <h4 className="mb-1 font-semibold text-gray-200">{t('五、常见坑')}</h4>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>{t('IN-USER 规则要 mode: rule（global 模式不走 rules）')}</li>
+                  <li>{t('listeners[].users 是每个 listener 自己的用户名表（不是全局 authentication）')}</li>
+                  <li>{t('规则目标必须是顶层 proxy 或 proxy-group（订阅里的节点名不在顶层表里）')}</li>
+                  <li>{t('节点名跨订阅会重复（NoMoreWalls 与 ermaozi 有 189 个同名）→ 出口名用 provider/name')}</li>
+                  <li>{t('订阅刷新后节点名会变 → 要重跑 worker 生成')}</li>
+                </ul>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 出口弹窗 */}
       {showExitForm && (
