@@ -102,34 +102,6 @@ export default function ProxiesPage() {
     return pa - pb || a.localeCompare(b)
   }), [exits])
   const poolNames = useMemo(() => Object.keys(pools).sort(), [pools])
-  // ---------- 出口操作 ----------
-  const openExitCreate = () => {
-    setEditingExit(null); setExitName(''); setExitUrl(''); setExitType('http'); setExitActive(true); setShowExitForm(true)
-  }
-  const openExitEdit = (name: string) => {
-    const ex = exits[name]
-    setEditingExit(name); setExitName(name); setExitUrl(ex.url); setExitType(ex.type === 'socks5' ? 'socks5' : ex.type === 'ech' ? 'ech' : ex.type === 'local' ? 'local' : 'http'); setExitActive(ex.isActive); setShowExitForm(true)
-  }
-  const saveExit = async () => {
-    if (!exitName.trim() || !exitUrl.trim()) { setMsg('出口名和连接串不能为空'); return }
-    setBusy('save-exit'); setMsg('')
-    try {
-      await api.saveExit(editingExit ?? exitName.trim(), { url: exitUrl.trim(), type: exitType, isActive: exitActive })
-      setShowExitForm(false); setMsg(editingExit ? '已保存出口' : '已创建出口'); await loadAll()
-    } catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const toggleExit = async (name: string) => {
-    const ex = exits[name]
-    setBusy(name)
-    try { await api.saveExit(name, { url: ex.url, type: ex.type, isActive: !ex.isActive }); await loadAll() }
-    catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const removeExit = async (name: string) => {
-    if (!confirm(`删除出口 "${name}"？`)) return
-    setBusy(name)
-    try { await api.deleteExit(name); setMsg('已删除出口'); await loadAll() }
-    catch (e: any) { setMsg(`删除失败：${e.message}`) } finally { setBusy(null) }
-  }
   const testExit = async (name: string) => {
     setBusy(name)
     try {
@@ -147,71 +119,6 @@ export default function ProxiesPage() {
         catch (e: any) { setExitTest(t0 => ({ ...t0, [n]: { ok: false, error: e.message } })) }
       }
     } finally { setBusy(null) }
-  }
-
-  // ---------- 池操作 ----------
-  const openPoolCreate = () => {
-    setEditingPool(null); setPoolName(''); setPoolExits([]); setPoolStrategy('random'); setPoolRetry('1'); setPoolActive(true); setShowPoolForm(true)
-  }
-  const openPoolEdit = (name: string) => {
-    const p = pools[name]
-    setEditingPool(name); setPoolName(name); setPoolExits(p.exits ?? []); setPoolStrategy(p.strategy ?? 'random'); setPoolRetry(String(p.retryAttempts ?? 1)); setPoolActive(p.isActive); setShowPoolForm(true)
-  }
-  const savePool = async () => {
-    if (!poolName.trim()) { setMsg('池名不能为空'); return }
-    setBusy('save-pool'); setMsg('')
-    try {
-      await api.saveProxyPool(editingPool ?? poolName.trim(), {
-        exits: poolExits, strategy: poolStrategy,
-        retryAttempts: Number(poolRetry) || 0, isActive: poolActive,
-      })
-      setShowPoolForm(false); setMsg(editingPool ? '已保存代理池' : '已创建代理池'); await loadAll()
-    } catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const togglePool = async (name: string) => {
-    const p = pools[name]
-    setBusy(name)
-    try { await api.saveProxyPool(name, { exits: p.exits, strategy: p.strategy, retryAttempts: p.retryAttempts, isActive: !p.isActive }); await loadAll() }
-    catch (e: any) { setMsg(`失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const removePool = async (name: string) => {
-    if (!confirm(`删除代理池 "${name}"？`)) return
-    setBusy(name)
-    try { await api.deleteProxyPool(name); setMsg('已删除代理池'); await loadAll() }
-    catch (e: any) { setMsg(`删除失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const openInject = (name: string) => {
-    setInjectPool(name); setInjectPicked([]); setInjectUrls(''); setInjectScheme('http')
-  }
-  const doInject = async () => {
-    if (!injectPool) return
-    setBusy('inject'); setMsg('')
-    try {
-      const r = await api.injectProxyPool(injectPool, { exits: injectPicked, urls: injectUrls, scheme: injectScheme })
-      setInjectPool(null); setMsg(`已注入 ${r.added} 个出口（新建 ${r.created} 个）`); await loadAll()
-    } catch (e: any) { setMsg(`注入失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const testPoolConnectivity = async (pool: string) => {
-    const ac = new AbortController(); abortRef.current = ac
-    setBusy(`conn:${pool}`)
-    setPoolConn(c => ({ ...c, [pool]: {} }))
-    setProgress({ pool, kind: 'conn', done: 0, total: pools[pool]?.exits?.length ?? 0 })
-    try {
-      await api.testPoolConnectivityStream(pool, ev => {
-        if (ev.type === 'start') setProgress({ pool, kind: 'conn', done: 0, total: Number(ev.total) || 0 })
-        else if (ev.type === 'result') {
-          setPoolConn(c => ({ ...c, [pool]: { ...(c[pool] ?? {}), [ev.name]: { ok: ev.ok, latencyMs: ev.latencyMs, error: ev.error } } }))
-          setProgress(p => p ? { ...p, done: p.done + 1 } : p)
-        } else if (ev.type === 'done') {
-          setMsg(`池「${pool}」连通性：${ev.reachable}/${ev.total} 可达`)
-        }
-      }, ac.signal)
-    } catch (e: any) {
-      setMsg(e?.name === 'AbortError' ? '已取消' : `测试失败：${e.message}`)
-    } finally {
-      setBusy(null); setProgress(null); abortRef.current = null
-      await loadAll()
-    }
   }
 
   const testPoolInstance = async (pool: string, instanceId: string) => {
@@ -235,27 +142,6 @@ export default function ProxiesPage() {
       setBusy(null); setProgress(null); abortRef.current = null
       await loadAll()
     }
-  }
-
-  // ---------- 高级：批量导入出口 / mihomo 同步 ----------
-  const importExits = async () => {
-    if (!importPrefix.trim() || !importText.trim()) { setMsg('前缀和出口列表不能为空'); return }
-    setBusy('import')
-    try {
-      const r = await api.importExits(importPrefix.trim(), importText, importScheme)
-      setMsg(`已导入 ${r.created} 个出口`); setImportPrefix(''); setImportText(''); await loadAll()
-    } catch (e: any) { setMsg(`导入失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const syncMihomo = async () => {
-    setBusy('sync')
-    try {
-      const d = await api.syncMihomo(syncCfg)
-      setMsg(d.ok ? `同步完成：新建 ${d.created}，更新 ${d.updated}，未变 ${d.unchanged}（出口合计 ${d.exits ?? '?'}）` : d.error ?? '同步失败')
-      if (d.ok) await loadAll()
-    } catch (e: any) { setMsg(`同步失败：${e.message}`) } finally { setBusy(null) }
-  }
-  const loadMihomoCfg = async () => {
-    try { const c = await api.getMihomoSync(); setSyncCfg(s => ({ ...s, ...c })) } catch { /* ignore */ }
   }
 
   return (

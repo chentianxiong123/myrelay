@@ -7,7 +7,7 @@
  *   logs <type> [n]
  *   config get <key> | config set <key> <val> | config show | config path | config validate
  *   instances list | instances add <tpl> <id> [--enable] | instances enable|disable <id> | instances remove <id>
- *   pools list | pools add <name> <type> <addr> | pools remove <name>
+ *   pools list
  *   templates list
  *   settings | settings set <k> <v>
  *   stats                  概览（走服务 /api/stats/summary，自动登录）
@@ -105,8 +105,6 @@ function usage() {
   instances enable|disable <id>   启用/禁用实例
   instances remove <id>           删实例
   pools list                      代理池列表（含 worker 订阅池）
-  pools add <name> <type> <addr>  加池（type: http/socks5/本机）
-  pools remove <name>             删池
   mihomo status                    mihomo 控制面：订阅 / worker / 内存
   mihomo worker [sync]             worker 状态 / 重新生成（订阅刷新后跑）
   mihomo nodes [订阅]              mihomo 节点列表（只读）
@@ -233,44 +231,15 @@ async function cmdInstances(args: string[]) {
 }
 
 async function cmdPools(args: string[]) {
-  const [sub, name, type, addr] = args;
-  const pools = () => (readConfigFile()?.proxyPools ?? {}) as Record<string, Record<string, unknown>>;
-  if (sub === "list") {
-    // 优先走服务 API：那里能看到 worker 订阅池（config.json 里没有它们）
-    try {
-      const r = await api<{ pools: Record<string, any> }>("/api/proxy-pools");
-      const entries = Object.entries(r.pools ?? {});
-      if (entries.length === 0) { console.log("（无代理池）"); return; }
-      console.log("name\tkind\texits\tstrategy\tbound");
-      for (const [n, v] of entries) {
-        console.log([n, v.worker ? "worker" : "手动", v.exits?.length ?? 0, v.strategy ?? "", v.bound ?? 0].join("\t"));
-      }
-      return;
-    } catch {
-      // 服务没起：回落到配置文件
-    }
-    const p = pools();
-    if (Object.keys(p).length === 0) { console.log("（无代理池）"); return; }
-    console.log("name\tkind\texits\tstrategy\tbound");
-    for (const [n, v] of Object.entries(p)) console.log([n, "手动", (v?.exits as unknown[])?.length ?? 0, String(v?.strategy ?? ""), ""].join("\t"));
-    return;
+  const [sub] = args;
+  if (sub !== "list") { console.error("用法：pools list"); process.exit(1); }
+  const r = await api<{ pools: Record<string, any> }>("/api/proxy-pools");
+  const entries = Object.entries(r.pools ?? {});
+  if (entries.length === 0) { console.log("（无代理池）"); return; }
+  console.log("name\tnodes\tstrategy\tbound");
+  for (const [n, v] of entries) {
+    console.log([n, v.exits?.length ?? 0, v.strategy ?? "", v.bound ?? 0].join("\t"));
   }
-  if (sub === "add" && name && type && addr) {
-    await updateConfigFile((raw) => { (raw.proxyPools ??= {})[name] = { type, address: addr }; return raw; });
-    console.log(`池 ${name} 已加（${type} ${addr}），热重载生效`);
-    return;
-  }
-  if (sub === "remove" && name) {
-    await updateConfigFile((raw) => {
-      if (!(raw.proxyPools ?? {})[name]) throw new Error("池不存在: " + name);
-      delete (raw.proxyPools as Record<string, unknown>)[name];
-      return raw;
-    });
-    console.log(`池 ${name} 已删（热重载生效）`);
-    return;
-  }
-  console.error("用法：pools list | add <name> <type> <addr> | remove <name>");
-  process.exit(1);
 }
 
 /** mihomo 控制面：status / nodes */

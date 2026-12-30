@@ -161,33 +161,16 @@ export const api = {
   // ---- 出口（Exit）：1:1 连接串 ----
   getExits: () =>
     fetchJSON<{ exits: Record<string, { url: string; type: string; isActive: boolean; noProxy: string; bound: number; pools: string[]; health: { cooldownLeftMs: number; fails: number } | null }> }>('/api/exits'),
-  saveExit: (name: string, cfg: { url: string; type?: string; isActive?: boolean; noProxy?: string }) =>
-    postJSON<{ ok: boolean; name: string }>('/api/exit/save', { name, ...cfg }),
-  deleteExit: (name: string) =>
-    postJSON<{ ok: boolean; name: string }>('/api/exit/delete', { name }),
   testExit: (opts: { name?: string; url?: string; ipFamily?: string }) =>
     postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/exit/test', opts),
-  importExits: (prefix: string, text: string, scheme?: string) =>
-    postJSON<{ ok: boolean; created: number; total: number }>('/api/exit/import', { prefix, text, scheme }),
-
   // ---- 代理池（Pool）：一批出口 + 内部测试 ----
   getProxyPools: () =>
     fetchJSON<{ pools: Record<string, {
       exits: string[]; isActive: boolean; strategy: string; retryAttempts: number; noProxy: string; bound: number;
       members: Array<{ name: string; url: string; isActive: boolean; health: { cooldownLeftMs: number; fails: number } | null }>;
     }> }>('/api/proxy-pools'),
-  saveProxyPool: (name: string, cfg: { exits?: string[]; strategy?: string; retryAttempts?: number; isActive?: boolean; noProxy?: string; proxyUrl?: string; type?: string }) =>
-    postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/save', { name, ...cfg }),
-  deleteProxyPool: (name: string) =>
-    postJSON<{ ok: boolean; name: string }>('/api/proxy-pool/delete', { name }),
-  injectProxyPool: (pool: string, opts: { exits?: string[]; urls?: string; scheme?: string }) =>
-    postJSON<{ ok: boolean; name: string; added: number; created: number }>('/api/proxy-pool/inject', { pool, ...opts }),
-  testPoolConnectivityStream: (pool: string, onEvent: (ev: Record<string, any>) => void, signal?: AbortSignal) =>
-    postSSE('/api/proxy-pool/test-connectivity', { pool, stream: true }, onEvent, signal),
   testPoolInstanceStream: (pool: string, instanceId: string, opts: { model?: string; prompt?: string; concurrency?: number } | undefined, onEvent: (ev: Record<string, any>) => void, signal?: AbortSignal) =>
     postSSE('/api/proxy-pool/test-instance', { pool, instanceId, ...(opts ?? {}), stream: true }, onEvent, signal),
-  syncMihomo: (cfg?: Record<string, any>) =>
-    postJSON<{ ok: boolean; created: number; updated: number; unchanged: number; total: number; exits?: number; mode: string; error?: string }>('/api/proxy-pool/sync-mihomo', cfg ?? {}),
   mihomoStatus: () =>
     fetchJSON<{ ok: boolean; controller: string; providers: Array<{ name: string; nodeCount: number; aliveCount: number; updatedAt: string | null }>; error?: string }>('/api/mihomo/status'),
   mihomoNodes: (params: { provider?: string; alive?: boolean; q?: string; maxDelay?: number }) => {
@@ -206,16 +189,6 @@ export const api = {
     postJSON<{ ok: boolean; nodes: number; groups: number; users: number; rules: number; port: number; configPath: string; mapPath: string; error?: string }>('/api/mihomo/worker/sync', body ?? {}),
   mihomoReload: () =>
     postJSON<{ ok: boolean }>('/api/mihomo/reload', {}),
-  getMihomoSync: () =>
-    fetchJSON<{ mode: string; path: string; url: string; controller: string; secret: string; host: string; prefix: string; overwrite: boolean }>('/api/proxy-pool/sync-mihomo'),
-  testProxyPool: (proxyUrl: string, type?: string) =>
-    postJSON<{ ok: boolean; status?: number; ip?: string; directIp?: string; via?: string | null; latencyMs?: number; warning?: string; error?: string }>('/api/proxy-pool/test', { proxyUrl, type }),
-  testAllPools: () =>
-    postJSON<{ ok: boolean; total: number; reachable: number; results: Record<string, { ok: boolean; latencyMs?: number; error?: string }> }>('/api/proxy-pool/test-all', {}),
-  testAllPoolsStream: (onEvent: (ev: Record<string, any>) => void, signal?: AbortSignal) =>
-    postSSE('/api/proxy-pool/test-all', { stream: true }, onEvent, signal),
-  applyProxyPool: (pool: string, templates: string[]) =>
-    postJSON<{ ok: boolean; pool: string; applied: number }>('/api/proxy-pool/apply', { pool, templates }),
   providerAction: (template: string, action: string, body: Record<string, any>) =>
     postJSON<{ ok: boolean; result?: Record<string, any>; error?: string }>('/api/provider/action', { template, action, body }),
   resetConfig: () =>
