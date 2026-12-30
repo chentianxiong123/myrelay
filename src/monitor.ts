@@ -327,6 +327,32 @@ export function logRequest(status: number, model: string, instanceId: string, la
  * 清空日志文件。kind 指定清哪个（requests / system）及其 .1 轮转备份；
  * 不传 kind 则两个都清（保留旧行为，供内部/脚本调用）。
  */
+/** 额度测试（test-instance）逐条结果：silent 测试不走 logRequest，这里单独落一行，
+ *  带 test=quota 标记便于和真实流量区分。 */
+export function logTestResult(
+  pool: string,
+  instanceId: string,
+  exitName: string,
+  ok: boolean,
+  status: number,
+  elapsedMs: number,
+  error?: string,
+): void {
+  if (logLevel === "off") return;
+  const level: LogLevel = ok ? "info" : status >= 500 ? "error" : "warn";
+  if (LEVEL_ORDER[level] > LEVEL_ORDER[logLevel]) return;
+  try {
+    ensureDir();
+    rotateIfNeeded(REQUEST_LOG());
+    const ts = new Date().toISOString();
+    const err = error ? ` error=${scrubSecrets(String(error).slice(0, 200))}` : "";
+    appendFileSync(
+      REQUEST_LOG(),
+      `${ts} level=${level} test=quota pool=${pool} instance=${instanceId} exit=${exitName} ok=${ok} status=${status} ms=${elapsedMs}${err}\n`,
+    );
+  } catch (e) { noteLogIoFailure("logTestResult", e); }
+}
+
 export function clearLogs(kind?: "requests" | "system"): { cleared: string[] } {
   const files = kind === "system"
     ? [SYSTEM_LOG(), SYSTEM_LOG() + ".1"]
