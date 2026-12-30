@@ -70,6 +70,8 @@ export async function runChatTest(
     }
     let content = "";
     let error = "";
+    // 传输失败时 body 为空，真实错误在 result.errorText（以前丢成空串）
+    if (!text && result.errorText) error = String(result.errorText).slice(0, 500);
     // 有些上游忽略 stream:false，仍返回 SSE —— 逐 data: 行解析，拼出正文
     if (text.includes("data:")) {
       for (const line of text.split("\n")) {
