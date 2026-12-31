@@ -40,3 +40,21 @@ stepfun-ai/step-5-preview
 - 出口：实例 `exit`（单出口）/ `proxyPool`（池）/ 内联 `proxy`；支持 HTTP/SOCKS5/ECH、`ipFamily`、`noProxy`。
 - 冷却归因：传输失败 → `exitHealth`；HTTP 错误/429 → `cooldownRules` + 上游 `retry-after` 真实冷却 `(实例,出口)` 或实例级；额度统计见 `quotaRules` / `/api/quota/table`。
 - 运行态（健康/冷却/额度）只留内存不落盘；myrelay 不修改 mihomo 配置。
+
+## 实测记录（2026-12-31）
+
+- `GET https://integrate.api.nvidia.com/v1/models`：**200 正常**，返回 33 个模型（含 `minimaxai/minimax-m3.1-flash`、`moonshotai/kimi-k3.1-pro`、`nvidia/nemotron-*`、`z-ai/glm-5.3-flash` 等）。
+- `POST https://integrate.api.nvidia.com/v1/chat/completions`：对多个模型（`minimaxai/minimax-m3.1-flash`、`nvidia/nemotron-3.5-bolt-e4b`、`moonshotai/kimi-k3.1-pro`、`stepfun-ai/step-5-preview`）均返回：
+  ```
+  HTTP 404
+  404 page not found
+  ```
+- **原因（参考官方论坛同类案例）**：NVIDIA Personal Organization 未开通 **Public API Endpoints / hosted inference** 权限；与 key 是否有效、模型 ID 是否正确无关（`/models` 能通即 key 正常）。
+  - https://forums.developer.nvidia.com/t/404-page-not-found-on-v1-chat-completions-personal-org-missing-public-api-endpoints-permission/381555
+  - https://forums.developer.nvidia.com/t/404-function-not-found-for-v1-chat-completions-on-personal-organization/381419
+  - https://forums.developer.nvidia.com/t/requesting-public-api-endpoints-activation-404-error-on-chat-completions/388325
+- 需要到 NVIDIA Build 账号/Organization 设置申请开通 Public API Endpoints，或换有权限的账号/key。
+- 另注意：模型 ID 必须保留完整 `vendor/model` 前缀（如 `nvidia/nemotron-...`）；若网关/客户端剥掉 `nvidia/` 前缀，也会出现 404（参考 openclaw#71552）。我们当前 `openai` 模板会原样发送完整 model。
+- 参考同类项目（都用同一基址 `https://integrate.api.nvidia.com/v1` + `/chat/completions`）：
+  - `ak-a-ra/nvidia-api-proxy`
+  - `poasz/nvidia-nim-proxy`
