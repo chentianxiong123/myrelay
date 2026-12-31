@@ -37,14 +37,14 @@ CLI：`bun run myrelay config set ech.proxyUrl http://127.0.0.1:10090`。
 echproxy 是独立服务（独立仓库 `github.com/chentianxiong123/echproxy`），需要先启动：
 
 ```bash
-echproxy -listen 127.0.0.1:10090 -fingerprint stdlib \
+echproxy -listen 127.0.0.1:10090 -fingerprint chrome \
   -doh https://edge.1molchuan.top/linuxdo -ca /tmp/echproxy/ca.pem -max-concurrent 32
 ```
 
 健康检查：`curl http://127.0.0.1:10090/healthz`（返回 `{"ok":true,...}`）。
 
-> 说明：当前 Go 1.26 + uTLS v1.8.2 的 `chrome` 指纹在部分 ECH provider（如 Cloudflare）上会报
-> `tls: invalid signature by the server certificate`；遇到时用 `-fingerprint stdlib`（Go 原生 TLS，仍走 ECH）。
+> 说明：echproxy 已在 `third_party/utls` 修复 TLS 1.3 ECH 下证书消息 transcript 问题，
+> `stdlib` / `chrome` / `firefox` 三种指纹都可以正常走 ECH + DoH；本机部署使用 `chrome`。
 
 ## 注意
 
