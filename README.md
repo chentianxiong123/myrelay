@@ -52,7 +52,7 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 - **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`，含镜像构建与卷挂载说明。
 - **[多平台服务脚本与进程名](./docs/DEPLOYMENT_SERVICES.md)**：systemd / supervisor / launchd / Windows 脚本；`scripts/install-runner.sh` 让进程名显示为 `myrelay`。
 - **[OpenCode Zen 免费层调研与实现](./docs/opencode-zen-免费层调研与实现.md)**：上游 IP 限流机制、lane/指纹/会话对齐、实测与差异记录。
-- **[上游渠道文档索引](./docs/providers/README.md)**：每个上游渠道（72 个 template）各自一份 README（协议端点、认证、模型、上游特性、字段、动作）。
+- **[上游渠道文档索引](./docs/providers/README.md)**：每个上游渠道（74 个 template）各自一份 README（协议端点、认证、模型、上游特性、字段、动作）。
 - **`scripts/` 运维脚本**（全部 `bash`，可执行）：
 
 | 脚本 | 作用 |

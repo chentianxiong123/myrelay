@@ -579,6 +579,66 @@
         "GLM-5.1",
         "GLM-5.3"
       ]
+    },
+    "freebuff": {
+      "type": "freebuff",
+      "upstream": "https://www.codebuff.com",
+      "models": [
+        "mimo/mimo-v2.5",
+        "minimax/minimax-m3",
+        "openai/gpt-5.6-luna",
+        "deepseek/deepseek-v4-pro",
+        "deepseek/deepseek-v4-flash",
+        "z-ai/glm-5.2",
+        "poolside/laguna-s-2.1",
+        "openrouter/poolside/laguna-s-2.1",
+        "crof/kimi-k3-eco",
+        "anthropic/claude-fable-5",
+        "meta/muse-spark-1.2-contributor"
+      ],
+      "tier": "free",
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "FREEBUFF_TOKEN（账号 token）",
+          "required": true,
+          "secret": true,
+          "help": "Freebuff 登录后获得的 JWT/账号 token；每个实例一个账号（session 按账号+模型缓存 1h）"
+        }
+      ],
+      "help": "Freebuff 免费档：按账号 Freebucks 每日钱包扣费（建 session 扣，1h 内复用）；同一实例串行排队；工具名自动加 mcp__ 伪装并在响应还原；官方 37 工具/session/agent-run 协议见 docs/providers/freebuff/README.md。"
+    },
+    "freecode": {
+      "type": "freecode",
+      "upstream": "https://api.freecode.sh",
+      "models": [
+        "free"
+      ],
+      "tier": "free",
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "桌面凭据（fcv3: 或 JSON）",
+          "required": true,
+          "secret": true,
+          "help": "桌面端 session.json 明文 fcv3:<base64> 或 JSON {\"refreshToken\":\"...\",\"dpopPrivateJwk\":{...}}"
+        },
+        {
+          "key": "deviceSalt",
+          "label": "设备盐（可选）",
+          "required": false,
+          "secret": false,
+          "help": "每账号派生独立设备指纹（六段），避免同池账号共用设备被一起限流"
+        },
+        {
+          "key": "installId",
+          "label": "安装号 h1_...（可选）",
+          "required": false,
+          "secret": false,
+          "help": "缺省按凭据稳定生成；桌面端 installation id"
+        }
+      ],
+      "help": "Freecode：设备 OAuth refresh token + P-256 DPoP + 六段设备指纹；上游只有 Anthropic Messages，本模板转成 OpenAI SSE；推理前先 get-session 登记设备；账号必须绑定固定出口，见 docs/providers/freecode/README.md。"
     }
   },
   "instances": [

@@ -2,7 +2,7 @@
 
 > 每个模板/渠道在 `docs/providers/<渠道名>/README.md` 有独立文档（协议端点、认证、字段、模型、上游特性、面板动作、通用网关行为）。
 
-生成基准：`config.json` 模板快照（共 72 个渠道 / 12 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
+生成基准：`config.json` 模板快照（共 74 个渠道 / 14 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
 
 ## 实现类型一览
 
@@ -30,6 +30,10 @@
   - 上游特性（freepi.ai 免费账号）
 - **deveco**（1）：`src/providers/deveco.ts`
   - 上游特性（华为 DevEco Code 内置免费模型）
+- **freebuff**（1）：`src/providers/freebuff.ts`
+  - Freebuff/Codebuff：session/agent-run/Buffy/decide/mcp__ 工具伪装
+- **freecode**（1）：`src/providers/freecode.ts`
+  - freecode.sh：DPoP + 六段设备指纹 + Anthropic Messages
 
 ## 全部渠道
 
@@ -56,6 +60,8 @@
 | `codex` | `codex` |  |  | 0 | 0 | [README](./codex/README.md) |
 | `dahl` | `openai` | paid | https://inference.dahl.global/v1 | 2 | 1 | [README](./dahl/README.md) |
 | `deveco` | `deveco` |  | https://cn.devecostudio.huawei.com | 1 | 1 | [README](./deveco/README.md) |
+| `freebuff` | `freebuff` | free | https://www.codebuff.com | 11 | 0 | [README](./freebuff/README.md) |
+| `freecode` | `freecode` | free | https://api.freecode.sh | 1 | 0 | [README](./freecode/README.md) |
 | `dreamprompting` | `openai` | free | https://dreamprompting.com/api/v1 | 1 | 1 | [README](./dreamprompting/README.md) |
 | `electronhub` | `openai` | free | https://api.electronhub.ai/v1 | 1 | 1 | [README](./electronhub/README.md) |
 | `featherless` | `openai` | paid | https://api.featherless.ai/v1 | 2 | 1 | [README](./featherless/README.md) |
