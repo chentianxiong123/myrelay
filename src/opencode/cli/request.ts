@@ -9,7 +9,6 @@ import {
 import {
   canonicalSessionID,
   mintProjectID,
-  stableProjectID,
   traceHeaders,
 } from "./identity";
 import type { ChatCompletionRequest, ChatMessage, ChatTool } from "./types";
@@ -23,6 +22,10 @@ export interface OpenCodeIdentity {
   client: string;
   version: string;
   sessionID: string;
+  /** 客户端自己的子会话 id（x-opencode-session-id）；缺省同 sessionID */
+  childSessionID?: string;
+  /** 父会话 id（x-parent-session-id / x-opencode-parent-session-id） */
+  parentSessionID?: string;
   projectID: string;
 }
 
@@ -41,7 +44,10 @@ export function createIdentityFromSeed(
     client: input.client ?? DEFAULT_CLIENT,
     version: input.version ?? DEFAULT_VERSION,
     sessionID,
-    projectID: input.projectID ?? stableProjectID(seed),
+    ...(input.childSessionID ? { childSessionID: input.childSessionID } : {}),
+    ...(input.parentSessionID ? { parentSessionID: input.parentSessionID } : {}),
+    // 最新对齐（2026-12）：免费层按 project id + 出口 IP 记账；默认每个请求随机新 project id
+    projectID: input.projectID ?? mintProjectID(),
   };
 }
 
@@ -49,7 +55,9 @@ export function createIdentityFromSeed(
  * The v2 client header set the free lane fingerprints. Notes carried over from
  * both reference implementations:
  *  - `x-opencode-request` is a v1-only header; sending it is an instant 403.
- *  - All four session headers carry the same canonical session.
+ *  - v2 lane: x-opencode-session / x-session-affinity / x-session-id carry the
+ *    root (parent) session; x-opencode-session-id carries the client's child
+ *    session (or root when no child).
  *  - `x-opencode-project` must be a bare 40-hex id, never `global` or `prj_*`.
  *  - No explicit `accept`: the official client leaves it to fetch's default.
  */
@@ -60,14 +68,20 @@ export function buildRequestHeaders(input: {
   json?: boolean;
 }): Record<string, string> {
   const { identity } = input;
+  const rootSession = identity.parentSessionID ?? identity.sessionID;
+  const childSession = identity.childSessionID ?? identity.sessionID;
   const headers: Record<string, string> = {
     authorization: `Bearer ${input.apiKey}`,
     "user-agent": `opencode/latest/${identity.version}/${identity.client}`,
     "x-opencode-client": identity.client,
-    "x-opencode-session": identity.sessionID,
-    "x-opencode-session-id": identity.sessionID,
-    "x-session-affinity": identity.sessionID,
-    "x-session-id": identity.sessionID,
+    "x-opencode-session": rootSession,
+    "x-opencode-session-id": childSession,
+    "x-session-affinity": rootSession,
+    "x-session-id": rootSession,
+    ...(identity.parentSessionID ? {
+      "x-opencode-parent-session-id": identity.parentSessionID,
+      "x-parent-session-id": identity.parentSessionID,
+    } : {}),
     "x-opencode-project": identity.projectID,
     ...traceHeaders(),
   };

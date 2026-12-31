@@ -3,6 +3,7 @@ import {
   buildRequestHeaders,
   createIdentityFromSeed,
 } from "../opencode/cli/request.ts";
+import { canonicalSessionID, stableProjectID } from "../opencode/cli/identity.ts";
 import { restoreResponseStream } from "../opencode/fingerprint.ts";
 import { netFetch } from "../net.ts";
 import { record } from "../monitor.ts";
@@ -53,21 +54,61 @@ export class OpencodeZenTemplate implements Template {
     const modelId = model.startsWith("opencode/") ? model.slice("opencode/".length) : model;
     const request: Record<string, any> = { ...body, model: modelId };
 
-    // session 身份：客户端 header > 实例的 session 种子 > 首条 user 文本 > 默认
+    // session 身份（对齐最新参考实现）：
+    //   root 会话：客户端显式 session 头（官方 id 原样透传，否则 canonical 重编码）
+    //   子会话：x-opencode-session-id；父会话：x-parent-session-id / x-opencode-parent-session-id
+    //   其它信号回退到「system prompt + 首条 user 文本」保持同一对话稳定
     const h = (headers ?? {}) as Record<string, string>;
     const lower: Record<string, string> = {};
     for (const [k, v] of Object.entries(h)) lower[k.toLowerCase()] = v;
+    const firstText = (role: "system" | "user") => {
+      const msgs = Array.isArray(body.messages) ? body.messages : [];
+      const m = msgs.find((x: any) => x?.role === role);
+      if (!m) return "";
+      if (typeof m.content === "string") return m.content;
+      if (Array.isArray(m.content)) {
+        const t = m.content.find((p: any) => typeof p?.text === "string");
+        return t?.text ?? "";
+      }
+      return "";
+    };
+    const claudeSession = (() => {
+      const uid = (body as any)?.metadata?.user_id;
+      if (typeof uid !== "string") return "";
+      const m = uid.match(/_session_([0-9A-Fa-f-]{36})$/);
+      return m?.[1] ?? "";
+    })();
+    const conversationSeed = [firstText("system"), firstText("user")].filter(Boolean).join("\0");
     const seed =
-      lower["x-session-id"] ||
       lower["x-opencode-session"] ||
-      instance.name ||
-      (Array.isArray(body.messages)
-        ? (body.messages.find((x: any) => x?.role === "user")?.content as string) || ""
-        : "") ||
-      "myrelay:default";
+      lower["x-opencode-session-id"] ||
+      lower["x-session-affinity"] ||
+      lower["x-session-id"] ||
+      lower["session_id"] ||
+      lower["conversation-id"] ||
+      lower["conversation_id"] ||
+      (body as any)?.conversation_id ||
+      (body as any)?.metadata?.session_id ||
+      claudeSession ||
+      (firstText("user") || firstText("system")
+        ? conversationSeed
+        : instance.name || "myrelay:default");
 
+    // project：客户端显式 x-opencode-project / metadata.project_id 保留（非形状则哈希成 40hex）；
+    // 未提供时 createIdentityFromSeed 默认每次请求随机新 40hex（对齐最新免费层记账）。
+    const rawProject = lower["x-opencode-project"] || (body as any)?.metadata?.project_id;
+    let projectID: string | undefined;
+    if (typeof rawProject === "string" && rawProject.trim()) {
+      const p = rawProject.trim();
+      projectID = p === "global" || /^[0-9a-f]{40}$/.test(p) ? p : stableProjectID(p);
+    }
+    const childRaw = lower["x-opencode-session-id"];
+    const parentRaw = lower["x-parent-session-id"] || lower["x-opencode-parent-session-id"];
     const identity = createIdentityFromSeed(String(seed), {
       client: this.client, version: this.version,
+      ...(projectID ? { projectID } : {}),
+      ...(childRaw ? { childSessionID: canonicalSessionID(String(childRaw)) } : {}),
+      ...(parentRaw ? { parentSessionID: canonicalSessionID(String(parentRaw)) } : {}),
     });
     const built = buildChatBody(request as any);
     const wireHeaders = buildRequestHeaders({

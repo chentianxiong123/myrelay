@@ -250,9 +250,33 @@ describe("opencode-cli 移植模块", () => {
     const id = cliIdentity("test-seed", { client: "cli", version: "2.1.1" });
     const h = cliBuildHeaders({ apiKey: "public", identity: id, json: true });
     expect(h["x-opencode-session"]).toBe(h["x-session-id"]);
+    expect(h["x-session-affinity"]).toBe(h["x-opencode-session"]);
     expect(h["x-opencode-project"]).toMatch(/^[0-9a-f]{40}$/);
     expect(h["x-opencode-request"]).toBeUndefined();
     expect(h["traceparent"]).toMatch(/^00-/);
     expect(h["b3"]).toBeTruthy();
+  });
+  it("最新对齐：同 seed session 稳定；projectID 每次新随机 40hex", () => {
+    const a = cliIdentity("same-conversation", { client: "cli", version: "2.1.4" });
+    const b = cliIdentity("same-conversation", { client: "cli", version: "2.1.4" });
+    expect(a.sessionID).toBe(b.sessionID);
+    expect(a.projectID).toMatch(/^[0-9a-f]{40}$/);
+    expect(b.projectID).toMatch(/^[0-9a-f]{40}$/);
+    expect(a.projectID).not.toBe(b.projectID);
+  });
+  it("最新对齐：v2 头区分 parent/root 与 child session", () => {
+    const base = cliIdentity("conv", { client: "cli", version: "2.1.4" });
+    const id = cliIdentity("conv", {
+      client: "cli", version: "2.1.4",
+      parentSessionID: "ses_parent",
+      childSessionID: "ses_child",
+    });
+    const h = cliBuildHeaders({ apiKey: "public", identity: id, json: true });
+    expect(h["x-opencode-session"]).toBe("ses_parent");
+    expect(h["x-session-affinity"]).toBe("ses_parent");
+    expect(h["x-session-id"]).toBe("ses_parent");
+    expect(h["x-opencode-session-id"]).toBe("ses_child");
+    expect(h["x-parent-session-id"]).toBe("ses_parent");
+    expect(id.projectID).not.toBe(base.projectID);
   });
 });
