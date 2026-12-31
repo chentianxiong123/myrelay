@@ -394,7 +394,7 @@ export function isLocalProxy(u: string): boolean {
   return v === "" || v === "本机" || v === "direct" || v === "local";
 }
 
-/** ECH 直连出口：不走代理，用 curl-ech（DoH + ECH）直连目标。 */
+/** ECH 出口：走本机 echproxy（绝对 URI 正向代理，DoH + ECH 由 echproxy 完成）。 */
 export function isEchProxy(u: string): boolean {
   const v = (u ?? "").trim().toLowerCase();
   return v === "ech" || v === "ech直连" || v === "ech 直连";

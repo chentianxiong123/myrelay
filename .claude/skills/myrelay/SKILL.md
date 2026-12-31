@@ -116,4 +116,4 @@ myrelay 读 `worker-map.json`（`user → provider/name`）把它们变成「虚
 - 改 config 后**重启才生效**（`bun run myrelay restart`）。
 - 面板 `/panel`；登录用 `panelLogin` / `panelPassword`。
 - 日志：`logs/system.log`（系统）、`logs/requests.log`（请求）。
-- ECH 出口：实例出口 `ech` 走 curl-ech（见 `docs/ECH.md`）；参数 `config.ech`。
+- ECH 出口：实例出口 `ech` 经本机 echproxy 的绝对 URI 正向代理（见 `docs/ECH.md`）；参数 `config.ech.proxyUrl` / `timeoutMs`。

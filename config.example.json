@@ -417,7 +417,7 @@
       "models": [
         "agnes-3.0-flash"
       ],
-      "help": "agnes 的实例建议走「ECH 直连」（出口选 ECH 直连）：需要安装 curl-ech 并在 config.ech 配置 curlPath / dohUrl（见 docs/ECH.md 与 docs/providers/agnes/README.md）。ECH 不走代理、直连目标（隐藏 SNI，但上游看到的是本机真实出口 IP），失败返回 502 不回退直连。"
+      "help": "agnes 的实例建议走「ECH 直连」（出口选 ECH 直连）：需要通过本机 echproxy（默认 http://127.0.0.1:10090）并在 config.ech 配置 proxyUrl / timeoutMs（见 docs/ECH.md 与 docs/providers/agnes/README.md）。ECH 请求由 echproxy 完成（隐藏 SNI，上游看到的是本机真实出口 IP），失败返回 502 不回退直连。"
     },
     "bazaarlink": {
       "type": "openai",
@@ -915,7 +915,7 @@
     }
   ],
   "ech": {
-    "curlPath": "/usr/local/bin/curl-ech",
-    "dohUrl": "https://edge.1molchuan.top/linuxdo"
+    "proxyUrl": "http://127.0.0.1:10090",
+    "timeoutMs": 35000
   }
 }

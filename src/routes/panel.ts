@@ -520,8 +520,13 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
   if (path === "/api/system") {
     const mem = process.memoryUsage();
     const os = await import("node:os");
-    const { existsSync } = await import("node:fs");
-    const echInstalled = existsSync(process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech");
+    let echInstalled = false;
+    try {
+      const raw = readConfigFile();
+      const echUrl = process.env.ECH_PROXY_URL ?? raw?.ech?.proxyUrl ?? "http://127.0.0.1:10090";
+      const r = await fetch(new URL("/healthz", String(echUrl)), { signal: AbortSignal.timeout(700) });
+      echInstalled = r.ok;
+    } catch { /* echproxy 未运行不影响系统信息返回 */ }
     return json(200, {
       pid: process.pid,
       platform: process.platform,

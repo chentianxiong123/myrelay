@@ -1038,7 +1038,7 @@ export default function Providers() {
                 )}
               </select>
               {(draft.exit === 'ech' || draft.proxyPool === 'ech') && !echInstalled && (
-                <p className="mt-1 text-xs text-amber-400">{t('⚠️ curl-ech 未安装，请先安装：')}<code className="rounded bg-gray-900 px-1">sudo apt install curl-ech</code></p>
+                <p className="mt-1 text-xs text-amber-400">{t('⚠️ echproxy 未运行，请先启动：')}<code className="rounded bg-gray-900 px-1">echproxy -listen 127.0.0.1:10090</code></p>
               )}
             </div>
             <ProxyField

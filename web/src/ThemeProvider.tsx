@@ -232,7 +232,7 @@ const translations: Record<Language, Record<string, string>> = {
     'listener 的': ' listener\'s',
     'mihomo 同步': 'mihomo sync',
     '↑ 有新版本': '↑ New version',
-    '⚠️ curl-ech 未安装，请先安装：': '⚠️ curl-ech not installed, please install first:',
+    '⚠️ echproxy 未运行，请先启动：': '⚠️ echproxy is not running, please start it first:',
     '上游模型管理': 'Upstream model management',
     '个性化': 'Personalization',
     '主机名': 'Hostname',

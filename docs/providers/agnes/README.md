@@ -35,11 +35,11 @@ agnes-3.0-flash
 ## ECH 直连说明（本渠道当前用法）
 
 - 当前本地 3 个 agnes 实例（`agnes-1/2/3`）的 `exit` 均设为 **`ech`**（面板「出口」选 **ECH 直连**）。
-- ECH = Encrypted Client Hello：通过外部 `curl-ech`（DoH 获取目标域 ECHConfig + 加密 ClientHello）**直连目标**，隐藏 SNI/指纹，规避 DPI 风控。
+- ECH = Encrypted Client Hello：通过本机 `echproxy`（DoH 获取目标域 ECHConfig + 加密 ClientHello）**直连目标**，隐藏 SNI/指纹，规避 DPI 风控。
 - 依赖与配置：
-  - 安装 `curl-ech` 到 `/usr/local/bin/curl-ech`（或 `config.ech.curlPath` 指定）；
-  - `config.ech.dohUrl` 默认 `https://edge.1molchuan.top/linuxdo`，需能提供目标域 ECHConfig；
-  - 优先级：`config.ech` > 环境变量 `ECH_CURL_PATH` / `ECH_DOH_URL` > 内置默认。
+  - 启动本机 `echproxy`（`github.com/chentianxiong123/echproxy`，默认 `http://127.0.0.1:10090`，配置项 `config.ech.proxyUrl`）；
+  - `config.ech.proxyUrl` 默认 `http://127.0.0.1:10090`；DoH 端点由 echproxy 自身启动参数控制，需能提供目标域 ECHConfig；
+  - 优先级：环境变量 `ECH_PROXY_URL` > `config.ech` > 内置默认。
 - 注意：
   - ECH 出口**不走代理**，对上游暴露的是本机真实出口 IP（隐藏的是 SNI，不是 IP）；
   - ECH 失败返回 502，**不回退直连**（避免意外泄 IP，与代理失败策略一致）；

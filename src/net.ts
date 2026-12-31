@@ -7,7 +7,8 @@
  * 其他 provider 若不需要指纹，可直接用 Bun 原生 fetch + undici。
  */
 import { resolve4, resolve6 } from "node:dns/promises";
-import { execFile } from "node:child_process";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { createHash } from "node:crypto";
 import { isEchProxy, readConfigFile } from "./config.ts";
 
@@ -104,91 +105,113 @@ export async function netFetch(
 }
 
 
-/** ECH 直连请求：通过 curl-ech（DoH + ECH）发送 HTTP 请求。 */
-function echCfg(): { curl: string; doh: string } {
-  const cfg = readConfigFile() as { ech?: { curlPath?: string; dohUrl?: string } } | null;
+/** ECH 出口配置：通过本机 echproxy 的绝对 URI 正向代理发请求（DoH + ECH 由 echproxy 完成）。 */
+function echCfg(): { proxyUrl: string; timeoutMs: number } {
+  const cfg = readConfigFile() as { ech?: { proxyUrl?: string; timeoutMs?: number } } | null;
+  const rawTimeout = Number(cfg?.ech?.timeoutMs);
   return {
-    curl: cfg?.ech?.curlPath ?? process.env.ECH_CURL_PATH ?? "/usr/local/bin/curl-ech",
-    doh: cfg?.ech?.dohUrl ?? process.env.ECH_DOH_URL ?? "https://edge.1molchuan.top/linuxdo",
+    proxyUrl: process.env.ECH_PROXY_URL ?? cfg?.ech?.proxyUrl ?? "http://127.0.0.1:10090",
+    timeoutMs: Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(120000, Math.max(1000, Math.floor(rawTimeout))) : 35000,
   };
 }
 
+/** 把 fetch body 统一成 Buffer；无 body 返回 null。 */
+async function bodyToBuffer(body: RequestInit["body"]): Promise<Buffer | null> {
+  if (body == null) return null;
+  if (typeof body === "string") return Buffer.from(body);
+  if (body instanceof Uint8Array) return Buffer.from(body);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) return Buffer.from(body.toString());
+  if (typeof Blob !== "undefined" && body instanceof Blob) return Buffer.from(await body.arrayBuffer());
+  return Buffer.from(String(body));
+}
+
 export async function echFetch(url: string, init: RequestInit): Promise<Response> {
-  const { curl: echCurl, doh: echDoh } = echCfg();
+  const { proxyUrl, timeoutMs } = echCfg();
+  let proxy: URL;
+  let target: URL;
+  try {
+    proxy = new URL(proxyUrl);
+    target = new URL(url);
+  } catch (e) {
+    throw new Error(`ECH proxy config error: ${String((e as Error)?.message ?? e)}`);
+  }
+  if (proxy.protocol !== "http:" && proxy.protocol !== "https:") {
+    throw new Error(`ECH proxy URL must be http/https: ${proxyUrl}`);
+  }
+
   const method = (init.method || "GET").toUpperCase();
-  const headers: string[] = [];
+  const headers: Record<string, string> = {};
   let hasUA = false;
-  /** 鉴权头的值：execFile 失败时 err.message 含完整命令行，这里记下来用于抹掉密钥 */
-  const secretHeaderValues: string[] = [];
-  const pushHeader = (k: string, v: string): void => {
-    headers.push("-H", `${k}: ${v}`);
-    const lk = k.toLowerCase();
-    if (lk === "authorization" || lk === "x-api-key") secretHeaderValues.push(v);
-  };
+  let hasContentLength = false;
   if (init.headers) {
-    if (init.headers instanceof Headers) {
-      init.headers.forEach((v, k) => {
-        if (k.toLowerCase() === "host") return;
-        if (k.toLowerCase() === "user-agent") hasUA = true;
-        pushHeader(k, v);
-      });
-    } else {
-      for (const [k, v] of Object.entries(init.headers as Record<string, string>)) {
-        if (k.toLowerCase() === "host") continue;
-        if (k.toLowerCase() === "user-agent") hasUA = true;
-        pushHeader(k, v);
-      }
+    const entries = init.headers instanceof Headers
+      ? Array.from(init.headers.entries())
+      : (Array.isArray(init.headers) ? init.headers : Object.entries(init.headers as Record<string, string>));
+    for (const [k, v] of entries) {
+      const lk = k.toLowerCase();
+      if (lk === "host") continue;
+      if (lk === "user-agent") hasUA = true;
+      if (lk === "content-length") hasContentLength = true;
+      headers[k] = String(v);
     }
   }
-  // curl 默认 UA 是 curl/x.x，必须覆盖。调用方没设就给一个通用的。
-  if (!hasUA) headers.push("-A", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36");
+  if (!hasUA) headers["User-Agent"] = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36";
+  headers["Host"] = target.host;
+  headers["Connection"] = "close";
 
-  const args = [
-    "--ech", "hard",
-    "--doh-url", echDoh,
-    "--max-time", "30",
-    "-s", "-D", "-",   // silent + dump headers to stdout
-    ...headers,
-    "-X", method,
-  ];
-  if (init.body) args.push("--data-binary", "@-"); // Read body from stdin
-  args.push(url);
+  const bodyBuf = await bodyToBuffer(init.body);
+  if (bodyBuf && !hasContentLength) headers["Content-Length"] = String(bodyBuf.length);
+
+  const isHttpsProxy = proxy.protocol === "https:";
+  const port = proxy.port ? Number(proxy.port) : isHttpsProxy ? 443 : 80;
+  const requester = isHttpsProxy ? httpsRequest : httpRequest;
 
   return new Promise((resolve, reject) => {
-    const child = execFile(echCurl, args, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
-      if (err && !stdout) {
-        // err.message 含完整命令行（-H authorization: Bearer <key>），必须抹掉密钥
-        let msg = String(err.message ?? err);
-        for (const secret of secretHeaderValues) {
-          if (secret && secret.length >= 6) msg = msg.split(secret).join("***");
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (fn: (v: any) => void, value: any): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(value);
+    };
+    target.hash = "";
+    const req = requester({
+      hostname: proxy.hostname,
+      port,
+      method,
+      // 绝对 URI 正向代理：请求行必须是 `GET https://target/path HTTP/1.1`
+      path: target.toString(),
+      headers,
+      agent: false,
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer | string) => {
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      });
+      res.on("error", (e) => finish(reject, new Error(`ECH proxy failed: ${String(e?.message ?? e)}`)));
+      res.on("end", () => {
+        const resHeaders = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) for (const item of v) resHeaders.append(k, item);
+          else resHeaders.append(k, v);
         }
-        reject(new Error(`ECH curl failed: ${msg}`));
-        return;
-      }
-      // curl -D - 把响应头写到 stdout，响应体跟在后面
-      const headerEnd = stdout.indexOf("\r\n\r\n");
-      if (headerEnd === -1) {
-        reject(new Error("ECH curl: no header/body separator"));
-        return;
-      }
-      const headerBlock = stdout.slice(0, headerEnd);
-      const body = stdout.slice(headerEnd + 4);
-      const statusLine = headerBlock.split("\r\n")[0];
-      const statusMatch = statusLine.match(/HTTP\/[\d.]+ (\d+)/);
-      const status = statusMatch ? parseInt(statusMatch[1]) : 200;
-
-      const resHeaders = new Headers();
-      for (const line of headerBlock.split("\r\n").slice(1)) {
-        const idx = line.indexOf(":");
-        if (idx > 0) resHeaders.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
-      }
-      resolve(new Response(body, { status, statusText: "", headers: resHeaders }));
+        const body = new Uint8Array(Buffer.concat(chunks));
+        finish(resolve, new Response(body, {
+          status: res.statusCode ?? 200,
+          statusText: res.statusMessage ?? "",
+          headers: resHeaders,
+        }));
+      });
     });
-    // Write request body to stdin (avoids OS argument size limits)
-    if (init.body) {
-      child.stdin?.write(String(init.body));
-    }
-    child.stdin?.end();
+    timer = setTimeout(() => {
+      req.destroy(new Error(`timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+    req.on("error", (e) => finish(reject, new Error(`ECH proxy failed: ${String(e?.message ?? e)}`)));
+    if (bodyBuf) req.write(bodyBuf);
+    req.end();
   });
 }
 

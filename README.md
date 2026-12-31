@@ -48,7 +48,7 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 ## 部署与运维
 
 - **[部署讲解](./docs/DEPLOYMENT.md)**：安装 → 配置 `config.json` → 构建前端 → supervisor 守护 → 升级 / 备份 / 排障。
-- **[ECH 直连出口](./docs/ECH.md)**：出口标记 `ech`、`config.ech` 配置、curl-ech 依赖。
+- **[ECH 直连出口](./docs/ECH.md)**：出口标记 `ech`、经本机 echproxy（绝对 URI 正向代理）、`config.ech.proxyUrl` 配置。
 - **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`，含镜像构建与卷挂载说明。
 - **[多平台服务脚本与进程名](./docs/DEPLOYMENT_SERVICES.md)**：systemd / supervisor / launchd / Windows 脚本；`scripts/install-runner.sh` 让进程名显示为 `myrelay`。
 - **[OpenCode Zen 免费层调研与实现](./docs/opencode-zen-免费层调研与实现.md)**：上游 IP 限流机制、lane/指纹/会话对齐、实测与差异记录。
