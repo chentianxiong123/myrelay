@@ -34,3 +34,7 @@ backup/
 # worker 映射（由 /root/gen-worker.py 生成，含节点名+用户名，不入库）
 worker-map.json
 worker-map.json.tmp
+
+# 本地 runner / pid
+bin/myrelay.exe
+logs/myrelay.pid

@@ -1,0 +1,17 @@
+[Unit]
+Description=myrelay OpenAI-compatible API gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/myrelay
+ExecStart=/usr/local/bin/myrelay run src/index.ts
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

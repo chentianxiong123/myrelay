@@ -50,6 +50,7 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 - **[部署讲解](./docs/DEPLOYMENT.md)**：安装 → 配置 `config.json` → 构建前端 → supervisor 守护 → 升级 / 备份 / 排障。
 - **[ECH 直连出口](./docs/ECH.md)**：出口标记 `ech`、`config.ech` 配置、curl-ech 依赖。
 - **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`，含镜像构建与卷挂载说明。
+- **[多平台服务脚本与进程名](./docs/DEPLOYMENT_SERVICES.md)**：systemd / supervisor / launchd / Windows 脚本；`scripts/install-runner.sh` 让进程名显示为 `myrelay`。
 - **`scripts/` 运维脚本**（全部 `bash`，可执行）：
 
 | 脚本 | 作用 |
@@ -122,7 +123,8 @@ tools/mock-proxy-chain/ 代理链本地模拟
 docs/                   对外文档（代理池配置、搜索供应商、黏性缓存、签到机制……）
   docs/internal/       历史实测与决策记录 —— 保留作证据，不再维护
 test/                   17 个测试文件，238 个用例
-scripts/                 运维脚本（start/stop/restart/build/deploy/backup/healthcheck/logs）
+scripts/                 运维脚本（start/stop/restart/build/deploy/backup/healthcheck/logs/install-runner）
+deploy/                  多平台守护脚本（supervisor/systemd/launchd/windows）
 Dockerfile / docker-compose.yml / .dockerignore   容器化（见 docs/DEPLOYMENT_DOCKER.md）
 ARCHITECTURE.md          结构对照：Python PoC vs TS + Bun
 config.example.json      配置模板（config.json 含密钥，绝不入库）

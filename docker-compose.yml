@@ -7,3 +7,4 @@ services:
       - ./config.json:/app/config.json:ro   # 本机 config.json（含密钥），只读挂载
       - ./logs:/app/logs                    # 日志落盘
     restart: unless-stopped
+    # 注意：容器里 config.json 的 bind 需设为 0.0.0.0 才能从宿主机访问端口映射
