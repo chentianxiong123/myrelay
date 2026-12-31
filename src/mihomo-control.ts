@@ -2,11 +2,8 @@
  * mihomo controller API 客户端 —— myrelay 当 GUI 的控制面。
  *
  * 只读节点层：订阅（provider）与节点连通性（alive / delay）。
- * 出口层（端口 ↔ 出口）与额度层（身份 × 出口）仍归 myrelay：
- * `exits` 与 `pairHealth`，见 docs/mihomo-control-plane.md。
- *
- * 刻意不在这里重造延迟测速：节点延迟直接取 mihomo 健康检查写入的
- * `history[-1].delay`；需要刷新就调 provider 的 healthcheck 端点。
+ * myrelay 不写 mihomo 配置、不触发 healthcheck、不 reload mihomo。
+ * 出口层与额度层仍归 myrelay：`exits` 与 `pairHealth`，见 docs/mihomo-control-plane.md。
  */
 
 export interface MihomoConn {
@@ -129,16 +126,3 @@ export async function listNodes(conn: MihomoConn, opts: NodeFilter = {}): Promis
   return out;
 }
 
-/** 触发某个订阅的全量健康检查（异步，立即返回 204）。 */
-export async function healthCheckProvider(conn: MihomoConn, name: string): Promise<void> {
-  await call(conn, `/providers/proxies/${encodeURIComponent(name)}/healthcheck`, { method: "GET" }, 30000);
-}
-
-/** 热重载 config.yaml（用于订阅/端口变更后立即生效）。 */
-export async function reloadConfig(conn: MihomoConn, path: string): Promise<void> {
-  await call(conn, "/configs?force=true", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path }),
-  }, 30000);
-}

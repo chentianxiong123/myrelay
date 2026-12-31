@@ -1,5 +1,5 @@
 /**
- * mihomo IN-USER worker 的映射表（由 src/worker-gen.ts 生成）。
+ * mihomo IN-USER worker 的映射表（由 scripts/worker-gen.ts 离线生成）。
  *
  * 背景：mihomo 的出口只能按端口指定（一个 listener = 一个节点）。
  * 想「按节点名发请求」只能为每个节点开端口。

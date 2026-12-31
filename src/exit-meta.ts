@@ -3,7 +3,7 @@
  *
  * 出口的诉求是「稳定 IP」—— 但 IP 只能实测出来（/api/exit/test 的返回值），
  * 测完不存就丢了。所以这里落一份小缓存，页面直接显示。
- * 与 state.json（冷却/额度健康）分开：那是运行态判定，这是展示用事实。
+ * 冷却/额度健康是运行态判定、只留内存；这里是展示用事实缓存。
  */
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";

@@ -412,21 +412,8 @@ sub-rules:
     - IN-USER,u2,w2
     - MATCH,DIRECT`)}
                 </pre>
-                <p className="mt-1">{t('myrelay 读 worker-map.json（user → provider/name）把节点变成「虚拟出口」，测额度/冷却逻辑直接复用。')}</p>
-                <button
-                  onClick={async () => {
-                    setBusy('worker-sync')
-                    try {
-                      const r = await api.mihomoWorkerSync({})
-                      setMsg(`worker 已同步：${r.nodes} 节点 / ${r.users} 用户`)
-                    } catch (e: any) { setMsg(`worker 同步失败：${e.message}`) }
-                    finally { setBusy(null) }
-                  }}
-                  disabled={busy !== null}
-                  className="mt-2 rounded bg-sky-800 px-2 py-1 text-sky-200 hover:bg-sky-700 disabled:opacity-50"
-                >
-                  {busy === 'worker-sync' ? t('同步中…') : t('重新生成 worker 配置（订阅刷新后跑）')}
-                </button>
+                <p className="mt-1">{t('myrelay 只读 worker-map.json（user → provider/name）把节点变成「虚拟出口」，不写 mihomo 配置、不 reload。')}</p>
+                <p className="mt-1 text-gray-400">{t('需要重新生成时，离线手动运行：bun run scripts/worker-gen.ts，再自行在 mihomo 侧重载。')}</p>
               </section>
 
               <section>

@@ -106,7 +106,7 @@ function usage() {
   instances remove <id>           删实例
   pools list                      代理池列表（含 worker 订阅池）
   mihomo status                    mihomo 控制面：订阅 / worker / 内存
-  mihomo worker [sync]             worker 状态 / 重新生成（订阅刷新后跑）
+  mihomo worker                    worker 映射状态（只读；生成用 scripts/worker-gen.ts）
   mihomo scan                      重新扫描 mihomo listeners → 出口
   mihomo nodes [订阅]              mihomo 节点列表（只读）
   quota <pool> <instance>          测额度：用实例身份对池内每个节点发真实请求
@@ -269,12 +269,10 @@ async function cmdMihomo(args: string[]) {
     return;
   }
   if (sub === "worker") {
-    const [action] = args.slice(1);
+    const action = args[1];
     if (action === "sync") {
-      const r = await api<any>("/api/mihomo/worker/sync", "POST", {});
-      console.log(`worker 已同步：${r.nodes} 节点 / ${r.groups} 组 / ${r.users} 用户 / ${r.rules} 规则`);
-      console.log(`端口 ${r.port} · config ${r.configPath} · map ${r.mapPath}`);
-      return;
+      console.error("myrelay 不再改 mihomo 配置；请手动运行：bun run scripts/worker-gen.ts，然后在 mihomo 侧重载");
+      process.exit(1);
     }
     const r = await api<any>("/api/mihomo/worker");
     console.log(`worker 端口 ${r.port ?? "?"} | 用户 ${r.users} 个`);

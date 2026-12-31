@@ -3,10 +3,6 @@ import { normalizeExits, normalizeProxyPools, type AppConfig } from "../src/conf
 import { Gateway } from "../src/gateway.ts";
 import { Router } from "../src/router.ts";
 import { applyTestOutcomes } from "../src/test-run.ts";
-import { loadState, saveState, mergeState, type PersistedState } from "../src/state-store.ts";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 const HOUR = 3_600_000;
 
@@ -198,34 +194,5 @@ describe("测试冷却下延到池（applyTestOutcomes）", () => {
     applyTestOutcomes(r, cfg, [{ id: "i2", ok: false, status: 502, error: "boom", exitName: "e1" }]);
     expect(r.status().health["i2"]).toBeDefined();
     expect(r.status().health["i2"].cooldownLeftMs).toBeGreaterThan(0);
-  });
-});
-
-describe("state-store v2：出口/实例×出口健康落盘", () => {
-  it("round-trip 与 merge 保留 exitHealth / pairHealth", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "myrelay-state2-")), "state.json");
-    const state: PersistedState = {
-      version: 2, savedAt: new Date().toISOString(),
-      health: { i1: { cooldownUntil: Date.now() + HOUR, fails: 1 } },
-      exitHealth: { e1: { cooldownUntil: Date.now() + HOUR, fails: 2 } },
-      pairHealth: { "i1\u0000e2": { cooldownUntil: Date.now() + HOUR, fails: 3 } },
-      dailyTest: {},
-    };
-    expect(saveState(state, file)).toBe(true);
-    const got = loadState(file)!;
-    expect(got.exitHealth?.e1.fails).toBe(2);
-    expect(got.pairHealth?.["i1\u0000e2"].fails).toBe(3);
-    const merged = mergeState(got, { version: 2, savedAt: "", health: {}, exitHealth: { e2: { cooldownUntil: Date.now() + HOUR, fails: 1 } } });
-    expect(Object.keys(merged.exitHealth ?? {}).sort()).toEqual(["e1", "e2"]);
-  });
-
-  it("旧版 state.json（无 exitHealth/pairHealth）照样读", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "myrelay-state3-")), "state.json");
-    const fs = require("node:fs") as typeof import("node:fs");
-    fs.writeFileSync(file, JSON.stringify({ version: 1, savedAt: "x", health: { i1: { cooldownUntil: Date.now() + HOUR, fails: 1 } } }));
-    const got = loadState(file)!;
-    expect(got.version).toBe(2);
-    expect(got.health.i1.fails).toBe(1);
-    expect(got.exitHealth).toEqual({});
   });
 });

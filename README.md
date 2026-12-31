@@ -246,15 +246,15 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 
 「探测」只证明 `/models` 列表接口通；「测试示例」才证明**模型/搜索真能用**。两者都是手动触发，不挂定时任务。
 
-### 运行态持久化（重启不丢冷却）
+### 运行态只在内存（不持久化）
 
-`state.json`（项目根，已 gitignore）保存运行态：实例的冷却截止时间、失败计数、隔离标记、
-以及每日任务的「上次运行时间 / 上次结果」。
+`health` / `exitHealth` / `pairHealth`（实例冷却、出口连通性冷却、实例×出口额度冷却）
+以及每日任务上次运行时间全部只留内存：**不读也不写 `state.json`**。
 
-- **进程重启**（supervisor、面板「重启」）后接着算，不会「一键复活」。
-- **配置热重载**同样会把当前 health 带进新 Router —— 以前改一次配置就把所有冷却清空了。
-- 改动后 debounce 500ms 原子写一次（tmp + rename），SIGTERM/SIGINT 退出前同步写。
-- 过期的冷却读回时直接丢弃；文件损坏只打一条 stderr，不拦启动。
+- 进程重启（supervisor、面板「重启」）后清零，从干净状态重新观察。
+- 配置热重载（仅重读 config.json）会把当前内存 health 带进新 Router，不丢运行期观察。
+- myrelay 不写 mihomo 配置、不 reload mihomo、不触发 mihomo healthcheck；
+  mihomo 的订阅/节点/链式/健康检查由 mihomo 自己配置，myrelay 只读发现 listeners 与节点状态。
 
 ### 每日任务（按模板，每天测一次 → 自动排除坏实例）
 

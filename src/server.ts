@@ -2,7 +2,6 @@ import { handlePanel } from "./routes/panel.ts";
 import { handleV1 } from "./routes/v1.ts";
 import { json } from "./http.ts";
 import { createDailyTestScheduler } from "./daily-test.ts";
-import { loadState, mergeState, saveState, type PersistedState } from "./state-store.ts";
 import { Router } from "./router.ts";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -122,22 +121,11 @@ export function createServer(cfg: AppConfig) {
   configureMonitor(cfg.monitor);
 
   /**
-   * 命中永久隔离 → 写回 config.json（实例的 banned 标记）。
-   * 持久化的理由：隔离是「这个出口永久不能用」的判断，重启后不该又把它放回池里。
-   * 写文件用 try/catch 兜住：写失败也不能影响请求处理（内存态已隔离）。
+   * 命中永久隔离 → 只记日志；隔离状态保留在 Gateway 内存（本次运行内生效，重启清零）。
+   * 不写回 config.json：myrelay 的运行期选路状态不持久化。
    */
   const persistBan = (instanceId: string, ruleName: string): void => {
-    try {
-      const raw = readConfigFile();
-      const inst = (raw.instances ?? []).find((i: any) => i.id === instanceId);
-      if (!inst) return;
-      inst.banned = true;
-      inst.banRule = ruleName;
-      writeConfigFile(raw);
-      logSystem("instance_banned", `instance=${instanceId} rule=${ruleName}`, "warn");
-    } catch (e) {
-      logSystem("instance_ban_persist_failed", `instance=${instanceId} error=${String(e).slice(0, 120)}`, "error");
-    }
+    logSystem("instance_banned", `instance=${instanceId} rule=${ruleName}`, "warn");
   };
 
   /** 冷却事件 → 系统日志：冷却规则链命中 / 默认退避，面板系统日志里能看到 */
@@ -158,45 +146,14 @@ export function createServer(cfg: AppConfig) {
   const bindSticky = (r: Router): void => {
     bindStickySource(() => r.gateway.stickyMap, () => r.gateway.stickyVersion, liveCfg.sticky.ttlSeconds);
   };
-  // 从磁盘恢复运行态（冷却 / 失败数 / 隔离 / 每日任务上次运行时间）：
-  // 以前这些只在内存里，重启或一次热重载就全忘 —— 「429 已冻结 24 小时」立刻失效。
-  let persisted: PersistedState | null = loadState();
+  // 运行态（health / exitHealth / pairHealth）只留内存：不读也不写磁盘，重启清零。
+  // myrelay 只负责「这次请求走哪个出口」的运行期抉择，不持久化。
   let dailyTest: ReturnType<typeof createDailyTestScheduler> | null = null;
   // sticky 落盘默认关闭（只留内存）：未开启时不读 logs/sticky.json、不写盘、不承担任何定时器
   setStickyPersistEnabled(liveCfg.sticky.persist === true);
   const initialSticky = liveCfg.sticky.persist ? loadSticky(liveCfg.sticky.ttlSeconds) : new Map();
-  let router = buildRouter(liveCfg, initialSticky, persistBan, logCooldown, persisted?.health, {
-    exitHealth: persisted?.exitHealth,
-    pairHealth: persisted?.pairHealth,
-  });
+  let router = buildRouter(liveCfg, initialSticky, persistBan, logCooldown);
   bindSticky(router);
-
-  /**
-   * 状态落盘：改动后 debounce 500ms 写一次（原子写），进程退出前同步写。
-   * 不每次改都写：批量测试一次能改二十个实例，逐个写盘太浪费。
-   */
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  const persistNow = (): void => {
-    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-    const snap: PersistedState = {
-      version: 2,
-      savedAt: new Date().toISOString(),
-      health: router?.gateway?.snapshot() ?? {},
-      exitHealth: router?.gateway?.snapshotExits() ?? {},
-      pairHealth: router?.gateway?.snapshotPairs() ?? {},
-      dailyTest: dailyTest?.snapshot() ?? {},
-    };
-    if (saveState(snap)) persisted = snap;
-  };
-  const scheduleSave = (): void => {
-    if (saveTimer) return;
-    saveTimer = setTimeout(() => { saveTimer = null; persistNow(); }, 500);
-  };
-  router.gateway.onChange = scheduleSave;
-  process.on("exit", persistNow);
-  for (const sig of ["SIGTERM", "SIGINT"] as const) {
-    process.on(sig, () => { persistNow(); process.exit(0); });
-  }
 
   /** 本站密钥集合：只支持一个 token，去空去重 */
   const gatewayKeysOf = (c: AppConfig): string[] => {
@@ -261,7 +218,6 @@ export function createServer(cfg: AppConfig) {
       pairHealth: router?.gateway?.snapshotPairs(),
     };
     router = buildRouter(next, seedSticky, persistBan, logCooldown, seedHealth, seedPool);
-    router.gateway.onChange = scheduleSave;
     bindSticky(router);
     // sticky 落盘开关随配置热生效：关 → 停定时器/停写盘；开 → 起定时器（并把磁盘上未过期的 pin 并回内存）
     const nextPersist = next.sticky.persist === true;
@@ -532,7 +488,6 @@ export function createServer(cfg: AppConfig) {
   dailyTest = createDailyTestScheduler({
     cfg: () => liveCfg,
     router: () => router,
-    seed: persisted?.dailyTest as any,
   });
 
   const server = Bun.serve({
@@ -622,8 +577,6 @@ export function createServer(cfg: AppConfig) {
   });
 
   dailyTest?.start();
-  const restoredHealth = Object.keys(persisted?.health ?? {}).length;
-  if (restoredHealth) logSystem("state_restore", `health=${restoredHealth} file=state.json`, "info");
   return server;
 }
 

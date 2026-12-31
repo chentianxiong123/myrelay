@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { controllerBase, mihomoHeaders, listProviders, listNodes, healthCheckProvider } from "../src/mihomo-control.ts";
+import { controllerBase, mihomoHeaders, listProviders, listNodes } from "../src/mihomo-control.ts";
 
 /**
  * mihomo controller API 客户端。
@@ -104,22 +104,5 @@ describe("listNodes 过滤", () => {
     expect(ns.map(n => n.name)).toEqual(["香港01", "日本02"]);
     expect(ns[0].provider).toBe("ermaozi");
     expect(ns[0].delay).toBe(120);
-  });
-});
-
-describe("healthCheckProvider", () => {
-  it("命中 provider healthcheck 端点", async () => {
-    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
-    stubFetch(null, seen);
-    await healthCheckProvider({ controller: "127.0.0.1:9090", secret: "x" }, "ermaozi");
-    expect(seen[0].url).toBe("http://127.0.0.1:9090/providers/proxies/ermaozi/healthcheck");
-  });
-
-  it("provider 名要 URL 编码", async () => {
-    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
-    stubFetch(null, seen);
-    await healthCheckProvider({ controller: "127.0.0.1:9090", secret: "" }, "免费 池");
-    expect(seen[0].url).toContain("healthcheck");
-    expect(seen[0].url).not.toContain(" ");
   });
 });

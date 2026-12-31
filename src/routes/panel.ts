@@ -35,7 +35,7 @@ import { getSearchProvider, searchProviderList, SEARCH_PROVIDERS } from "../sear
 import { handleMcp, type McpTool } from "../mcp.ts";
 import { json } from "../http.ts";
 import { applyTestOutcomes, pickTestModel, runChatTest, runWithConcurrency } from "../test-run.ts";
-import { listProviders as listMihomoProviders, listNodes as listMihomoNodes, healthCheckProvider, reloadConfig as reloadMihomoConfig, controllerBase, type MihomoConn } from "../mihomo-control.ts";
+import { listProviders as listMihomoProviders, listNodes as listMihomoNodes, type MihomoConn } from "../mihomo-control.ts";
 import { getAllExitMeta, recordExitTest, forgetExit } from "../exit-meta.ts";
 
 /**
@@ -393,29 +393,8 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     });
   }
 
-  // ── mihomo 控制面：节点层连通性（只读 + 手动刷新） ──
-  // 出口层/额度层仍归 myrelay；这里只回答「订阅里哪些节点还活着、延迟多少」。
-  /** 要生成 worker 的订阅 = 全部 HTTP 订阅 - 出口 listener 用到的订阅 */
-  const pickWorkerProviders = async (configPath: string, conn: MihomoConn): Promise<string[]> => {
-    const cfgText = readFileSync(configPath, "utf8");
-    const cfg = Bun.YAML.parse(cfgText) as any;
-    const usedByExits = new Set<string>();
-    for (const l of (cfg.listeners ?? [])) {
-      if (l?.name === "worker") continue;
-      const g = (cfg["proxy-groups"] ?? []).find((x: any) => x?.name === l?.proxy);
-      for (const u of (g?.use ?? [])) usedByExits.add(String(u));
-    }
-    const res = await fetch(`${controllerBase(conn.controller)}/providers/proxies`, {
-      headers: { accept: "application/json", ...(conn.secret ? { authorization: `Bearer ${conn.secret}` } : {}) },
-    });
-    if (!res.ok) throw new Error(`mihomo /providers/proxies HTTP ${res.status}`);
-    const data = (await res.json()) as any;
-    const all = Object.entries<any>(data?.providers ?? {})
-      .filter(([n, p]) => p?.vehicleType === "HTTP" && !usedByExits.has(n))
-      .map(([n]) => n);
-    return all;
-  };
-
+  // ── mihomo 控制面：只读节点层状态 ──
+  // myrelay 不写 mihomo 配置、不触发 healthcheck、不 reload mihomo；这里只读订阅/节点状态。
   const mihomoConn = (): MihomoConn => {
     const s = readConfigFile()["mihomoSync"] ?? {};
     return { controller: s.controller ?? "127.0.0.1:9090", secret: s.secret ?? "" };
@@ -451,16 +430,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     } catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
   }
 
-  if (req.method === "POST" && path === "/api/mihomo/healthcheck") {
-    let body: any;
-    try { body = await req.json(); } catch { return json(400, { error: "invalid json" }); }
-    const name = String(body.provider ?? "").trim();
-    if (!name) return json(400, { error: "provider required" });
-    try { await healthCheckProvider(mihomoConn(), name); return json(200, { ok: true, provider: name }); }
-    catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
-  }
-
-  // ── IN-USER worker：生成 / 状态 ──
+  // ── IN-USER worker：只读状态（配置由离线脚本 scripts/worker-gen.ts 手动生成） ──
   if (path === "/api/mihomo/worker") {
     try {
       const wmPath = join(projectRoot(), "worker-map.json");
@@ -478,39 +448,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     } catch (e) { return json(500, { error: String(e).slice(0, 200) }); }
   }
 
-  if (req.method === "POST" && path === "/api/mihomo/worker/sync") {
-    let body: any = {};
-    try { body = await req.json(); } catch { /* 允许空 body */ }
-    try {
-      const s = readConfigFile()["mihomoSync"] ?? {};
-      const configPath = String(s.path ?? "/etc/mihomo/config.yaml");
-      const conn = mihomoConn();
-      const { genWorker, reloadMihomo } = await import("../worker-gen.ts");
-
-      // 要生成 worker 的订阅：默认 = 全部 HTTP 订阅 - 出口（listener）用到的订阅
-      const r = await genWorker({
-        configPath,
-        controller: conn.controller,
-        secret: conn.secret,
-        providers: Array.isArray(body.providers) ? body.providers.map(String) : await pickWorkerProviders(configPath, conn),
-        port: body.port ? Number(body.port) : undefined,
-        password: body.password ? String(body.password) : undefined,
-      });
-      await reloadMihomo(conn.controller, conn.secret, configPath);
-      deps.reloadRuntime();
-      return json(200, { ok: true, ...r });
-    } catch (e) { return json(500, { error: String(e).slice(0, 300) }); }
-  }
-
-  if (req.method === "POST" && path === "/api/mihomo/reload") {
-    try {
-      const s = readConfigFile()["mihomoSync"] ?? {};
-      await reloadMihomoConfig(mihomoConn(), s.path ?? "/etc/mihomo/config.yaml");
-      return json(200, { ok: true });
-    } catch (e) { return json(502, { error: String(e).slice(0, 200) }); }
-  }
-
-  // 重新扫描 mihomo listeners → 出口（file 模式读本地 config.yaml；url 模式拉远程配置 + 认证）
+  // 重新扫描 mihomo listeners → 出口（只读发现：file 模式读本地 config.yaml；url 模式拉远程配置 + 认证）
   if (req.method === "POST" && path === "/api/mihomo/scan") {
     try {
       const s = readConfigFile()["mihomoSync"] ?? {};
