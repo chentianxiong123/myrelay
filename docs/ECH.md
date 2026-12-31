@@ -38,7 +38,7 @@ echproxy 是独立服务（独立仓库 `github.com/chentianxiong123/echproxy`�
 
 ```bash
 echproxy -listen 127.0.0.1:10090 -fingerprint chrome \
-  -doh https://edge.1molchuan.top/linuxdo -ca /tmp/echproxy/ca.pem -max-concurrent 32
+  -doh https://edge.1molchuan.top/linuxdo -ca /var/lib/echproxy/ca.pem -max-concurrent 32
 ```
 
 健康检查：`curl http://127.0.0.1:10090/healthz`（返回 `{"ok":true,...}`）。
