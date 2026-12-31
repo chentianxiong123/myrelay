@@ -231,6 +231,18 @@ describe("opencode-cli 移植模块", () => {
     expect(out.messages[2].content).toBe("Hello!"); // assistant 历史原样保留
     expect((out.tools as any[]).length).toBe(13);
   });
+  it("剥离易变 <total_tokens> 计数块，保持前缀缓存稳定", () => {
+    const out = cliBuildChatBody({
+      model: "deepseek-v4.1-flash-free",
+      messages: [
+        { role: "user", content: "<total_tokens>12345 tokens left</total_tokens>\n\n你好" },
+        { role: "system", content: "ctx <total_tokens>999 tokens left</total_tokens>" },
+      ],
+    } as any).body as any;
+    const joined = out.messages.map((m: any) => typeof m.content === "string" ? m.content : JSON.stringify(m.content)).join("\n");
+    expect(joined).not.toContain("<total_tokens>");
+    expect(joined).toContain("你好");
+  });
   it("客户端工具改名 mcp_ 且历史引用同步", () => {
     const out = cliBuildChatBody({
       model: "hy4-flash-free",

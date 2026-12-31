@@ -2,6 +2,7 @@ import {
   buildChatBody,
   buildRequestHeaders,
   createIdentityFromSeed,
+  isTitleRequest,
 } from "../opencode/cli/request.ts";
 import { canonicalSessionID, stableProjectID } from "../opencode/cli/identity.ts";
 import { restoreResponseStream } from "../opencode/fingerprint.ts";
@@ -131,6 +132,15 @@ export class OpencodeZenTemplate implements Template {
       record(502, instance.template, err, instance.id);
       return { status: 502, body: null, errorText: err, transport: true };
     }
+    // 标题生成请求被上游 429/403 拒绝时，本地用首条 user 文本生成标题返回 200
+    // （对齐最新参考：标题是装饰性请求，不该把额度/限流错误透传给客户端）
+    if ((resp.status === 429 || resp.status === 403) && isTitleRequest(request as any)) {
+      await resp.body?.cancel().catch(() => {});
+      const title = fallbackTitleFromBody(request);
+      log(instance.id, model, "title-fallback", `${resp.status} -> 200`);
+      record(200, instance.template, undefined, instance.id);
+      return titleChatResult(modelId, title, body.stream === true);
+    }
 
     const ms = Date.now() - t0;
     log(instance.id, model, "status", resp.status, `${(ms / 1000).toFixed(2)}s`,
@@ -187,4 +197,44 @@ export class OpencodeZenTemplate implements Template {
   }
 }
 
+/** 从请求正文首条 user/system 文本生成一个短标题 */
+function fallbackTitleFromBody(body: Record<string, any>): string {
+  const msgs = Array.isArray(body?.messages) ? body.messages : [];
+  let text = "";
+  for (const m of msgs) {
+    if (!m || !["user", "system", "developer"].includes(String(m.role))) continue;
+    if (typeof m.content === "string") { text = m.content; break; }
+    if (Array.isArray(m.content)) {
+      const p = m.content.find((x: any) => typeof x?.text === "string");
+      if (p) { text = p.text; break; }
+    }
+  }
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  return (clean.length > 60 ? clean.slice(0, 57).trimEnd() + "..." : clean) || "New conversation";
+}
 
+/** 构造与 opencode 转发路径兼容的本地标题响应（SSE 或 JSON） */
+function titleChatResult(model: string, title: string, wantStream: boolean): ChatResult {
+  const created = Math.floor(Date.now() / 1000);
+  const id = `chatcmpl-title-${Date.now().toString(36)}`;
+  if (!wantStream) {
+    const obj = {
+      id, object: "chat.completion", created, model,
+      choices: [{ index: 0, message: { role: "assistant", content: title }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    };
+    return {
+      status: 200,
+      body: new Response(JSON.stringify(obj), { status: 200, headers: { "content-type": "application/json" } }).body,
+      headers: { "content-type": "application/json" },
+    };
+  }
+  const chunk1 = { id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: { role: "assistant", content: title }, finish_reason: null }] };
+  const chunk2 = { id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } };
+  const sse = `data: ${JSON.stringify(chunk1)}\n\ndata: ${JSON.stringify(chunk2)}\n\ndata: [DONE]\n\n`;
+  return {
+    status: 200,
+    body: new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }).body,
+    headers: { "content-type": "text/event-stream" },
+  };
+}

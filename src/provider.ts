@@ -41,17 +41,25 @@ export function upstreamHeaders(resp: Response): Record<string, string> {
  */
 export function parseRetryAfterMs(headers?: Record<string, string>, now = Date.now()): number | undefined {
   if (!headers) return undefined;
+  // 最新参考实现除了 retry-after，还会读常见 ratelimit reset 头
+  const names = ["retry-after", "x-ratelimit-reset", "ratelimit-reset", "x-rate-limit-reset"];
   let raw: string | undefined;
-  for (const [k, v] of Object.entries(headers)) {
-    if (k.toLowerCase() === "retry-after") { raw = v; break; }
+  for (const want of names) {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === want && String(v).trim()) { raw = v; break; }
+    }
+    if (raw !== undefined) break;
   }
   if (raw === undefined) return undefined;
   const s = String(raw).trim();
   if (!s) return undefined;
   if (/^\d+(?:\.\d+)?$/.test(s)) {
-    const sec = Number(s);
-    if (!Number.isFinite(sec) || sec <= 0) return undefined;
-    return Math.round(sec * 1000);
+    const n = Number(s);
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    // 10 位秒级 / 13 位毫秒级 Unix 时间戳
+    if (n > 1e12) { const d = Math.round(n) - now; return d > 0 ? d : undefined; }
+    if (n > 1e9) { const d = Math.round(n * 1000) - now; return d > 0 ? d : undefined; }
+    return Math.round(n * 1000);
   }
   const t = Date.parse(s);
   if (!Number.isFinite(t)) return undefined;

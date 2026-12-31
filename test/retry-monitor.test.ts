@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { upstreamHeaders } from "../src/provider.ts";
+import { upstreamHeaders, parseRetryAfterMs } from "../src/provider.ts";
 import { upstreamErrorHeaders } from "../src/routes/v1.ts";
 import { normalizeMonitorConfig, DEFAULT_MONITOR_CONFIG } from "../src/config.ts";
 import {
@@ -185,5 +185,16 @@ describe("监控红绿灯：阈值可配", () => {
     const st = getInstanceStats().find(i => i.id === "inst-1");
     expect(st?.status).toBe("degraded");
     resetMonitor();
+  });
+});
+
+
+describe("parseRetryAfterMs（新参考：多限流头 / 时间戳）", () => {
+  it("支持 retry-after 秒数、ratelimit-reset 头与 Unix 时间戳", () => {
+    const now = 1_800_000_000_000;
+    expect(parseRetryAfterMs({ "retry-after": "90" }, now)).toBe(90000);
+    expect(parseRetryAfterMs({ "x-ratelimit-reset": "1800000300" }, now)).toBe(300000);
+    expect(parseRetryAfterMs({ "x-ratelimit-reset": "1800000005000" }, now)).toBe(5000);
+    expect(parseRetryAfterMs({ "ratelimit-reset": "Wed, 30 Dec 2026 16:05:00 GMT" }, Date.parse("Wed, 30 Dec 2026 16:00:00 GMT"))).toBe(300000);
   });
 });

@@ -298,6 +298,30 @@ function injectOfficialPrompt(messages: ChatMessage[], model: string): boolean {
 /* Title requests                                                      */
 /* ------------------------------------------------------------------ */
 
+// 客户端每轮注入的上下文剩余计数 <total_tokens>...；值逐请求变化会让
+// 上游前缀缓存从该位置断开。对齐最新参考实现：发送前剥离，保持消息前缀稳定。
+const VOLATILE_TOKEN_COUNT_RE = /\s*<total_tokens>[\s\S]*?<\/total_tokens>\s*/g;
+
+function stripVolatileCounters(messages: ChatMessage[]): void {
+  for (const msg of messages) {
+    if (!msg || !["user", "system", "developer"].includes(String(msg.role))) continue;
+    const content: any = msg.content;
+    if (typeof content === "string") {
+      const rest = content.replace(VOLATILE_TOKEN_COUNT_RE, "").trim();
+      if (rest !== content) msg.content = rest;
+    } else if (Array.isArray(content)) {
+      const out: any[] = [];
+      for (const part of content) {
+        if (!part || typeof part !== "object" || typeof part.text !== "string") { out.push(part); continue; }
+        const rest = part.text.replace(VOLATILE_TOKEN_COUNT_RE, "").trim();
+        if (!rest) continue;
+        out.push(rest === part.text ? part : { ...part, text: rest });
+      }
+      msg.content = out;
+    }
+  }
+}
+
 const TITLE_MARKERS =
   /generate a title|write a title|create a title|come up with a title|title (?:for|of) (?:this|the) (?:conversation|chat|session|exchange|request)|conversation title|summarize (?:this|the) conversation/i;
 
@@ -383,6 +407,7 @@ export function buildChatBody(request: ChatCompletionRequest): BuiltChatBody {
   const messages = Array.isArray(request.messages)
     ? request.messages.map((message) => ({ ...message }))
     : [];
+  stripVolatileCounters(messages);
   const body: Record<string, unknown> = {};
   const limit = request.max_completion_tokens ?? request.max_tokens;
 
