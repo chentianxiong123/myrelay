@@ -1,15 +1,12 @@
-# 多平台部署脚本
+# 部署文档索引
 
-所有平台共用同一个服务目录结构（默认 `/opt/myrelay` 或仓库目录）和进程入口
-`myrelay run src/index.ts`。
+每个平台一份**自包含**文档（安装、配置、构建、守护、验证、升级、备份、排障、安全），不再依赖中央部署文档。
 
+- [手动 / 前台运行（Linux / macOS）](./manual/README.md)
 - [supervisor（Linux）](./supervisor/README.md)
 - [systemd（Linux）](./systemd/README.md)
 - [launchd（macOS）](./launchd/README.md)
 - [Windows](./windows/README.md)
 - [Docker](./docker/README.md)
 
-进程名让 Bun 显示为 `myrelay`：先运行 `./scripts/install-runner.sh`（Linux/macOS）
-或 `deploy\windows\install-runner.ps1`（Windows）。
-
-完整说明见 [docs/DEPLOYMENT_SERVICES.md](../docs/DEPLOYMENT_SERVICES.md)。
+共同点：运行时目前是 Bun；进程名 `myrelay` 通过 `scripts/install-runner.sh` / `deploy\windows\install-runner.ps1` 创建同名二进制链接实现。
