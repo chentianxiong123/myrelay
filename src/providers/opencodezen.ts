@@ -1,10 +1,11 @@
 import {
   buildChatBody,
   buildRequestHeaders,
+  buildRequestHeadersV1,
   createIdentityFromSeed,
   isTitleRequest,
 } from "../opencode/cli/request.ts";
-import { canonicalSessionID, stableProjectID } from "../opencode/cli/identity.ts";
+import { canonicalSessionID, newMessageID, stableProjectID } from "../opencode/cli/identity.ts";
 import { restoreResponseStream } from "../opencode/fingerprint.ts";
 import { netFetch } from "../net.ts";
 import { record } from "../monitor.ts";
@@ -32,12 +33,14 @@ export class OpencodeZenTemplate implements Template {
   readonly type = "opencodezen";
   private modelsList: string[];
   private upstream: string;
+  private zenUpstream: string;
   private client: string;
   private version: string;
 
   constructor(private cfg: TemplateConfig) {
     this.modelsList = cfg.models ?? DEFAULT_MODELS;
     this.upstream = (cfg.upstream ?? "https://opencode.ai/inference/openai/v1").replace(/\/$/, "");
+    this.zenUpstream = (String((cfg as any).zen_upstream ?? "https://opencode.ai/zen/v1")).replace(/\/$/, "");
     const ua = cfg.user_agent ?? "opencode/latest/2.3.0/cli";
     const m = ua.match(/opencode\/[^/]+\/([^/]+)\/([^/]+)/);
     this.version = m?.[1] ?? "2.1.1";
@@ -97,6 +100,7 @@ export class OpencodeZenTemplate implements Template {
 
     // project：客户端显式 x-opencode-project / metadata.project_id 保留（非形状则哈希成 40hex）；
     // 未提供时 createIdentityFromSeed 默认每次请求随机新 40hex（对齐最新免费层记账）。
+    const tier = resolveOpenCodeTier(instance.apiKey);
     const rawProject = lower["x-opencode-project"] || (body as any)?.metadata?.project_id;
     let projectID: string | undefined;
     if (typeof rawProject === "string" && rawProject.trim()) {
@@ -106,17 +110,20 @@ export class OpencodeZenTemplate implements Template {
     const childRaw = lower["x-opencode-session-id"];
     const parentRaw = lower["x-parent-session-id"] || lower["x-opencode-parent-session-id"];
     const identity = createIdentityFromSeed(String(seed), {
-      client: this.client, version: this.version,
+      client: "cli",
+      version: tier.zen ? "1.19.3" : this.version,
       ...(projectID ? { projectID } : {}),
       ...(childRaw ? { childSessionID: canonicalSessionID(String(childRaw)) } : {}),
       ...(parentRaw ? { parentSessionID: canonicalSessionID(String(parentRaw)) } : {}),
     });
-    const built = buildChatBody(request as any);
-    const wireHeaders = buildRequestHeaders({
-      apiKey: instance.apiKey || "public", identity, json: true,
-    });
+    const built = buildChatBody(request as any, { v1: tier.zen });
+    const wireHeaders = tier.zen
+      ? buildRequestHeadersV1({
+          apiKey: tier.apiKey, identity, messageID: newMessageID(), json: true,
+        })
+      : buildRequestHeaders({ apiKey: tier.apiKey, identity, json: true });
 
-    const url = `${this.upstream}/chat/completions`;
+    const url = `${tier.zen ? this.zenUpstream : this.upstream}/chat/completions`;
     const t0 = Date.now();
     let resp: Response;
     let via: string | null = null;
@@ -195,6 +202,23 @@ export class OpencodeZenTemplate implements Template {
     const out: Record<string, string> = upstreamHeaders(resp);
     return { status: resp.status, body: resp.body, headers: out };
   }
+}
+
+export function resolveOpenCodeTier(rawKey: string | undefined): { zen: boolean; apiKey: string } {
+  const k = String(rawKey ?? "").trim();
+  if (!k || k === "public") return { zen: false, apiKey: "public" };
+  if (k.startsWith("zen:")) {
+    const rest = k.slice("zen:".length).trim();
+    if (rest) return { zen: true, apiKey: rest };
+  }
+  if (k.startsWith("go:")) {
+    const rest = k.slice("go:".length).trim();
+    return rest ? { zen: true, apiKey: rest } : { zen: false, apiKey: "public" };
+  }
+  if ((k.startsWith("sk-") || k.startsWith("oc_sk-") || k.startsWith("oc_sk_")) && k.length > 15) {
+    return { zen: true, apiKey: k };
+  }
+  return { zen: false, apiKey: "public" };
 }
 
 /** 从请求正文首条 user/system 文本生成一个短标题 */

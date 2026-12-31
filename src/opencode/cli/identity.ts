@@ -84,6 +84,22 @@ export function stableProjectID(session: string): string {
     .slice(0, 40);
 }
 
+let msgLastMilli = 0;
+let msgCounter = 0;
+
+/**
+ * 1.x lane（/zen）的 x-opencode-request 消息 ID：`msg_` + 升序时间戳形状
+ * （ms*0x1000+counter 的低 48 位，非反转）+ 14 位 base62 随机。
+ */
+export function newMessageID(now = Date.now()): string {
+  const ms = Math.floor(now);
+  if (ms !== msgLastMilli) { msgLastMilli = ms; msgCounter = 0; }
+  msgCounter++;
+  const value = ((BigInt(ms) * 4096n + BigInt(msgCounter)) & MASK_48);
+  const hex = value.toString(16).padStart(12, "0");
+  return `msg_${hex}${base62Fixed(randomBytes(10), 14)}`;
+}
+
 /** W3C trace context + B3 in the shape the official client's fetch sends. */
 export function traceHeaders(): Record<string, string> {
   const entropy = randomBytes(32).toString("hex");

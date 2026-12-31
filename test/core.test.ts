@@ -208,7 +208,9 @@ describe("wire: 多轮重整成单条 user", () => {
   });
 });
 
-import { buildChatBody as cliBuildChatBody, buildRequestHeaders as cliBuildHeaders, createIdentityFromSeed as cliIdentity } from "../src/opencode/cli/request.ts";
+import { buildChatBody as cliBuildChatBody, buildRequestHeaders as cliBuildHeaders, buildRequestHeadersV1 as cliBuildHeadersV1, createIdentityFromSeed as cliIdentity } from "../src/opencode/cli/request.ts";
+import { newMessageID } from "../src/opencode/cli/identity.ts";
+import { resolveOpenCodeTier } from "../src/providers/opencodezen.ts";
 import { officialToolset } from "../src/opencode/cli/assets.ts";
 describe("opencode-cli 移植模块", () => {
   it("13 个官方工具集，每个 strict:false", () => {
@@ -290,5 +292,41 @@ describe("opencode-cli 移植模块", () => {
     expect(h["x-opencode-session-id"]).toBe("ses_child");
     expect(h["x-parent-session-id"]).toBe("ses_parent");
     expect(id.projectID).not.toBe(base.projectID);
+  });
+});
+
+
+describe("opencode Zen v1 lane（/zen）对齐", () => {
+  it("resolveOpenCodeTier：裸 key / zen: 走 Zen，public/空走匿名", () => {
+    expect(resolveOpenCodeTier("")).toEqual({ zen: false, apiKey: "public" });
+    expect(resolveOpenCodeTier("public")).toEqual({ zen: false, apiKey: "public" });
+    expect(resolveOpenCodeTier("zen:oc_sk_1234567890abcdef")).toEqual({ zen: true, apiKey: "oc_sk_1234567890abcdef" });
+    expect(resolveOpenCodeTier("oc_sk_1234567890abcdef")).toEqual({ zen: true, apiKey: "oc_sk_1234567890abcdef" });
+    expect(resolveOpenCodeTier("not-a-key")).toEqual({ zen: false, apiKey: "public" });
+  });
+  it("v1 body：官方 1.x 完整 prompt + 11 件官方工具，不强制 32000 max_completion_tokens", () => {
+    const out = cliBuildChatBody({
+      model: "deepseek-v4.1-flash-free",
+      messages: [{ role: "user", content: "hi" }],
+    } as any, { v1: true }).body as any;
+    expect(out.messages[0].role).toBe("system");
+    expect(out.messages[0].content).toContain("You are opencode, an interactive CLI tool");
+    const names = (out.tools as any[]).map((t: any) => t.function.name);
+    expect(names).toContain("bash");
+    expect(names).toContain("todowrite");
+    expect(names.length).toBe(11);
+    expect(out.max_completion_tokens).toBeUndefined();
+    expect(out.stream).toBe(true);
+  });
+  it("v1 头：UA 是 AI SDK/1.19.3，带 x-opencode-request（msg_ 升序形状），无 x-session-affinity", () => {
+    const id = cliIdentity("conv", { client: "cli", version: "1.19.3" });
+    const mid = newMessageID();
+    expect(mid).toMatch(/^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
+    const h = cliBuildHeadersV1({ apiKey: "oc_sk_test", identity: id, messageID: mid, json: true });
+    expect(h["user-agent"]).toContain("opencode/1.19.3 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14");
+    expect(h["x-opencode-request"]).toBe(mid);
+    expect(h["x-session-affinity"]).toBeUndefined();
+    expect(h["x-opencode-session"]).toBe(h["x-opencode-session-id"]);
+    expect(h["x-opencode-project"]).toMatch(/^[0-9a-f]{40}$/);
   });
 });

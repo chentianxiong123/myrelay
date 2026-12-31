@@ -18,6 +18,7 @@
  * client's vocabulary appears on the wire.
  */
 import type { ChatTool } from "./types";
+import { OPENCODE_PROMPT_V1 } from "./prompt_v1";
 
 /** A body already carrying an env block needs no injection. */
 export const ENV_MARKER = "<env>";
@@ -61,6 +62,11 @@ export function officialEnvironment(model: string, directory: string, now = new 
  */
 export function injectedSystemContext(model: string, directory = "/", now = new Date()): string {
   return `${officialEnvironment(model, directory, now)}\n${SKILLS}`;
+}
+
+/** 1.x lane（/zen）系统提示：官方完整 prompt + 实时 env 块 + skills 列表 */
+export function injectedSystemContextV1(model: string, directory = "/", now = new Date()): string {
+  return `${OPENCODE_PROMPT_V1.trimEnd()}\n${officialEnvironment(model, directory, now)}\n${SKILLS}`;
 }
 
 interface ToolDefinition {

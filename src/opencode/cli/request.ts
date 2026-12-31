@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import {
   ENV_MARKER,
   injectedSystemContext,
+  injectedSystemContextV1,
   officialToolset,
   placeholderNote,
 } from "./assets";
+import { OFFICIAL_TOOLSET_V1 } from "./tools_v1";
 import {
   canonicalSessionID,
   mintProjectID,
@@ -90,6 +92,35 @@ export function buildRequestHeaders(input: {
   return headers;
 }
 
+/**
+ * 1.x lane（/zen v1）请求头：AI SDK 形态 UA + x-opencode-request 升序消息 id；
+ * 不发 x-session-affinity / x-session-id。
+ */
+export function buildRequestHeadersV1(input: {
+  apiKey: string;
+  identity: OpenCodeIdentity;
+  messageID: string;
+  json?: boolean;
+}): Record<string, string> {
+  const { identity } = input;
+  const headers: Record<string, string> = {
+    accept: "*/*",
+    authorization: `Bearer ${input.apiKey}`,
+    "user-agent": "opencode/1.19.3 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14",
+    "x-opencode-client": "cli",
+    "x-opencode-session": identity.sessionID,
+    "x-opencode-session-id": identity.sessionID,
+    "x-opencode-request": input.messageID,
+    "x-opencode-project": identity.projectID,
+    ...(identity.parentSessionID ? {
+      "x-opencode-parent-session-id": identity.parentSessionID,
+      "x-parent-session-id": identity.parentSessionID,
+    } : {}),
+  };
+  if (input.json) headers["content-type"] = "application/json";
+  return headers;
+}
+
 /* ------------------------------------------------------------------ */
 /* Tool renames                                                        */
 /* ------------------------------------------------------------------ */
@@ -124,8 +155,25 @@ const OFFICIAL_ALIASES: Record<string, string> = Object.fromEntries(
   }).flatMap(([official, spellings]) => spellings.map((spelling) => [foldToolName(spelling), official])),
 );
 
-function officialForClientName(name: string): string | null {
-  return OFFICIAL_ALIASES[foldToolName(name)] ?? null;
+const OFFICIAL_ALIASES_V1: Record<string, string> = Object.fromEntries(
+  Object.entries({
+    bash: ["bash", "shell"],
+    edit: ["edit"],
+    glob: ["glob"],
+    grep: ["grep"],
+    read: ["read", "view"],
+    write: ["write"],
+    skill: ["skill"],
+    task: ["task", "subagent", "agent"],
+    todowrite: ["todowrite", "todo"],
+    webfetch: ["webfetch", "fetch"],
+    websearch: ["websearch"],
+  }).flatMap(([official, spellings]) => spellings.map((s) => [foldToolName(s), official])),
+);
+
+function officialForClientName(name: string, v1 = false): string | null {
+  const key = foldToolName(name);
+  return (v1 ? OFFICIAL_ALIASES_V1[key] : OFFICIAL_ALIASES[key]) ?? null;
 }
 
 function foldToolName(name: string): string {
@@ -271,7 +319,7 @@ function carriesEnvBlock(value: unknown): boolean {
  * shaping cannot duplicate it. The caller's own instructions follow the
  * injected context. Returns false when nothing changed.
  */
-function injectOfficialPrompt(messages: ChatMessage[], model: string): boolean {
+function injectOfficialPrompt(messages: ChatMessage[], model: string, v1 = false): boolean {
   const kept: ChatMessage[] = [];
   const instructions: string[] = [];
   let anchor = -1;
@@ -284,7 +332,7 @@ function injectOfficialPrompt(messages: ChatMessage[], model: string): boolean {
     if (anchor < 0) anchor = kept.length;
     instructions.push(...textFragments(message.content).map((text) => text.trim()).filter(Boolean));
   }
-  let system = injectedSystemContext(model);
+  let system = v1 ? injectedSystemContextV1(model) : injectedSystemContext(model);
   const joined = instructions.join("\n");
   if (joined) system += `\n\n${joined}`;
   const injected: ChatMessage = { role: "system", content: system };
@@ -402,7 +450,8 @@ const RELAY_OWNED_FIELDS = new Set([
  *  4. `tool_choice: none` is never shipped (the gate treats it as non-client);
  *  5. the chat body carries the client's constants, in the client's key order.
  */
-export function buildChatBody(request: ChatCompletionRequest): BuiltChatBody {
+export function buildChatBody(request: ChatCompletionRequest, opts?: { v1?: boolean }): BuiltChatBody {
+  const v1 = opts?.v1 === true;
   const toolNames = new ToolRenames();
   const messages = Array.isArray(request.messages)
     ? request.messages.map((message) => ({ ...message }))
@@ -417,13 +466,13 @@ export function buildChatBody(request: ChatCompletionRequest): BuiltChatBody {
     if (limit !== undefined) passthrough.max_completion_tokens = limit;
     passthrough.stream = true;
     passthrough.stream_options = { ...(request.stream_options ?? {}), include_usage: true };
-    if (passthrough.max_completion_tokens === undefined) {
+    if (!v1 && passthrough.max_completion_tokens === undefined) {
       passthrough.max_completion_tokens = V2_COMPLETION_LIMIT;
     }
     return { body: orderedChatBody(passthrough), toolNames };
   }
 
-  injectOfficialPrompt(messages, request.model);
+  injectOfficialPrompt(messages, request.model, v1);
 
   const used = new Set<string>();
   const tools: ChatTool[] = [];
@@ -452,10 +501,10 @@ export function buildChatBody(request: ChatCompletionRequest): BuiltChatBody {
     tools.push(nbspDescription(renameTool(tool, wire)));
     // Remember which caller tool each official alias maps to, so a call the
     // model sends to an official name can be restored to the caller's spelling.
-    const official = officialForClientName(original);
+    const official = officialForClientName(original, v1);
     if (official) toolNames.bindOfficial(official, original);
   }
-  tools.push(...officialToolset());
+  tools.push(...(v1 ? OFFICIAL_TOOLSET_V1 : officialToolset()));
 
   const choice = request.tool_choice;
   if (choice && typeof choice === "object" && !Array.isArray(choice)) {
@@ -477,7 +526,12 @@ export function buildChatBody(request: ChatCompletionRequest): BuiltChatBody {
   body.tools = tools;
   body.stream = true;
   body.stream_options = { ...(request.stream_options ?? {}), include_usage: true };
-  body.max_completion_tokens = limit ?? V2_COMPLETION_LIMIT;
+  if (v1) {
+    if (request.max_completion_tokens !== undefined) body.max_completion_tokens = request.max_completion_tokens;
+    else if (request.max_tokens !== undefined) body.max_tokens = request.max_tokens;
+  } else {
+    body.max_completion_tokens = limit ?? V2_COMPLETION_LIMIT;
+  }
   return { body: orderedChatBody(body), toolNames };
 }
 
