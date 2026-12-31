@@ -13,21 +13,18 @@
 
 ## Dockerfile
 
+当前是多阶段构建（builder 构建 `web/dist` → runtime 只复制运行必需文件，并带 `/health` HEALTHCHECK）：
+
 ```dockerfile
-FROM oven/bun:1
-WORKDIR /app
-
-# 先拷依赖清单，命中层缓存
-COPY package.json bun.lock ./
-RUN bun install
-
-# 再拷源码，构建前端
-COPY . .
-RUN cd web && bun install && bun run build
-
+FROM oven/bun:1 AS builder
+# ... bun install + web build ...
+FROM oven/bun:1 AS runtime
+# ... 只复制 src / scripts / web/dist / config.example.json + 生产依赖
 EXPOSE 8787
 CMD ["bun", "run", "src/index.ts"]
 ```
+
+完整内容以仓库根 `Dockerfile` 为准；平台说明另见 [deploy/docker/README.md](../deploy/docker/README.md)。
 
 ## docker-compose.yml
 
