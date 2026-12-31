@@ -47,15 +47,12 @@ bun run src/index.ts                 # 默认 0.0.0.0:8787
 
 ## 部署与运维
 
-- **[部署文档索引](./deploy/README.md)**：按平台拆分的自包含文档（每个平台目录一份 README）：
-  - [手动 / 前台运行](./deploy/manual/README.md)
-  - [supervisor（Linux）](./deploy/supervisor/README.md)
-  - [systemd（Linux）](./deploy/systemd/README.md)
-  - [launchd（macOS）](./deploy/launchd/README.md)
-  - [Windows](./deploy/windows/README.md)
-  - [Docker](./deploy/docker/README.md)
+- **[部署讲解](./docs/DEPLOYMENT.md)**：安装 → 配置 `config.json` → 构建前端 → supervisor 守护 → 升级 / 备份 / 排障。
 - **[ECH 直连出口](./docs/ECH.md)**：出口标记 `ech`、`config.ech` 配置、curl-ech 依赖。
+- **[Docker 部署](./docs/DEPLOYMENT_DOCKER.md)**：仓库内置 `Dockerfile` + `docker-compose.yml`，含镜像构建与卷挂载说明。
+- **[多平台服务脚本与进程名](./docs/DEPLOYMENT_SERVICES.md)**：systemd / supervisor / launchd / Windows 脚本；`scripts/install-runner.sh` 让进程名显示为 `myrelay`。
 - **[OpenCode Zen 免费层调研与实现](./docs/opencode-zen-免费层调研与实现.md)**：上游 IP 限流机制、lane/指纹/会话对齐、实测与差异记录。
+- **[上游渠道文档索引](./docs/providers/README.md)**：每个上游渠道（72 个 template）各自一份 README（协议端点、认证、模型、上游特性、字段、动作）。
 - **`scripts/` 运维脚本**（全部 `bash`，可执行）：
 
 | 脚本 | 作用 |
@@ -130,7 +127,7 @@ docs/                   对外文档（代理池配置、搜索供应商、黏�
 test/                   17 个测试文件，238 个用例
 scripts/                 运维脚本（start/stop/restart/build/deploy/backup/healthcheck/logs/install-runner）
 deploy/                  多平台守护脚本（supervisor/systemd/launchd/windows）
-Dockerfile / docker-compose.yml / .dockerignore   容器化（见 deploy/docker/README.md）
+Dockerfile / docker-compose.yml / .dockerignore   容器化（见 docs/DEPLOYMENT_DOCKER.md）
 ARCHITECTURE.md          结构对照：Python PoC vs TS + Bun
 config.example.json      配置模板（config.json 含密钥，绝不入库）
 package.json             依赖 + npm/bun 快捷脚本
@@ -318,8 +315,8 @@ minimax-cn, trae, nous, minimax-code, kimi, codex, claude
 - **`docs/internal/`**：历史实测与决策记录（429 排查全链路、搜索端点五方案取舍、
   代理出口架构）。**保留作证据，不再维护** —— 里面的数量、版本等时效性断言
   可能已过期，一律以代码为准。
-- **`scripts/`**：运维脚本（部署 / 备份 / 健康检查 / 日志）。
-- **`deploy/`**：按平台拆分的部署文档与守护脚本（每个平台目录含自己的 README）。
+- **`scripts/`**：运维脚本（部署 / 备份 / 健康检查 / 日志），见[部署讲解](./docs/DEPLOYMENT.md)。
+- **`docs/DEPLOYMENT.md` / `docs/DEPLOYMENT_DOCKER.md`**：部署与容器化说明。
 - **`test/`**：17 个测试文件 / 238 个用例，`bun test test/`。
 
 - **`AGENTS.md`**：面向 AI 编码代理的项目手册（命令 / 目录 / 约定 / 验证）。
