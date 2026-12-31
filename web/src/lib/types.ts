@@ -101,6 +101,8 @@ export interface TemplateInfo {
   fields?: CredentialField[];
   /** 获取密钥页面 */
   keyUrl?: string;
+  /** 模板级使用说明（如 agnes 的 ECH 说明） */
+  help?: string;
   /** 该上游免密钥即可用（后端声明，别在前端硬编码供应商名） */
   noKeyRequired?: boolean;
   cooldownMs?: number;

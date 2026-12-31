@@ -91,6 +91,8 @@ export interface TemplateConfig {
   fields?: CredentialField[];
   /** 获取密钥的页面，面板显示成链接 */
   keyUrl?: string;
+  /** 模板级使用说明（面板实例编辑弹窗显示；如 agnes 的 ECH 出口说明） */
+  help?: string;
   /** 该上游免密钥即可用（如 opencodezen 的公共免费层）。面板据此判断“已配置” */
   noKeyRequired?: boolean;
   /** 上游 base，如 https://opencode.ai/inference/openai/v1 */

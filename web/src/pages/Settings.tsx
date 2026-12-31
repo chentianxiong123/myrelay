@@ -390,7 +390,7 @@ export default function SettingsPage() {
         <div className="border-t border-gray-800 pt-4 space-y-3">
           <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
             <Clock className="w-4 h-4" />{t('定时与持久化')}
-            <InfoHint text={t('默认全关：不启定时器、不写 sticky 磁盘（零空转）。sticky 落盘仅用于重启后保留会话绑定；每日任务总开关打开后才按时间创建定时器（仅对启用实例的模板）。')} />
+            <InfoHint text={t('运行态（健康/冷却/额度表）只在内存，重启清零不落盘；sticky 默认不落盘（零空转），打开后仅用于重启保留会话绑定；每日任务/额度规则默认不启定时器，打开后才按时间创建定时器。')} />
           </div>
           <label className="flex items-start gap-2 text-xs text-gray-400">
             <input type="checkbox" checked={stickyPersist} onChange={e => setStickyPersist(e.target.checked)} className="mt-0.5 accent-emerald-500" />

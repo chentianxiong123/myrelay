@@ -417,9 +417,11 @@ sub-rules:
               </section>
 
               <section>
-                <h4 className="mb-1 font-semibold text-gray-200">{t('四、测额度')}</h4>
-                <p>{t('在「代理池」页：选一个池 → 选实例 → 点「测额度」。会用该实例身份对池内每个出口发一次真实请求（200 = 有额度 / 429 = 额度耗尽），结果写 pairHealth 冷却，选路自动避开。')}</p>
-                <p className="mt-1 text-amber-400">{t('注意：测额度 = 真实请求，会消耗上游额度。2767 节点全量测约 30 分钟（并发 3）。')}</p>
+                <h4 className="mb-1 font-semibold text-gray-200">{t('四、测额度 / 额度规则引擎')}</h4>
+                <p>{t('在「代理池」页：选一个池 → 选实例 → 点「测额度」。会用该实例身份对池内每个出口发一次真实请求（200 = 有额度 / 429 = 额度耗尽），结果写内存额度表（pairHealth + quotaStats），选路自动避开。')}</p>
+                <p className="mt-1">{t('429 优先用上游 retry-after 作为真实冷却时间；冷却中的出口在后续请求和扫描中都会被跳过（force:true 除外）；冷却到期自动恢复候选。额度/冷却状态只留内存，重启清零。')}</p>
+                <p className="mt-1">{t('也可以在 config.json 配 quotaRules（按模板/实例/池/模型等），用 POST /api/quota/scan 手动扫描，GET /api/quota/rules 看规则，GET /api/quota/table 看额度表；默认 intervalMs=0 只手动，不创建定时器。')}</p>
+                <p className="mt-1 text-amber-400">{t('注意：测额度 = 真实请求，会消耗上游额度（当前约 2763 个出口，视池大小；并发 1-6 可选）。')}</p>
               </section>
 
               <section>

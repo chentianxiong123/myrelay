@@ -31,6 +31,20 @@ agnes-3.0-flash
 - 失败归因交给 Router/Gateway：出口连通失败 → `exitHealth`；HTTP 错误（含 429）→ 按冷却规则/retry-after 冷却 `(实例,出口)` 或实例；支持池内换出口重试。
 - 各家差异主要体现在 `upstream`、`models`、`fields`（API key/PAT/Cookie/OAuth token）、`keyUrl`、`tier`、可选 `actions`（如成长/签到）；详情见本页配置表。
 
+
+## ECH 直连说明（本渠道当前用法）
+
+- 当前本地 3 个 agnes 实例（`agnes-1/2/3`）的 `exit` 均设为 **`ech`**（面板「出口」选 **ECH 直连**）。
+- ECH = Encrypted Client Hello：通过外部 `curl-ech`（DoH 获取目标域 ECHConfig + 加密 ClientHello）**直连目标**，隐藏 SNI/指纹，规避 DPI 风控。
+- 依赖与配置：
+  - 安装 `curl-ech` 到 `/usr/local/bin/curl-ech`（或 `config.ech.curlPath` 指定）；
+  - `config.ech.dohUrl` 默认 `https://edge.1molchuan.top/linuxdo`，需能提供目标域 ECHConfig；
+  - 优先级：`config.ech` > 环境变量 `ECH_CURL_PATH` / `ECH_DOH_URL` > 内置默认。
+- 注意：
+  - ECH 出口**不走代理**，对上游暴露的是本机真实出口 IP（隐藏的是 SNI，不是 IP）；
+  - ECH 失败返回 502，**不回退直连**（避免意外泄 IP，与代理失败策略一致）；
+  - 相关细节见 `docs/ECH.md`；面板实例编辑弹窗也会显示该说明（模板 `help` 字段）。
+
 ## 通用网关行为
 
 - 请求路由：模型名 `{template}/{model}` 或裸模型名（若模板声明该模型）。

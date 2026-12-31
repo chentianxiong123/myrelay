@@ -923,6 +923,11 @@ export default function Providers() {
               <span>{t('启用此实例')}</span>
               <input type="checkbox" checked={draft.enabled === true} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />
             </label>
+            {selectedTemplate.help && (
+              <div className="rounded-lg border border-sky-900/60 bg-sky-950/30 px-3 py-2 text-xs leading-relaxed text-sky-200/90">
+                {t(selectedTemplate.help)}
+              </div>
+            )}
 
             {(selectedTemplate.fields ?? [{ key: 'apiKey', label: t('API 密钥'), secret: true }]).map(field => (
               <div key={field.key}>

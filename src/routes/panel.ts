@@ -280,6 +280,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         name, type: t.type, upstream: t.upstream ?? "", models: t.models ?? [],
         fields: t.fields ?? [{ key: "apiKey", label: "API 密钥", required: false, secret: true }],
         keyUrl: t.keyUrl ?? "",
+        help: (t as any).help ?? "",
         noKeyRequired: t.noKeyRequired ?? false,
         // 成长中心动作声明（签到/积分/额度/任务领奖）→ 面板据此渲染按钮
         actions: t.actions ?? [],

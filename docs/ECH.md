@@ -13,6 +13,10 @@ myrelay 通过外部 `curl-ech`（DoH + ECH）发送请求：**不走代理，�
 
 出口被 `isEchProxy` 识别 → `fetchVia` 走 `echFetch` → `curl-ech`。
 
+## 当前使用 ECH 的渠道
+
+- **agnes** 模板的实例默认配置为 `exit: ech`（ECH 直连）；详见 `docs/providers/agnes/README.md`。
+
 ## 配置（`config.ech`）
 
 ```json
