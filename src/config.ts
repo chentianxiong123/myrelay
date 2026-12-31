@@ -282,6 +282,40 @@ export function normalizeForMatch(s: string): string {
  * 冷却规则链：过滤掉无效条目，保留顺序（首个命中即用）。
  * 至少要有 status / keywords / minFails 之一，否则规则无匹配条件 → 丢弃。
  */
+export function normalizeQuotaRules(raw: unknown): QuotaRule[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuotaRule[] = [];
+  let idx = 0;
+  for (const item of raw) {
+    idx++;
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+    const template = str(r.template);
+    const instanceId = str(r.instanceId);
+    if (!template && !instanceId) continue; // 没目标不生效，避免误扫全库
+    const rule: QuotaRule = {
+      name: str(r.name) ?? `quota-rule-${idx}`,
+      enabled: r.enabled !== false,
+      useRetryAfter: r.useRetryAfter !== false,
+      force: r.force === true,
+      maxTokens: Number.isFinite(Number(r.maxTokens))
+        ? Math.max(1, Math.min(1024, Math.floor(Number(r.maxTokens)))) : 16,
+      concurrency: Number.isFinite(Number(r.concurrency))
+        ? Math.max(1, Math.min(6, Math.floor(Number(r.concurrency)))) : 2,
+      intervalMs: Number.isFinite(Number(r.intervalMs)) && Number(r.intervalMs) >= 60000
+        ? Math.floor(Number(r.intervalMs)) : 0,
+    };
+    if (template) rule.template = template;
+    if (instanceId) rule.instanceId = instanceId;
+    const pool = str(r.pool); if (pool) rule.pool = pool;
+    const model = str(r.model); if (model) rule.model = model;
+    const prompt = str(r.prompt); if (prompt) rule.prompt = prompt;
+    out.push(rule);
+  }
+  return out;
+}
+
 export function normalizeCooldownRules(raw: unknown): CooldownRule[] {
   if (!Array.isArray(raw)) return [];
   const out: CooldownRule[] = [];
@@ -400,6 +434,34 @@ export interface CooldownRule {
   strategy?: CooldownStrategy;
 }
 
+/** 轻量额度扫描规则：针对某个实例/模板，按池逐出口测额度并写入内存额度表 */
+export interface QuotaRule {
+  /** 规则名（日志/API 展示/手动触发用） */
+  name?: string;
+  /** 默认 true */
+  enabled?: boolean;
+  /** 匹配模板（template 下的启用且绑池实例）；与 instanceId 至少填一个 */
+  template?: string;
+  /** 指定实例（优先于 template） */
+  instanceId?: string;
+  /** 指定池（默认用实例的 proxyPool） */
+  pool?: string;
+  /** 测试模型（默认用模板/实例可用模型） */
+  model?: string;
+  /** 测试 prompt（默认 config.testPrompt / 「请只回复：OK」） */
+  prompt?: string;
+  /** 最大输出 token（默认 16，1..1024） */
+  maxTokens?: number;
+  /** 并发（默认 2，1..6） */
+  concurrency?: number;
+  /** 自动扫描间隔毫秒；0/不填 = 仅手动触发（最小 60000） */
+  intervalMs?: number;
+  /** true（默认）= 429 优先采用上游 retry-after 作为真实额度恢复时间 */
+  useRetryAfter?: boolean;
+  /** true = 连正在额度冷却中的出口也重扫（默认 false，省流量） */
+  force?: boolean;
+}
+
 export interface AppConfig {
   bind: string;
   port: number;
@@ -446,6 +508,8 @@ export interface AppConfig {
    *   strategy       — 命中后改用该退避策略（fixed/linear/exponential）
    */
   cooldownRules?: CooldownRule[];
+  /** 轻量额度扫描规则（按模板/实例逐出口做额度统计；默认只手动触发） */
+  quotaRules?: QuotaRule[];
   /** 面板「测试模型」默认发送的话（手配） */
   testPrompt?: string;
   /** 黏性会话缓存（学 cpa：TTL + 容量上限，可配置） */
@@ -885,6 +949,7 @@ export function loadConfig(): AppConfig {
     exitCooldownMs: Number.isFinite(Number(raw.exitCooldownMs)) && Number(raw.exitCooldownMs) > 0
       ? Math.floor(Number(raw.exitCooldownMs)) : 86400000,
     cooldownRules: normalizeCooldownRules(raw.cooldownRules),
+    quotaRules: normalizeQuotaRules(raw.quotaRules),
     testPrompt: typeof raw.testPrompt === "string" ? raw.testPrompt : "",
     sticky: normalizeStickyConfig(raw.sticky),
     stats: normalizeStatsConfig(raw.stats),

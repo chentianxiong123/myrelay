@@ -6,6 +6,7 @@
  */
 
 import { runSilent } from "./monitor.ts";
+import { parseRetryAfterMs } from "./provider.ts";
 import type { Router } from "./router.ts";
 import type { InstanceConfig } from "./config.ts";
 
@@ -41,7 +42,7 @@ export async function runChatTest(
   prompt: string,
   maxTokens: number,
   opts?: { forceExit?: string },
-): Promise<{ ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string; transport?: boolean; exitName?: string }> {
+): Promise<{ ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string; transport?: boolean; exitName?: string; retryAfterMs?: number }> {
   const bare = String(model ?? "").replace(/^[^/]+\//, "");
   const full = `${inst.template}/${bare}`;
   if (!bare) return { ok: false, status: 0, elapsedMs: 0, model: full, content: "", error: "没有可测的模型（模板模型清单为空）", transport: false };
@@ -93,9 +94,9 @@ export async function runChatTest(
         else content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? text;
       } catch { content = text; }
     }
-    return { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000), transport: result.transport === true, exitName: result.exitName };
+    return { ok: result.status === 200 && !error, status: result.status, elapsedMs, model: full, content: String(content).slice(0, 4000), error: String(error).slice(0, 1000), transport: result.transport === true, exitName: result.exitName, retryAfterMs: parseRetryAfterMs(result.headers) };
   } catch (e) {
-    return { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, content: "", error: String(e).slice(0, 300), transport: true, exitName: opts?.forceExit };
+    return { ok: false, status: 0, elapsedMs: Math.round(performance.now() - t0), model: full, content: "", error: String(e).slice(0, 300), transport: true, exitName: opts?.forceExit, retryAfterMs: undefined };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -112,7 +113,7 @@ export async function runChatTest(
 export function applyTestOutcomes(
   router: { gateway: any },
   cfg: { instances: any[]; templates: any; proxyPools?: Record<string, any>; exits?: Record<string, any> },
-  results: Array<{ id: string; ok: boolean; status: number; error?: string; exitName?: string; transport?: boolean }>,
+  results: Array<{ id: string; ok: boolean; status: number; error?: string; exitName?: string; transport?: boolean; retryAfterMs?: number }>,
 ): void {
   const gw = router.gateway;
   for (const r of results) {
@@ -128,12 +129,12 @@ export function applyTestOutcomes(
       } else if (r.transport || Number(r.status) === 0) {
         gw.exitFail(r.exitName);
       } else {
-        gw.pairFail(r.id, r.exitName, Number(r.status) || 0, cfg.instances, cfg.templates, r.error);
+        gw.pairFail(r.id, r.exitName, Number(r.status) || 0, cfg.instances, cfg.templates, r.error, undefined, r.retryAfterMs);
       }
       continue;
     }
     if (r.ok) gw.ok(r.id);
-    else gw.fail(undefined, r.id, Number(r.status) || 0, cfg.instances, cfg.templates, r.error);
+    else gw.fail(undefined, r.id, Number(r.status) || 0, cfg.instances, cfg.templates, r.error, r.retryAfterMs);
   }
 }
 

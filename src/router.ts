@@ -1,4 +1,4 @@
-import type { ChatResult, Template } from "./provider.ts";
+import { parseRetryAfterMs, type ChatResult, type Template } from "./provider.ts";
 import type { AppConfig, InstanceConfig } from "./config.ts";
 import { isLocalProxy } from "./config.ts";
 import { Gateway, type StickyEntry } from "./gateway.ts";
@@ -121,7 +121,7 @@ export class Router {
   readonly gateway: Gateway;
   readonly cfg: AppConfig;
 
-  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void, onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void, seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>, seedPool?: { exitHealth?: Record<string, { cooldownUntil: number; fails: number }>; pairHealth?: Record<string, { cooldownUntil: number; fails: number }> }) {
+  constructor(cfg: AppConfig, seedSticky?: Map<string, StickyEntry>, onBan?: (instanceId: string, ruleName: string) => void, onCooldown?: (instanceId: string, ruleName: string, cooldownMs: number) => void, seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>, seedPool?: { exitHealth?: Record<string, { cooldownUntil: number; fails: number }>; pairHealth?: Record<string, { cooldownUntil: number; fails: number }>; quotaStats?: Record<string, { lastStatus?: number; lastTestAt?: number; lastOkAt?: number; retryAfterMs?: number }> }) {
     this.cfg = cfg;
     for (const [name, tcfg] of Object.entries(cfg.templates)) {
       this.templates.set(name, makeTemplate(tcfg.type, tcfg));
@@ -315,7 +315,7 @@ export class Router {
         const errText = result.status === 200 ? undefined : await extractErrorText(result);
         logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
         if (result.status === 200) this.gateway.ok(inst.id);
-        else this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+        else this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText, parseRetryAfterMs(result.headers));
       }
       return result;
     }
@@ -336,7 +336,7 @@ export class Router {
         }
       } else {
         if (result.transport && egress.kind === "exit" && egress.exitName) this.gateway.exitFail(egress.exitName);
-        this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+        this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText, parseRetryAfterMs(result.headers));
       }
     }
     return result;
@@ -398,8 +398,9 @@ export class Router {
 
       // 上游真有 HTTP 响应：HTTP 错误 → 按冷却规则处理（pair 级；ban 则实例级）
       const errText = opts?.silent ? undefined : await extractErrorText(result);
+      const retryAfterMs = parseRetryAfterMs(result.headers);
       if (!opts?.silent) {
-        const banned = gw.pairFail(inst.id, exitName, result.status, cfg.instances, cfg.templates, errText, resolved.pinKey);
+        const banned = gw.pairFail(inst.id, exitName, result.status, cfg.instances, cfg.templates, errText, resolved.pinKey, retryAfterMs);
         if (banned) {
           const ms = Math.round(performance.now() - tStart);
           logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, body, opts?.path);
@@ -474,7 +475,7 @@ export class Router {
       } else if (result.transport) {
         this.gateway.exitFail(exitName);
       } else {
-        this.gateway.pairFail(inst.id, exitName, result.status, this.cfg.instances, this.cfg.templates, errText, resolved.pinKey);
+        this.gateway.pairFail(inst.id, exitName, result.status, this.cfg.instances, this.cfg.templates, errText, resolved.pinKey, parseRetryAfterMs(result.headers));
       }
       return result;
     }
@@ -488,7 +489,7 @@ export class Router {
     logRequest(result.status, resolved.model, inst.id, ms, inst.template, session, errText, undefined, opts?.path);
     if (result.status === 200) this.gateway.ok(inst.id);
     else {
-      this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText);
+      this.gateway.fail(resolved.pinKey, inst.id, result.status, this.cfg?.instances, this.cfg?.templates, errText, parseRetryAfterMs(result.headers));
     }
     return result;
   }

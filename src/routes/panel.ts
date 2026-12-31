@@ -36,6 +36,7 @@ import { handleMcp, type McpTool } from "../mcp.ts";
 import { json } from "../http.ts";
 import { applyTestOutcomes, pickTestModel, runChatTest, runWithConcurrency } from "../test-run.ts";
 import { listProviders as listMihomoProviders, listNodes as listMihomoNodes, type MihomoConn } from "../mihomo-control.ts";
+import { scanPoolForInstance } from "../quota-scan.ts";
 import { getAllExitMeta, recordExitTest, forgetExit } from "../exit-meta.ts";
 
 /**
@@ -173,6 +174,11 @@ export interface PanelDeps {
   dailyTest?: {
     status: () => { templates: Record<string, any>; running: boolean };
     runNow: (template: string) => Promise<any>;
+  };
+  /** 轻量额度规则引擎（调度器在 server.ts 里建） */
+  quotaScan?: {
+    status: () => any[];
+    runNow: (ruleName?: string) => Promise<any[]>;
   };
   searchProbe?: (
     instance: import("../config.ts").InstanceConfig,
@@ -314,6 +320,7 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
         cooldownStrategy: deps.cfg().cooldownStrategy,
         cooldownMaxMs: deps.cfg().cooldownMaxMs ?? 1800000,
         cooldownRules: deps.cfg().cooldownRules ?? [],
+        quotaRules: deps.cfg().quotaRules ?? [],
         sticky: deps.cfg().sticky,
         dailyTest: deps.cfg().dailyTest,
         sessionMax: deps.cfg().sessionMax ?? 8,
@@ -871,44 +878,66 @@ export async function handlePanel(req: Request, path: string, url: URL, deps: Pa
     const tpl = cfg.templates?.[inst.template];
     const rtTpl = deps.router().templates.get(inst.template);
     if (!tpl || !rtTpl) return json(400, { error: `template not ready: ${inst.template}` });
-    const exits = cfg.exits ?? {};
-    const gw = deps.router().gateway;
-    const router = deps.router();
-    const allNames = (pool.exits ?? []).filter(n => exits[n] && exits[n].isActive !== false);
-    // 先过连通性筛：连通性冷却中的出口跳过（不让已判死的出口浪费真实请求）
-    const names = allNames.filter(n => gw.exitHealthy(n));
-    const skipped = allNames.filter(n => !gw.exitHealthy(n));
-    const model = pickTestModel(tpl, inst, body.model);
-    const prompt = String(body.prompt ?? "").trim() || (cfg.testPrompt?.trim() ? cfg.testPrompt : "请只回复：OK");
-    const results: Record<string, any> = {};
-    const runAll = async (emit?: (ev: Record<string, any>) => void | Promise<void>) => {
-      await emit?.({ type: "start", pool: poolName, instanceId, model, total: names.length, skipped });
-      await runWithConcurrency(names, Math.max(1, Math.min(6, Number(body.concurrency) || 3)), async (exitName) => {
-        // 强制走该出口（silent，不污染真实统计）
-        const testInst = { ...inst, proxyPool: poolName } as any;
-        let r: any;
-        try {
-          r = await runChatTest(router, rtTpl, testInst, model, prompt, 64, { forceExit: exitName });
-        } catch (e) {
-          r = { ok: false, status: 0, error: String(e).slice(0, 200), transport: true };
-        }
-        if (r.ok) {
-          gw.exitOk(exitName);
-          gw.pairOk(inst.id, exitName);
-        } else if (r.transport === true || r.status === 0) {
-          gw.exitFail(exitName);
-        } else {
-          gw.pairFail(inst.id, exitName, Number(r.status) || 0, cfg.instances, cfg.templates, r.error, undefined);
-        }
-        results[exitName] = { ok: r.ok, status: r.status, elapsedMs: r.elapsedMs, error: r.error, transport: r.transport === true };
-        await emit?.({ type: "result", name: exitName, ...results[exitName] });
-      });
-      const okCount = names.filter(n => results[n]?.ok).length;
-      await emit?.({ type: "done", pool: poolName, instanceId, total: names.length, usable: okCount, skipped, results });
-      return { ok: true, pool: poolName, instanceId, total: names.length, usable: okCount, skipped, results };
+    const scanOpts = {
+      model: body.model ? String(body.model) : undefined,
+      prompt: body.prompt !== undefined ? String(body.prompt) : undefined,
+      maxTokens: body.maxTokens !== undefined ? Number(body.maxTokens) : 64,
+      concurrency: body.concurrency !== undefined ? Number(body.concurrency) : 3,
+      force: body.force === true,
+      useRetryAfter: body.useRetryAfter !== false,
     };
-    if (body.stream === true) return sseStream(async (emit) => { await runAll(emit); });
-    return json(200, await runAll());
+    if (body.stream === true) {
+      return sseStream(async (emit) => {
+        await scanPoolForInstance(deps.router(), cfg, instanceId, poolName, { ...scanOpts, onEvent: emit });
+      });
+    }
+    const r = await scanPoolForInstance(deps.router(), cfg, instanceId, poolName, scanOpts);
+    return json(200, { ok: true, ...r });
+  }
+
+  // ── 轻量额度规则引擎：规则列表 / 手动触发 / 内存额度表 ──
+  if (path === "/api/quota/rules") {
+    const rules = deps.quotaScan?.status() ?? (deps.cfg().quotaRules ?? []).map(r => ({ ...r, running: false, lastRunAt: null, nextRunAt: null, last: null }));
+    return json(200, { ok: true, rules });
+  }
+
+  if (req.method === "POST" && path === "/api/quota/scan") {
+    if (!deps.quotaScan) return json(501, { error: "quota scan scheduler not wired" });
+    let body: any = {};
+    try { body = await req.json(); } catch { /* 允许空 body */ }
+    const ruleName = body.rule ? String(body.rule).trim() : undefined;
+    try {
+      const runs = await deps.quotaScan.runNow(ruleName || undefined);
+      return json(200, { ok: true, runs });
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? e).slice(0, 300);
+      return json(msg.startsWith("quota rule not found") ? 404 : 409, { error: msg });
+    }
+  }
+
+  if (path === "/api/quota/table") {
+    const gw = deps.router().status();
+    const table: Record<string, Record<string, any>> = {};
+    const keys = new Set([...Object.keys(gw.pairHealth), ...Object.keys(gw.quotaStats ?? {})]);
+    for (const key of keys) {
+      const i = key.indexOf("\u0000");
+      if (i < 0) continue;
+      const inst = key.slice(0, i), exit = key.slice(i + 1);
+      const h = gw.pairHealth[key];
+      const q = gw.quotaStats?.[key] ?? {};
+      (table[inst] ??= {})[exit] = {
+        healthy: (h?.cooldownLeftMs ?? 0) <= 0,
+        cooldownLeftMs: h?.cooldownLeftMs ?? 0,
+        cooldownUntil: h?.cooldownUntil ?? 0,
+        quotaResetAt: h?.cooldownUntil ?? 0,
+        fails: h?.fails ?? 0,
+        lastStatus: q.lastStatus ?? null,
+        lastTestAt: q.lastTestAt ?? null,
+        lastOkAt: q.lastOkAt ?? null,
+        retryAfterMs: q.retryAfterMs ?? null,
+      };
+    }
+    return json(200, { ok: true, table });
   }
 
   if (req.method === "POST" && path === "/api/models/probe") {

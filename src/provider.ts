@@ -36,6 +36,30 @@ export function upstreamHeaders(resp: Response): Record<string, string> {
 }
 
 /**
+ * 解析上游 Retry-After → 毫秒（秒数或 HTTP 日期）。
+ * 无效 / 已过期 / 缺失返回 undefined；由调用方决定是否套用冷却。
+ */
+export function parseRetryAfterMs(headers?: Record<string, string>, now = Date.now()): number | undefined {
+  if (!headers) return undefined;
+  let raw: string | undefined;
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === "retry-after") { raw = v; break; }
+  }
+  if (raw === undefined) return undefined;
+  const s = String(raw).trim();
+  if (!s) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const sec = Number(s);
+    if (!Number.isFinite(sec) || sec <= 0) return undefined;
+    return Math.round(sec * 1000);
+  }
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) return undefined;
+  const diff = t - now;
+  return diff > 0 ? diff : undefined;
+}
+
+/**
  * 模板接口 —— 一种供应商的"怎么转发"逻辑。
  * 同一模板可被多个实例复用；chat 时传入具体实例（带它自己的 proxy/key）。
  *

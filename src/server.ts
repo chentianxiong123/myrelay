@@ -2,6 +2,7 @@ import { handlePanel } from "./routes/panel.ts";
 import { handleV1 } from "./routes/v1.ts";
 import { json } from "./http.ts";
 import { createDailyTestScheduler } from "./daily-test.ts";
+import { createQuotaRuleScheduler } from "./quota-scan.ts";
 import { Router } from "./router.ts";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -149,6 +150,7 @@ export function createServer(cfg: AppConfig) {
   // 运行态（health / exitHealth / pairHealth）只留内存：不读也不写磁盘，重启清零。
   // myrelay 只负责「这次请求走哪个出口」的运行期抉择，不持久化。
   let dailyTest: ReturnType<typeof createDailyTestScheduler> | null = null;
+  let quotaScheduler: ReturnType<typeof createQuotaRuleScheduler> | null = null;
   // sticky 落盘默认关闭（只留内存）：未开启时不读 logs/sticky.json、不写盘、不承担任何定时器
   setStickyPersistEnabled(liveCfg.sticky.persist === true);
   const initialSticky = liveCfg.sticky.persist ? loadSticky(liveCfg.sticky.ttlSeconds) : new Map();
@@ -216,6 +218,7 @@ export function createServer(cfg: AppConfig) {
     const seedPool = {
       exitHealth: router?.gateway?.snapshotExits(),
       pairHealth: router?.gateway?.snapshotPairs(),
+      quotaStats: router?.gateway?.snapshotQuotaStats(),
     };
     router = buildRouter(next, seedSticky, persistBan, logCooldown, seedHealth, seedPool);
     bindSticky(router);
@@ -227,8 +230,9 @@ export function createServer(cfg: AppConfig) {
         if (!router.gateway.stickyMap.has(k)) router.gateway.stickyMap.set(k, v);
       }
     }
-    // 每日任务调度：配置/实例变化后重算下一次唤醒（没有启用任务时保持零定时器）
+    // 每日任务 / 额度规则调度：配置/实例变化后重算（没有启用任务时保持零定时器）
     dailyTest?.reschedule();
+    quotaScheduler?.reschedule();
     gatewayKeys = gatewayKeysOf(next);
     configError = null;
     lastMtimeError = "";
@@ -489,6 +493,10 @@ export function createServer(cfg: AppConfig) {
     cfg: () => liveCfg,
     router: () => router,
   });
+  quotaScheduler = createQuotaRuleScheduler({
+    cfg: () => liveCfg,
+    router: () => router,
+  });
 
   const server = Bun.serve({
     hostname: liveCfg.bind,
@@ -556,6 +564,7 @@ export function createServer(cfg: AppConfig) {
         authed,
         searchProbe: searchProbeOne,
         dailyTest,
+        quotaScan: quotaScheduler,
       });
       if (panel) return panel;
 
@@ -577,6 +586,7 @@ export function createServer(cfg: AppConfig) {
   });
 
   dailyTest?.start();
+  quotaScheduler?.start();
   return server;
 }
 

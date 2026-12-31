@@ -23,10 +23,29 @@ interface HealthState {
   banned?: boolean;
   /** 命中隔离的规则名（面板展示用） */
   banRule?: string;
+  lastStatus?: number;
+  lastTestAt?: number;
+  lastOkAt?: number;
+  retryAfterMs?: number;
 }
 
-/** 出口/实例×出口健康（只有 cooldownUntil + fails，无 ban） */
-type ExitHealth = { cooldownUntil: number; fails: number };
+/** 出口/实例×出口健康（冷却 + 最近观测统计；配额表直接读它） */
+type ExitHealth = {
+  cooldownUntil: number;
+  fails: number;
+  lastStatus?: number;
+  lastTestAt?: number;
+  lastOkAt?: number;
+  retryAfterMs?: number;
+};
+
+/** 额度观测统计（运行期内存：只给额度表/规则引擎看，不参与冷却判断） */
+export type QuotaStat = {
+  lastStatus?: number;
+  lastTestAt?: number;
+  lastOkAt?: number;
+  retryAfterMs?: number;
+};
 
 /** 黏性 pin（学 cpa PinEntry）：会话 → 实例 + 打 pin 时间戳；failed=true 表示 pin 的实例刚故障，待迁移 */
 export interface StickyEntry {
@@ -40,6 +59,7 @@ export class Gateway {
   private health = new Map<string, HealthState>(); // instance id → 健康
   private exitHealth = new Map<string, ExitHealth>(); // 出口名 → 连接层健康
   private pairHealth = new Map<string, ExitHealth>(); // `${instanceId}\0${exitName}` → 额度/可用性
+  private quotaStats = new Map<string, QuotaStat>();  // `${instanceId}\0${exitName}` → 最近观测统计
   private rrIndex = 0;
   private poolIdx = new Map<string, number>();   // pool + instance → 轮询位置
   private keyIdx = new Map<string, number>();    // instance id → 账号池轮询位置
@@ -70,7 +90,7 @@ export class Gateway {
     /** 启动时恢复上次落盘的 health（冷却/失败数/隔离），重启不再「一键复活」 */
     seedHealth?: Record<string, { cooldownUntil: number; fails: number; banned?: boolean; banRule?: string }>,
     /** 启动时恢复出口健康 + 实例×出口健康 */
-    seedPool?: { exitHealth?: Record<string, ExitHealth>; pairHealth?: Record<string, ExitHealth> },
+    seedPool?: { exitHealth?: Record<string, ExitHealth>; pairHealth?: Record<string, ExitHealth>; quotaStats?: Record<string, QuotaStat> },
   ) {
     this.stickyCfg = {
       persist: sticky?.persist === true,
@@ -83,6 +103,7 @@ export class Gateway {
     if (seedHealth) this.restore(seedHealth);
     if (seedPool?.exitHealth) this.restoreExitSnapshot(seedPool.exitHealth);
     if (seedPool?.pairHealth) this.restorePairSnapshot(seedPool.pairHealth);
+    if (seedPool?.quotaStats) this.restoreQuotaStats(seedPool.quotaStats);
   }
 
   /** 状态变化回调（server 注入：debounce 落盘用） */
@@ -125,14 +146,14 @@ export class Gateway {
     return out;
   }
 
-  /** 导出实例×出口健康快照 */
+  /** 导出实例×出口健康快照（含最近观测统计，热重载时在内存里保留） */
   snapshotPairs(): Record<string, ExitHealth> {
     const now = Date.now();
     const out: Record<string, ExitHealth> = {};
     for (const [id, h] of this.pairHealth) {
       const cooldownUntil = h.cooldownUntil > now ? h.cooldownUntil : 0;
-      if (!cooldownUntil && !h.fails) continue;
-      out[id] = { cooldownUntil, fails: h.fails };
+      if (!cooldownUntil && !h.fails && h.lastTestAt === undefined) continue;
+      out[id] = { ...h, cooldownUntil };
     }
     return out;
   }
@@ -143,8 +164,14 @@ export class Gateway {
       if (!h || typeof h !== "object") continue;
       const cooldownUntil = Number(h.cooldownUntil) > now ? Number(h.cooldownUntil) : 0;
       const fails = Number(h.fails) > 0 ? Math.floor(Number(h.fails)) : 0;
-      if (!cooldownUntil && !fails) continue;
-      target.set(id, { cooldownUntil, fails });
+      const hasStats = h.lastTestAt !== undefined || h.lastStatus !== undefined;
+      if (!cooldownUntil && !fails && !hasStats) continue;
+      const entry: ExitHealth = { cooldownUntil, fails };
+      if (h.lastStatus !== undefined) entry.lastStatus = h.lastStatus;
+      if (h.lastTestAt !== undefined) entry.lastTestAt = h.lastTestAt;
+      if (h.lastOkAt !== undefined) entry.lastOkAt = h.lastOkAt;
+      if (h.retryAfterMs !== undefined) entry.retryAfterMs = h.retryAfterMs;
+      target.set(id, entry);
     }
   }
 
@@ -154,6 +181,18 @@ export class Gateway {
 
   restorePairSnapshot(snapshot?: Record<string, ExitHealth>): void {
     this.restoreExitMap(this.pairHealth, snapshot);
+  }
+
+  /** 导出额度观测统计（热重载时保留在内存） */
+  snapshotQuotaStats(): Record<string, QuotaStat> {
+    return Object.fromEntries(this.quotaStats.entries());
+  }
+
+  private restoreQuotaStats(snapshot?: Record<string, QuotaStat>): void {
+    for (const [k, v] of Object.entries(snapshot ?? {})) {
+      if (!v || typeof v !== "object") continue;
+      this.quotaStats.set(k, { ...v });
+    }
   }
 
   /** 某出口当前是否可用（未被连通性冷却） */
@@ -189,8 +228,15 @@ export class Gateway {
     this.onChange?.();
   }
 
-  pairOk(instanceId: string, exitName: string): void {
+  pairOk(instanceId: string, exitName: string, status = 200): void {
     const key = `${instanceId}\u0000${exitName}`;
+    const now = Date.now();
+    const qs = this.quotaStats.get(key) ?? {};
+    qs.lastStatus = status;
+    qs.lastTestAt = now;
+    qs.lastOkAt = now;
+    qs.retryAfterMs = undefined;
+    this.quotaStats.set(key, qs);
     const h = this.pairHealth.get(key);
     if (!h) return;
     const had = h.fails > 0 || h.cooldownUntil > 0;
@@ -213,18 +259,26 @@ export class Gateway {
     templates?: Record<string, any>,
     errorText?: string,
     session?: string,
+    retryAfterMs?: number,
   ): boolean {
     const key = `${instanceId}\u0000${exitName}`;
+    const now = Date.now();
     const h = this.pairHealth.get(key) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    const out = this.failureOutcome(instanceId, h.fails, status, instances, templates, errorText);
+    const qs = this.quotaStats.get(key) ?? {};
+    qs.lastStatus = status;
+    qs.lastTestAt = now;
+    const ra = Number(retryAfterMs);
+    qs.retryAfterMs = Number.isFinite(ra) && ra > 0 ? Math.floor(ra) : undefined;
+    this.quotaStats.set(key, qs);
+    const out = this.failureOutcome(instanceId, h.fails, status, instances, templates, errorText, retryAfterMs);
     if (out.ban) {
       this.pairHealth.set(key, h);
       this.markPinFailed(session, instanceId);
       this.banInstance(instanceId, out.ruleName);
       return true;
     }
-    h.cooldownUntil = Date.now() + out.cooldownMs;
+    h.cooldownUntil = now + out.cooldownMs;
     this.pairHealth.set(key, h);
     this.onCooldown?.(`${instanceId}@${exitName}`, out.ruleName, out.cooldownMs);
     this.onChange?.();
@@ -418,17 +472,24 @@ export class Gateway {
     instances?: InstanceConfig[],
     templates?: Record<string, any>,
     errorText?: string,
+    retryAfterMs?: number,
   ): void {
+    const now = Date.now();
     const h = this.health.get(instanceId) ?? { cooldownUntil: 0, fails: 0 };
     h.fails++;
-    const out = this.failureOutcome(instanceId, h.fails, status, instances, templates, errorText);
+    h.lastStatus = status;
+    h.lastTestAt = now;
+    const ra = Number(retryAfterMs);
+    if (Number.isFinite(ra) && ra > 0) h.retryAfterMs = Math.floor(ra);
+    else h.retryAfterMs = undefined;
+    const out = this.failureOutcome(instanceId, h.fails, status, instances, templates, errorText, retryAfterMs);
     if (out.ban) {
       this.health.set(instanceId, h);
       this.markPinFailed(session, instanceId);
       this.banInstance(instanceId, out.ruleName);
       return;
     }
-    h.cooldownUntil = Date.now() + out.cooldownMs;
+    h.cooldownUntil = now + out.cooldownMs;
     this.health.set(instanceId, h);
     this.markPinFailed(session, instanceId);
     // 冷却事件进系统日志（规则链命中 / 默认退避），否则面板系统日志里看不到
@@ -444,6 +505,7 @@ export class Gateway {
     instances?: InstanceConfig[],
     templates?: Record<string, any>,
     errorText?: string,
+    retryAfterMs?: number,
   ): { ban: boolean; ruleName: string; cooldownMs: number } {
     const isQuota = Gateway.isQuotaError(status);
     let base = isQuota ? this.quotaCooldownMs : this.cooldownMs;
@@ -466,7 +528,11 @@ export class Gateway {
       if (rule.strategy) strategy = rule.strategy;
     }
     let cooldown: number;
-    if (strategy === "fixed") cooldown = base;
+    const ra = Number(retryAfterMs);
+    if (Number.isFinite(ra) && ra > 0) {
+      // 上游给了真实 retry-after（秒/日期已转 ms）→ 以它为准，别再拍 24h
+      cooldown = Math.max(1000, Math.min(Math.floor(ra), 7 * 24 * 3600 * 1000));
+    } else if (strategy === "fixed") cooldown = base;
     else if (strategy === "exponential") cooldown = Math.min(base * Math.pow(2, fails), this.cooldownMaxMs);
     else cooldown = base * (1 + fails);
     return { ban: false, ruleName: rule?.name ?? "默认退避", cooldownMs: cooldown };
@@ -529,10 +595,14 @@ export class Gateway {
   ok(instanceId: string): void {
     const h = this.health.get(instanceId);
     if (!h) return;
-    // 只有真的改动了才回调落盘：ok() 每个成功请求都会调，没变化就别写盘
+    const now = Date.now();
     const had = h.fails > 0 || h.cooldownUntil > 0;
     h.fails = Math.max(0, h.fails - 1);
     h.cooldownUntil = 0;
+    h.retryAfterMs = undefined;
+    h.lastStatus = 200;
+    h.lastTestAt = now;
+    h.lastOkAt = now;
     this.health.set(instanceId, h);
     if (had) this.onChange?.();
   }
@@ -559,30 +629,43 @@ export class Gateway {
   /** 查看状态（面板用） */
   status(): {
     sticky: Record<string, string>;
-    health: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }>;
-    exitHealth: Record<string, { cooldownLeftMs: number; fails: number }>;
-    pairHealth: Record<string, { cooldownLeftMs: number; fails: number }>;
+    health: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string; cooldownUntil?: number; lastStatus?: number; lastTestAt?: number; lastOkAt?: number; retryAfterMs?: number }>;
+    exitHealth: Record<string, { cooldownLeftMs: number; fails: number; cooldownUntil?: number }>;
+    pairHealth: Record<string, { cooldownLeftMs: number; fails: number; cooldownUntil?: number; lastStatus?: number; lastTestAt?: number; lastOkAt?: number; retryAfterMs?: number }>;
+    quotaStats: Record<string, QuotaStat>;
   } {
     const now = Date.now();
-    const h: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string }> = {};
+    const h: Record<string, { cooldownLeftMs: number; fails: number; banned?: boolean; banRule?: string; cooldownUntil?: number; lastStatus?: number; lastTestAt?: number; lastOkAt?: number; retryAfterMs?: number }> = {};
     for (const [id, s] of this.health) {
-      h[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
+      h[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails, cooldownUntil: s.cooldownUntil > now ? s.cooldownUntil : 0 };
       if (s.banned) {
         h[id].banned = true;
         if (s.banRule) h[id].banRule = s.banRule;
       }
+      if (s.lastStatus !== undefined) h[id].lastStatus = s.lastStatus;
+      if (s.lastTestAt !== undefined) h[id].lastTestAt = s.lastTestAt;
+      if (s.lastOkAt !== undefined) h[id].lastOkAt = s.lastOkAt;
+      if (s.retryAfterMs !== undefined) h[id].retryAfterMs = s.retryAfterMs;
     }
-    const eh: Record<string, { cooldownLeftMs: number; fails: number }> = {};
-    for (const [id, s] of this.exitHealth) eh[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
-    const ph: Record<string, { cooldownLeftMs: number; fails: number }> = {};
-    for (const [id, s] of this.pairHealth) ph[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails };
+    const eh: Record<string, { cooldownLeftMs: number; fails: number; cooldownUntil?: number }> = {};
+    for (const [id, s] of this.exitHealth) eh[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails, cooldownUntil: s.cooldownUntil > now ? s.cooldownUntil : 0 };
+    const ph: Record<string, { cooldownLeftMs: number; fails: number; cooldownUntil?: number; lastStatus?: number; lastTestAt?: number; lastOkAt?: number; retryAfterMs?: number }> = {};
+    for (const [id, s] of this.pairHealth) {
+      ph[id] = { cooldownLeftMs: Math.max(0, s.cooldownUntil - now), fails: s.fails, cooldownUntil: s.cooldownUntil > now ? s.cooldownUntil : 0 };
+      if (s.lastStatus !== undefined) ph[id].lastStatus = s.lastStatus;
+      if (s.lastTestAt !== undefined) ph[id].lastTestAt = s.lastTestAt;
+      if (s.lastOkAt !== undefined) ph[id].lastOkAt = s.lastOkAt;
+      if (s.retryAfterMs !== undefined) ph[id].retryAfterMs = s.retryAfterMs;
+    }
     const sticky: Record<string, string> = {};
     for (const [k, v] of this.sticky) sticky[k] = v.instanceId;
-    return { sticky, health: h, exitHealth: eh, pairHealth: ph };
+    const quotaStats: Record<string, QuotaStat> = {};
+    for (const [k, v] of this.quotaStats) quotaStats[k] = { ...v };
+    return { sticky, health: h, exitHealth: eh, pairHealth: ph, quotaStats };
   }
 
   reset(): void {
-    this.sticky.clear(); this.health.clear(); this.exitHealth.clear(); this.pairHealth.clear(); this.rrIndex = 0;
+    this.sticky.clear(); this.health.clear(); this.exitHealth.clear(); this.pairHealth.clear(); this.quotaStats.clear(); this.rrIndex = 0;
     this.keyIdx.clear(); this.proxyIdx.clear(); this.poolIdx.clear();
   }
 }

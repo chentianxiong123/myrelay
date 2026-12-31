@@ -833,6 +833,21 @@
       "enabled": false
     }
   ],
+  "quotaRules": [
+    {
+      "name": "opencodezen-anon-scan",
+      "enabled": true,
+      "template": "opencodezen",
+      "instanceId": "opencode-zen-pool",
+      "pool": "ikuuu",
+      "model": "deepseek-v4.1-flash-free",
+      "prompt": "请只回复：OK",
+      "maxTokens": 8,
+      "concurrency": 2,
+      "intervalMs": 0,
+      "useRetryAfter": true
+    }
+  ],
   "ech": {
     "curlPath": "/usr/local/bin/curl-ech",
     "dohUrl": "https://edge.1molchuan.top/linuxdo"
