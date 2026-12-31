@@ -5,22 +5,21 @@
  *   - pingmike2/freepi2api（Cloudflare Worker）：广告 warm + 假 200 检测 + 426 版本门
  *   - ihsan-ramadhan/freepi-bridge（Rust）：model_at_capacity 降级 + x-ad-context
  *
- * 上游协议事实（实测 /client-version + 逆向 free-pi-cli 0.6.39）：
+ * 上游协议事实（对齐最新 pingmike2/freepi2api 2026-12-23 + freepi-bridge v0.2.7）：
  *   - POST https://api.freepi.ai/v1/chat/completions（OpenAI chat 格式，SSE 支持）
  *   - 头：Authorization: Bearer <JWT>、x-session-id、x-client-version、x-turn-id、
- *         x-freepi-ad-token（广告令牌，取自 /ads/next 的 click_token，一次性）、
- *         x-ad-context（广告定向上下文）
+ *         x-ad-context（chat 固定 "none" 关闭推广尾巴；ads/next 用 base64url user/assistant 上下文）
+ *   - ads/next 额外指纹头（0.6.18 CLI）：x-client-os/arch/locale/timezone + x-ad-layout:2 + x-ad-trigger
  *   - 广告门：上游按 session 统计广告曝光；没曝光 → 403 ads_required（0.6.19 起
  *     还返回 HTTP 200 包着 "out of date" 假响应，prompt_tokens: 0）
  *   - 会话门：免费层「一次一个请求」→ 409/429 code=concurrent（旧版为 concurrent_session）；
  *      本模板用实例级串行队列排队，并保留 /session/reset 自愈
- *   - 版本门：426 = 当前 x-client-version 低于上游 min，需重新读 /client-version
+ *   - 版本门：426 = 版本低于上游 min **或 session-id 被拉黑**；重读 /client-version，
+ *              并换一个新 session-id 重试（最新 worker：被拉黑的 session 对全部模型都拒绝）
  *   - 容量门：409 model_at_capacity → 自动降级 default_model
  *
- * 广告门按官方 CLI 的完整流程满足：ads/next → imp_url → ads/impression 上报曝光，
- * 并把 /ads/next 返回的 click_token 以 x-freepi-ad-token 随 chat 请求带上（一次性，
- * 对齐 CLI 的 takeRenderedAdToken 语义）。官方 CLI 的这枚令牌在终端真正渲染广告时
- * 产生；relay 无终端可渲染，直接沿用同一枚令牌，使 chat 请求头与官方 CLI 逐字段一致。
+ * 广告门按官方 CLI 的完整流程满足：ads/next → imp_url → ads/impression 上报曝光；
+ * 最新参考已不再发送旧版 x-freepi-ad-token，chat 统一带 x-ad-context: "none"。
  *
  * 响应侧另把 freepi 注入的推广文案剥掉（不可见 Unicode 包裹 + 推广话术/URL）。
  * 这只是清洗自己的响应输出；上面的广告曝光上报照做，对价照付。
@@ -55,7 +54,7 @@ export function __setFetch(fn: typeof netFetch): void {
 }
 
 /** 版本下限：上游 426 门以它为准；低于此必被拦。看 freepi2api VERSION_FLOOR。 */
-const VERSION_FLOOR = "0.6.35";
+const VERSION_FLOOR = "0.6.45";
 /** 版本元数据缓存 TTL（对齐 freepi2api 的 12h）。 */
 const VERSION_TTL_MS = 12 * 60 * 60 * 1000;
 /** 广告 impression 异步入库延迟（warm 后必须等一拍再发 chat）。 */
@@ -79,7 +78,7 @@ interface VersionMeta {
   expires: number;
   version: string;
   defaultModel: string | null;
-  models: { id: string; name: string; access?: string; section?: string; usage_x?: string | null }[];
+  models: { id: string; name: string; access?: string; section?: string; usage_x?: string | null; unavailable?: boolean }[];
 }
 
 interface FreepiIdentity {
@@ -98,27 +97,6 @@ let versionCache: VersionMeta | null = null;
 /** 按实例缓存的稳定会话 id（广告与 chat 必须共享同一 session）。 */
 const instanceSessions = new Map<string, string>();
 
-/**
- * 待消费的广告令牌（按实例），对齐 free-pi-cli 的 takeRenderedAdToken()：
- * 一次 chat 请求消费一个，取完即清空；warmAds 每次拿到新令牌就覆盖。
- *
- * 官方 CLI 里这枚令牌在广告真正渲染到终端时由 noteRenderedAd(click_token) 记下，
- * 下一个 chat 请求以 x-freepi-ad-token 发出后立即清空。relay 没有终端可渲染，
- * 因此直接沿用 /ads/next 返回的 click_token —— 值来源与 CLI 完全相同。
- */
-const pendingAdTokens = new Map<string, string>();
-
-/** 记下一个广告令牌（覆盖式，每个实例只保留最新一枚）。 */
-function stashAdToken(instanceId: string, token: string | null): void {
-  if (token) pendingAdTokens.set(instanceId, token);
-}
-
-/** 取走该实例的广告令牌（一次性，取后清空）。 */
-function takeAdToken(instanceId: string): string | undefined {
-  const token = pendingAdTokens.get(instanceId);
-  if (token !== undefined) pendingAdTokens.delete(instanceId);
-  return token;
-}
 
 /**
  * 串行闸 —— 这是 freepi 这个上游自己的特性，所以放在模板内部，不进全局规则。
@@ -160,12 +138,20 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** 从目录里挑出 free_unlimited（无限免费）模型 id；free / premium_only 一律不要。 */
+/** 从目录里挑出 free_unlimited（无限免费）模型 id；保留给兼容旧逻辑。 */
 function freeUnlimitedIds(models: VersionMeta["models"]): string[] {
   return models
     .filter((m) => m.access === "free_unlimited")
     .map((m) => m.id)
-    .filter((id): id is string => Boolean(id));
+    .filter(Boolean);
+}
+
+/** 最新参考（worker/bridge）：暴露所有未标记 unavailable 的模型（带 usage 倍率由额度扣减）。 */
+function availableModelIds(models: VersionMeta["models"]): string[] {
+  return models
+    .filter((m) => !m.unavailable)
+    .map((m) => m.id)
+    .filter(Boolean);
 }
 
 /** 每进程一个稳定会话 id（对齐 freepi2api 的 per-isolate sessionId）。 */
@@ -353,6 +339,13 @@ export class FreepiTemplate implements Template {
     return sid;
   }
 
+  /** 换一个新的 session-id（426 可能是 session 被上游拉黑）。 */
+  private rotateSessionId(instanceId: string): string {
+    const sid = mintSessionId();
+    instanceSessions.set(instanceId, sid);
+    return sid;
+  }
+
   models(): string[] { return this.modelsList; }
 
   /** 读取（或刷新）上游版本/目录元数据。 */
@@ -362,7 +355,7 @@ export class FreepiTemplate implements Template {
       const url = `${this.upstream}/client-version`;
       const res = await fetchUp(url, {
         method: "GET",
-        headers: { authorization: `Bearer ${token}` },
+        headers: { authorization: `Bearer ${token}`, "user-agent": "freepi-cli-watch/1.0" },
       });
       if (res.response.ok) {
         const data = (await res.response.json()) as Record<string, unknown>;
@@ -372,8 +365,6 @@ export class FreepiTemplate implements Template {
         for (const candidate of [min, latest]) {
           if (candidate && compareVersions(candidate, version) > 0) version = candidate;
         }
-        const defaultModel =
-          (typeof data.default_model === "string" && data.default_model) || null;
         const models = Array.isArray(data.models)
           ? (data.models as Array<Record<string, unknown>>).map((m) => ({
               id: String(m.id ?? ""),
@@ -381,11 +372,16 @@ export class FreepiTemplate implements Template {
               access: typeof m.access === "string" ? m.access : undefined,
               section: typeof m.section === "string" ? m.section : undefined,
               usage_x: m.usage_x === null ? null : m.usage_x ? String(m.usage_x) : undefined,
+              unavailable: m.unavailable === true,
             }))
           : [];
+        const defaultModel =
+          (typeof data.default_model === "string" && data.default_model)
+          || models.find((m) => m.id && !m.unavailable)?.id
+          || null;
         versionCache = { expires: now() + VERSION_TTL_MS, version, defaultModel, models };
-        // 只暴露 free_unlimited（无限免费）模型；free / premium_only 一律不暴露。
-        const dynamic = freeUnlimitedIds(models);
+        // 对齐最新 worker/bridge：暴露所有未 unavailable 的模型。
+        const dynamic = availableModelIds(models);
         if (dynamic.length > 0) this.modelsList = dynamic;
         log("meta", "version", version, "default", defaultModel ?? "-", "models", models.length,
           "exposed", this.modelsList.length);
@@ -399,26 +395,24 @@ export class FreepiTemplate implements Template {
     return { expires: 0, version: VERSION_FLOOR, defaultModel: null, models: [] };
   }
 
-  /** 上游请求封装：基础头 + 可选广告头（x-ad-context / x-freepi-ad-token），走实例出口。 */
+  /** 上游请求封装：chat 统一带 x-ad-context: "none"（关闭推广尾巴），走实例出口。 */
   private async upstreamRequest(
     token: string,
     sessionId: string,
     version: string,
     bodyStr: string,
-    adCtx: string | null,
+    _adCtx: string | null,
     inst: InstanceConfig,
+    turnId: string,
   ): Promise<Response> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
       "x-session-id": sessionId,
       "x-client-version": version,
-      "x-turn-id": randomUUID(),
+      "x-turn-id": turnId,
+      "x-ad-context": "none",
     };
-    if (adCtx) headers["x-ad-context"] = adCtx;
-    // 广告令牌与官方 CLI 对齐：warm 过后一次性带上，取完即清。
-    const adToken = takeAdToken(inst.id);
-    if (adToken) headers["x-freepi-ad-token"] = adToken;
     const url = `${this.upstream}/v1/chat/completions`;
     const result = await fetchUp(
       url,
@@ -436,14 +430,21 @@ export class FreepiTemplate implements Template {
     version: string,
     adCtx: string | null,
     inst: InstanceConfig,
+    turnId: string,
   ): Promise<void> {
     try {
       const url = `${this.upstream}/ads/next?slot=banner`;
       const headers: Record<string, string> = {
         authorization: `Bearer ${token}`,
         "x-session-id": sessionId,
-        "x-turn-id": randomUUID(),
+        "x-turn-id": turnId,
         "x-client-version": version,
+        "x-client-os": process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux",
+        "x-client-arch": process.arch === "arm64" ? "arm64" : "x64",
+        "x-client-locale": "en-US",
+        "x-client-timezone": process.env.TZ || "UTC",
+        "x-ad-layout": "2",
+        "x-ad-trigger": "user_message",
       };
       if (adCtx) headers["x-ad-context"] = adCtx;
       const next = await fetchUp(url, { method: "GET", headers }, inst.proxy || "", {
@@ -452,9 +453,6 @@ export class FreepiTemplate implements Template {
       if (!next.response.ok) return;
       const ad = (await next.response.json()) as Record<string, unknown>;
       if (!ad || !ad.ad_id) return;
-      // 广告令牌：官方 CLI 在广告渲染后把 click_token 记下，随下一个 chat 请求以
-      // x-freepi-ad-token 发出（一次性）。这里沿用同一枚令牌，值来源完全一致。
-      stashAdToken(inst.id, typeof ad.click_token === "string" ? ad.click_token : null);
       const impUrl = typeof ad.imp_url === "string" ? ad.imp_url : null;
       if (impUrl && impUrl.includes("trygravity.")) {
         await fetchUp(impUrl, { method: "GET" }, inst.proxy || "", {
@@ -469,7 +467,6 @@ export class FreepiTemplate implements Template {
             authorization: `Bearer ${token}`,
             "content-type": "application/json",
             "x-session-id": sessionId,
-            "x-turn-id": randomUUID(),
           },
           body: JSON.stringify({
             ad_id: ad.ad_id,
@@ -527,17 +524,23 @@ export class FreepiTemplate implements Template {
   ): Promise<GateResult> {
     const instName = inst.id;
     const meta = await this.meta(token);
-    const version = meta.version;
-    // 版本门 + 广告门 + 会话门，全部在发送前/中处理
-    await this.warmAds(token, sessionId, version, adCtx, inst);
-    await this.sleep(AD_WARM_SETTLE_MS);
-    let res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+    let version = meta.version;
+    let sid = sessionId;
+    let turnId = randomUUID();
 
-    // 426：版本过低 → 强制重读元数据 + 重试
+    // 预 warm 广告 + 发 chat
+    await this.warmAds(token, sid, version, adCtx, inst, turnId);
+    await this.sleep(AD_WARM_SETTLE_MS);
+    let res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
+
+    // 426：版本过低 或 session-id 被上游拉黑 → 重读 meta + 换新 session + 重试
     if (res.status === 426) {
-      log(instName, modelId, "version-gate", "426", "re-reading meta");
+      log(instName, modelId, "version-gate", "426", "re-reading meta + rotating session");
       const meta2 = await this.meta(token, true);
-      res = await this.upstreamRequest(token, sessionId, meta2.version, bodyStr, adCtx, inst);
+      version = meta2.version;
+      sid = this.rotateSessionId(instName);
+      turnId = randomUUID();
+      res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
     }
 
     // 403 ads_required → rewarm + 重试
@@ -545,61 +548,66 @@ export class FreepiTemplate implements Template {
       const text = await res.text().catch(() => "");
       if (text.includes("ads_required")) {
         log(instName, modelId, "ad-gate", "403-ads_required", "rewarming");
-        await this.warmAds(token, sessionId, version, adCtx, inst);
+        turnId = randomUUID();
+        await this.warmAds(token, sid, version, adCtx, inst, turnId);
         await this.sleep(AD_WARM_SETTLE_MS);
-        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+        res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
       } else {
         return { status: 403, body: toStream(text), headers: upstreamHeaders(res), errorText: text.slice(0, 2048) };
       }
     }
 
-    // 假 200（prompt_tokens: 0 + shows ads）→ rewarm + 重试（仅 JSON）
+    // 假 200：prompt_tokens:0 + shows ads → rewarm 重试；out of date → 重读版本重试（仅 JSON）
     if (res.status === 200 && !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
       const probe = await res.clone().text();
       if (probe.includes('"prompt_tokens":0') && probe.includes("shows ads")) {
         log(instName, modelId, "ad-gate", "fake-200", "rewarming");
-        await this.warmAds(token, sessionId, version, adCtx, inst);
+        turnId = randomUUID();
+        await this.warmAds(token, sid, version, adCtx, inst, turnId);
         await this.sleep(AD_REWARM_SETTLE_MS);
-        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+        res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
+      } else if (probe.includes("out of date")) {
+        log(instName, modelId, "version-gate", "fake-200-out-of-date", "re-reading meta");
+        const meta2 = await this.meta(token, true);
+        version = meta2.version;
+        turnId = randomUUID();
+        res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
       }
     }
 
-    // 409/429：区分 concurrent_session（reset 重试）与 model_at_capacity（降级）
+    // 409/429：区分 concurrent_session / concurrent（reset+warm 重试）与 model_at_capacity（降级）
     if (res.status === 409 || res.status === 429) {
       const text = await res.text().catch(() => "");
-      // 会话门：老版上游用 concurrent_session，新版免费层改用 code=concurrent
-      // （"one request at a time, N credits left today"）。两种写法都必须认，
-      // 否则自愈不触发，429 会被原样透传给客户端。
       const isConcurrent =
         text.includes("concurrent_session") || /"code"\s*:\s*"concurrent"/.test(text);
       if (isConcurrent) {
         log(instName, modelId, "session-gate", "concurrent", "reset");
         await this.resetSession(token, inst);
-        await this.warmAds(token, sessionId, version, adCtx, inst);
+        turnId = randomUUID();
+        await this.warmAds(token, sid, version, adCtx, inst, turnId);
         await this.sleep(CONCURRENT_SETTLE_MS);
-        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+        res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
       } else if (text.includes("model_at_capacity")) {
-        // 对齐 freepi-bridge handle_conflict：warm → 仍满 → 降级 default_model
         log(instName, modelId, "capacity-gate", "model_at_capacity", "warming");
-        await this.warmAds(token, sessionId, version, adCtx, inst);
+        turnId = randomUUID();
+        await this.warmAds(token, sid, version, adCtx, inst, turnId);
         await this.sleep(AD_WARM_SETTLE_MS);
-        res = await this.upstreamRequest(token, sessionId, version, bodyStr, adCtx, inst);
+        res = await this.upstreamRequest(token, sid, version, bodyStr, adCtx, inst, turnId);
         if (res.status === 409) {
           const stillText = await res.text().catch(() => "");
           if (stillText.includes("model_at_capacity")) {
             const metaNow = await this.meta(token);
-            // 只在 free_unlimited 内降级（对齐"只用无限免费"）：优先 default_model
-            // （若它本身免费无限），否则任一非当前的 free_unlimited 模型。
-            const freeIds = freeUnlimitedIds(metaNow.models);
+            const avail = availableModelIds(metaNow.models);
             const target =
-              metaNow.defaultModel && freeIds.includes(metaNow.defaultModel)
-                ? metaNow.defaultModel
-                : freeIds.find((id) => id !== modelId) ?? null;
+              (metaNow.defaultModel && avail.includes(metaNow.defaultModel) ? metaNow.defaultModel : null)
+              ?? avail.find((id) => id !== modelId)
+              ?? null;
             if (target && target !== modelId) {
               log(instName, modelId, "capacity-gate", "downgrade", "to", target);
               const downgraded = JSON.parse(bodyStr) as Record<string, unknown>;
               downgraded.model = target;
-              res = await this.upstreamRequest(token, sessionId, version, JSON.stringify(downgraded), adCtx, inst);
+              turnId = randomUUID();
+              res = await this.upstreamRequest(token, sid, version, JSON.stringify(downgraded), adCtx, inst, turnId);
             }
           }
         }
@@ -694,7 +702,6 @@ export function __resetCachesForTest(): void {
   versionCache = null;
   instanceSessions.clear();
   serialQueues.clear();
-  pendingAdTokens.clear();
 }
 
 /** 测试探针：只暴露纯函数与可注入 fetch，不含网络副作用。 */
@@ -703,6 +710,7 @@ export const __test__ = {
   mintSessionId,
   adContext,
   freeUnlimitedIds,
+  availableModelIds,
   findPromoStart,
   stripFreepiPromo,
   stripFreepiJsonBody,

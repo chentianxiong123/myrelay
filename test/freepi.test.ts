@@ -33,7 +33,7 @@ function mockFetch(spec: MockSpec) {
     const path = u.pathname;
     if (path === "/client-version") {
       if (spec.clientVersionStatus && spec.clientVersionStatus !== 200) return textRes(spec.clientVersionStatus, "err");
-      return jsonRes(200, spec.clientVersion ?? { min: "0.6.28", latest: "0.6.39", default_model: "particle", models: [] });
+      return jsonRes(200, spec.clientVersion ?? { min: "0.6.28", latest: "0.6.46", default_model: "particle", models: [] });
     }
     if (path === "/ads/next") {
       if (spec.adsNextStatus && spec.adsNextStatus !== 200) return textRes(spec.adsNextStatus, "err");
@@ -100,11 +100,19 @@ describe("freepi 门控流程", () => {
     const chat = m.calls.find((c) => c.url === "/v1/chat/completions")!;
     const h = chat.init!.headers as Record<string, string>;
     expect(h.authorization).toBe("Bearer JWT-abc");
-    expect(h["x-client-version"]).toBe("0.6.39");
+    expect(h["x-client-version"]).toBe("0.6.46");
     expect(h["x-session-id"]).toBeTruthy();
     expect(h["x-turn-id"]).toBeTruthy();
-    // 广告令牌：取自 /ads/next 的 click_token，与官方 CLI 的 x-freepi-ad-token 对齐
-    expect(h["x-freepi-ad-token"]).toBe("tok-1");
+    // 最新参考：chat 固定 x-ad-context: none，不再发旧版 x-freepi-ad-token
+    expect(h["x-ad-context"]).toBe("none");
+    expect(h["x-freepi-ad-token"]).toBeUndefined();
+    const adNext = m.calls.find((c) => c.url === "/ads/next")!;
+    const ah = adNext.init!.headers as Record<string, string>;
+    expect(ah["x-ad-layout"]).toBe("2");
+    expect(ah["x-ad-trigger"]).toBe("user_message");
+    expect(ah["x-client-os"]).toBeTruthy();
+    expect(ah["x-client-arch"]).toBeTruthy();
+    expect(ah["x-client-timezone"]).toBeTruthy();
   });
 
   it("403 ads_required → rewarm + 重试一次", async () => {
@@ -129,7 +137,7 @@ describe("freepi 门控流程", () => {
     expect(chats.length).toBe(2);
   });
 
-  it("426 版本门：强制重读 meta 后重试", async () => {
+  it("426 版本/session 门：重读 meta 并换新 session-id 后重试", async () => {
     let first = true;
     const m = mockFetch({});
     const orig = m.fn;
@@ -137,7 +145,7 @@ describe("freepi 门控流程", () => {
       const r = await orig(url, init);
       if (new URL(url).pathname === "/v1/chat/completions" && first) {
         first = false;
-        return { response: textRes(426, "upgrade required"), via: null };
+        return { response: textRes(426, "unofficial client"), via: null };
       }
       return r;
     };
@@ -147,6 +155,9 @@ describe("freepi 门控流程", () => {
     expect(r.status).toBe(200);
     const chats = m.calls.filter((c) => c.url === "/v1/chat/completions");
     expect(chats.length).toBe(2);
+    const h1 = chats[0].init!.headers as Record<string, string>;
+    const h2 = chats[1].init!.headers as Record<string, string>;
+    expect(h1["x-session-id"]).not.toBe(h2["x-session-id"]);
   });
 
   it("409 concurrent_session → session/reset + 重试", async () => {
@@ -227,45 +238,24 @@ describe("freepi 门控流程", () => {
     expect(lastChatBody.model).toBe("particle");
   });
 
-  it("ads/next 未返回 click_token 时不带 x-freepi-ad-token", async () => {
+  it("假 200 out-of-date（版本风味）→ 重读 meta 后重试", async () => {
     __test__.__resetCachesForTest();
-    const m = mockFetch({ adsNext: { ad_id: "ad-1", imp_url: null } });
-    setFetch(m.fn as any);
-    const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
-    const r = await tpl.chat("particle", body, undefined, instance);
-    expect(r.status).toBe(200);
-    const chat = m.calls.find((c) => c.url === "/v1/chat/completions")!;
-    const h = chat.init!.headers as Record<string, string>;
-    expect(h["x-freepi-ad-token"]).toBeUndefined();
-  });
-
-  it("广告令牌一次性：只在紧随其后的那一次 chat 上出现", async () => {
-    __test__.__resetCachesForTest();
-    let adCalls = 0;
+    let first = true;
     const m = mockFetch({});
     const orig = m.fn;
     const fn = async (url: string, init?: RequestInit) => {
-      const p = new URL(url).pathname;
-      if (p === "/ads/next") {
-        adCalls++;
-        // 第一次返回带令牌的广告，之后返回不带令牌的广告
-        if (adCalls > 1) {
-          return { response: jsonRes(200, { ad_id: "ad-2", imp_url: null }), via: null };
-        }
+      const r = await orig(url, init);
+      if (new URL(url).pathname === "/v1/chat/completions" && first) {
+        first = false;
+        return { response: jsonRes(200, { error: { message: "This client is out of date" } }), via: null };
       }
-      return orig(url, init);
+      return r;
     };
     setFetch(fn as any);
     const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
-    await tpl.chat("particle", body, undefined, instance);
-    await tpl.chat("particle", body, undefined, instance);
-    const chats = m.calls.filter((c) => c.url === "/v1/chat/completions");
-    expect(chats.length).toBe(2);
-    const h1 = chats[0].init!.headers as Record<string, string>;
-    const h2 = chats[1].init!.headers as Record<string, string>;
-    expect(h1["x-freepi-ad-token"]).toBe("tok-1");
-    // 上一枚已被消费，第二次 warm 没拿到新令牌，因此不再携带
-    expect(h2["x-freepi-ad-token"]).toBeUndefined();
+    const r = await tpl.chat("particle", body, undefined, instance);
+    expect(r.status).toBe(200);
+    expect(m.calls.filter((c) => c.url === "/v1/chat/completions").length).toBe(2);
   });
 });
 
@@ -333,7 +323,7 @@ describe("freepi 剥广告（纯函数）", () => {
   });
 });
 
-describe("freepi 只用 free_unlimited", () => {
+describe("freepi 模型目录（最新：暴露所有非 unavailable）", () => {
   it("freeUnlimitedIds：只挑 free_unlimited，滤掉 free / premium_only", () => {
     const models = [
       { id: "particle", access: "free_unlimited" },
@@ -345,8 +335,11 @@ describe("freepi 只用 free_unlimited", () => {
     expect(__test__.freeUnlimitedIds(models as any)).toEqual(["particle", "deepseek-v4.1-flash", "glm-5.3-flash"]);
   });
 
-  it("chat 后 models() 只暴露 free_unlimited（混入 free/premium 也不暴露）", async () => {
+  it("availableModelIds：排除 unavailable；chat 后 models() 暴露所有可用模型", async () => {
     __test__.__resetCachesForTest();
+    expect(__test__.availableModelIds([
+      { id: "particle" }, { id: "dead", unavailable: true }, { id: "glm-5.3-flash", access: "free" },
+    ] as any)).toEqual(["particle", "glm-5.3-flash"]);
     const m = mockFetch({
       clientVersion: {
         min: "0.6.28", latest: "0.6.39", default_model: "particle",
@@ -356,13 +349,14 @@ describe("freepi 只用 free_unlimited", () => {
           { id: "glm-5.3-flash", access: "free_unlimited" },
           { id: "gpt-oss-20b", access: "free" },
           { id: "gpt-6.2-astra", access: "premium_only" },
+          { id: "gone", unavailable: true },
         ],
       },
     });
     setFetch(m.fn as any);
     const tpl = new FreepiTemplate({ type: "freepi", upstream: "https://api.freepi.ai", models: ["particle"] } as any);
     await tpl.chat("particle", body, undefined, instance);
-    expect(tpl.models()).toEqual(["particle", "deepseek-v4.1-flash", "glm-5.3-flash"]);
+    expect(tpl.models()).toEqual(["particle", "deepseek-v4.1-flash", "glm-5.3-flash", "gpt-oss-20b", "gpt-6.2-astra"]);
   });
 });
 
