@@ -43,7 +43,11 @@ export async function runChatTest(
   maxTokens: number,
   opts?: { forceExit?: string },
 ): Promise<{ ok: boolean; status: number; elapsedMs: number; model: string; content: string; error: string; transport?: boolean; exitName?: string; retryAfterMs?: number }> {
-  const bare = String(model ?? "").replace(/^[^/]+\//, "");
+  // 只剥离「模板名前缀」（如 opencodezen/xxx），不能盲剥第一段：NVIDIA/OpenRouter
+  // 等模型的完整 ID 自带 vendor 前缀（minimaxai/...、nvidia/...），剥掉会 404。
+  const rawModel = String(model ?? "");
+  const tplPrefix = `${inst.template}/`;
+  const bare = rawModel.startsWith(tplPrefix) ? rawModel.slice(tplPrefix.length) : rawModel;
   const full = `${inst.template}/${bare}`;
   if (!bare) return { ok: false, status: 0, elapsedMs: 0, model: full, content: "", error: "没有可测的模型（模板模型清单为空）", transport: false };
   const resolved = { template: tpl, instance: inst, model: bare, publicId: full };

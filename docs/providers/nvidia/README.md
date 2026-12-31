@@ -44,12 +44,15 @@ stepfun-ai/step-5-preview
 ## 实测记录（2026-12-31）
 
 - `GET https://integrate.api.nvidia.com/v1/models`：**200 正常**，返回 33 个模型（含 `minimaxai/minimax-m3.1-flash`、`moonshotai/kimi-k3.1-pro`、`nvidia/nemotron-*`、`z-ai/glm-5.3-flash` 等）。
-- `POST https://integrate.api.nvidia.com/v1/chat/completions`：对多个模型（`minimaxai/minimax-m3.1-flash`、`nvidia/nemotron-3.5-bolt-e4b`、`moonshotai/kimi-k3.1-pro`、`stepfun-ai/step-5-preview`）均返回：
+- 用**完整模型 ID**（例如经网关 `nvidia/google/gemma-3-4b-it`）调用 `POST https://integrate.api.nvidia.com/v1/chat/completions` 返回：
   ```
   HTTP 404
-  404 page not found
+  Content-Type: application/problem+json
+  {"status":404,"title":"Not Found","detail":"Function '<uuid>': Not found for account 's6_<...>'"}
   ```
-- **原因（参考官方论坛同类案例）**：NVIDIA Personal Organization 未开通 **Public API Endpoints / hosted inference** 权限；与 key 是否有效、模型 ID 是否正确无关（`/models` 能通即 key 正常）。
+  部分模型（如 `nvidia/nemotron-3.5-bolt-e4b` 流式）可能长时间无响应/超时。
+- **注意此前误判**：面板 `test-all` 的模型前缀剥离 bug 会把 `minimaxai/minimax-m3.1-flash` 误剥成 `minimax-m3.1-flash`，导致上游只回纯文本 `404 page not found`。已修复为仅剥离「模板名前缀」。修复后完整 ID 返回的是上面的 `Function ... Not found for account`。
+- **原因（参考官方论坛同类案例）**：NVIDIA Personal Organization 未开通 **Public API Endpoints / hosted inference** 权限；`Function ... Not found for account` 就是该权限缺失的响应；与 key 是否有效、模型 ID 是否正确无关（`/models` 公开无鉴权，能通不证明有推理权限）。
   - https://forums.developer.nvidia.com/t/404-page-not-found-on-v1-chat-completions-personal-org-missing-public-api-endpoints-permission/381555
   - https://forums.developer.nvidia.com/t/404-function-not-found-for-v1-chat-completions-on-personal-organization/381419
   - https://forums.developer.nvidia.com/t/requesting-public-api-endpoints-activation-404-error-on-chat-completions/388325
