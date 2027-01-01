@@ -7,7 +7,7 @@
 - 实现源码：`src/providers/openai.ts`
 - 上游地址：`https://oai.aihorde.net/v1`
 - 额度层级：`free`
-- 本地实例数：1（启用 1）
+- 本地实例数：1（启用 0）
 - 免密钥：是（noKeyRequired）
 - 申请密钥：https://aihorde.net
 
