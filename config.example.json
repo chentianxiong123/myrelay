@@ -304,10 +304,24 @@
     },
     "logfare": {
       "type": "openai",
+      "tier": "free",
       "upstream": "https://logfare.ai/v1",
       "models": [
-        "free"
-      ]
+        "logfare/auto",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-1017"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥",
+          "placeholder": "粘贴你的密钥",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://logfare.ai/register",
+      "help": "Logfare（Solexsis Research）：用户名+密码注册拿 key；免费档 fair-use。注意：官方声明所有请求日志会记录并可能用于评估数据集，勿发隐私数据。"
     },
     "waterfall": {
       "type": "openai",
@@ -699,6 +713,100 @@
       ],
       "keyUrl": "https://enter.pollinations.ai/",
       "help": "Pollinations 文本匿名免费层：免费限速约 1 次/45 秒 per network（按出口 IP 记账，建议绑代理池轮换出口），超限返回 402 FREE_LIMIT；填 key 可解除。"
+    },
+    "llm7": {
+      "type": "openai",
+      "tier": "free",
+      "upstream": "https://api.llm7.io/v1",
+      "models": [
+        "gemma4:31b",
+        "gpt-oss:20b",
+        "mistral-Nemo-Instruct-2407"
+      ],
+      "noKeyRequired": true,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥（可选）",
+          "placeholder": "留空走匿名免费层",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://dash.llm7.io",
+      "help": "LLM7.io：OpenAI 兼容网关。匿名有免费 token allowance（每 IP 记账，429 提示 Your free token allowance has been reached）；填 key 走付费/更高额度。免费模型为 turbo 档 gemma4:31b / gpt-oss:20b / mistral-Nemo-Instruct-2407。"
+    },
+    "freeinference": {
+      "type": "openai",
+      "tier": "free",
+      "upstream": "https://freeinference.org/v1",
+      "models": [
+        "glm-5.3-flash",
+        "qwen3.6-35b",
+        "qwen4-35b-a3b",
+        "deepseek-v4-flash",
+        "bge-m3"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥",
+          "placeholder": "粘贴你的密钥",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://freeinference.org",
+      "help": "FreeInference（哈佛 SEAS MadSys Lab）：邮箱注册无卡，免费额度 generous 未公开。同时有原生 Anthropic 端点 https://freeinference.org/anthropic。请求可能被记录用于研究。"
+    },
+    "llmkiwi": {
+      "type": "openai",
+      "tier": "free",
+      "upstream": "https://api.llm.kiwi/v1",
+      "models": [
+        "auto",
+        "nemotron-3-ultra",
+        "nemotron-3-super",
+        "minimax-m2.5",
+        "minimax-m3"
+      ],
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥",
+          "placeholder": "粘贴你的密钥",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://llm.kiwi/pricing",
+      "help": "LLM.kiwi：Google/GitHub 注册，免费套餐 3 个 key + baseline rate limits。注意：官方按出口网络拦截机房/VPN（network_blocked），需住宅/移动出口。"
+    },
+    "aihorde": {
+      "type": "openai",
+      "tier": "free",
+      "upstream": "https://oai.aihorde.net/v1",
+      "models": [
+        "koboldcpp/Qwen3.5-4B",
+        "koboldcpp/Llama-3.2-3B-Instruct",
+        "koboldcpp/Qwen3-8B",
+        "Qwen/Qwen4-35B-A3B",
+        "Qwen/Qwen3.8-Flash-Next",
+        "koboldcpp/Qwen3.5-35B-A3B-heretic-v2",
+        "lmstudio/Qwen3.5-9B"
+      ],
+      "noKeyRequired": true,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥（可选）",
+          "placeholder": "留空走匿名免费层",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://aihorde.net",
+      "help": "AI Horde：开源众包推理网络（志愿者 GPU）。OpenAI 兼容前端 oai.aihorde.net/v1；匿名 key 0000000000，最低队列优先级，注册用户靠 kudos 提优先级。无固定额度，受在线 worker 波动（503 no_eligible_worker 常见）。max_tokens 必须 >=16。"
     }
   },
   "instances": [
@@ -962,6 +1070,34 @@
       "id": "pollinations-1",
       "template": "pollinations",
       "name": "pollinations",
+      "enabled": false,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "llm7-1",
+      "template": "llm7",
+      "name": "llm7 1",
+      "enabled": false,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "aihorde-1",
+      "template": "aihorde",
+      "name": "aihorde 1",
+      "enabled": false,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "freeinference-1",
+      "template": "freeinference",
+      "name": "freeinference 1",
+      "enabled": false,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "llmkiwi-1",
+      "template": "llmkiwi",
+      "name": "llmkiwi 1",
       "enabled": false,
       "apiKey": "YOUR_KEY"
     }

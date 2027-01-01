@@ -6,22 +6,24 @@
 
 - 实现源码：`src/providers/openai.ts`
 - 上游地址：`https://api.llm7.io/v1`
-- 额度层级：`paid`
-- 本地实例数：1（启用 0）
+- 额度层级：`free`
+- 本地实例数：1（启用 1）
+- 免密钥：是（noKeyRequired）
+- 申请密钥：https://dash.llm7.io
 
 ## 模型
 
 ```
-gpt-5.5
-claude-opus-5
-deepseek-v4-flash
+gemma4:31b
+gpt-oss:20b
+mistral-Nemo-Instruct-2407
 ```
 
 ## 凭证字段
 
 | 字段 | 标签 | 必填 | 密钥 | 说明 |
 |---|---|---|---|---|
-| `apiKey` | API 密钥 | 是 | 是 |  |
+| `apiKey` | API 密钥（可选） | 否 | 是 | |
 
 ## 上游特性
 
@@ -31,7 +33,8 @@ deepseek-v4-flash
 - 请求体透传（只覆盖 model），上游响应流（JSON / SSE）原样透传；采集 `content-type` / `retry-after`（及常见 ratelimit reset 头）。
 - 无特殊协议转换/无自定义 TLS 指纹（直连走 Bun fetch，HTTP/SOCKS5 代理和 ipFamily 由 `src/net.ts` 统一处理；ECH 出口可用 `ech`）。
 - 失败归因交给 Router/Gateway：出口连通失败 → `exitHealth`；HTTP 错误（含 429）→ 按冷却规则/retry-after 冷却 `(实例,出口)` 或实例；支持池内换出口重试。
-- 各家差异主要体现在 `upstream`、`models`、`fields`（API key/PAT/Cookie/OAuth token）、`keyUrl`、`tier`、可选 `actions`（如成长/签到）；详情见本页配置表。
+
+- 说明：LLM7.io：OpenAI 兼容网关。匿名有免费 token allowance（每 IP 记账，429 提示 Your free token allowance has been reached）；填 key 走付费/更高额度。免费模型为 turbo 档 gemma4:31b / gpt-oss:20b / mistral-Nemo-Instruct-2407。
 
 ## 通用网关行为
 

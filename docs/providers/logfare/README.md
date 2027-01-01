@@ -8,18 +8,22 @@
 - 上游地址：`https://logfare.ai/v1`
 - 额度层级：`free`
 - 本地实例数：1（启用 0）
+- 免密钥：否
+- 申请密钥：https://logfare.ai/register
 
 ## 模型
 
 ```
-free
+logfare/auto
+deepseek-v4.1-flash
+deepseek-v4.1-flash-1017
 ```
 
 ## 凭证字段
 
 | 字段 | 标签 | 必填 | 密钥 | 说明 |
 |---|---|---|---|---|
-| `apiKey` | API 密钥 | 是 | 是 |  |
+| `apiKey` | API 密钥 | 是 | 是 | |
 
 ## 上游特性
 
@@ -29,7 +33,8 @@ free
 - 请求体透传（只覆盖 model），上游响应流（JSON / SSE）原样透传；采集 `content-type` / `retry-after`（及常见 ratelimit reset 头）。
 - 无特殊协议转换/无自定义 TLS 指纹（直连走 Bun fetch，HTTP/SOCKS5 代理和 ipFamily 由 `src/net.ts` 统一处理；ECH 出口可用 `ech`）。
 - 失败归因交给 Router/Gateway：出口连通失败 → `exitHealth`；HTTP 错误（含 429）→ 按冷却规则/retry-after 冷却 `(实例,出口)` 或实例；支持池内换出口重试。
-- 各家差异主要体现在 `upstream`、`models`、`fields`（API key/PAT/Cookie/OAuth token）、`keyUrl`、`tier`、可选 `actions`（如成长/签到）；详情见本页配置表。
+
+- 说明：Logfare（Solexsis Research）：用户名+密码注册拿 key；免费档 fair-use。注意：官方声明所有请求日志会记录并可能用于评估数据集，勿发隐私数据。
 
 ## 通用网关行为
 

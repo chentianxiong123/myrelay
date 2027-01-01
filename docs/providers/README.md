@@ -2,13 +2,13 @@
 
 > 每个模板/渠道在 `docs/providers/<渠道名>/README.md` 有独立文档（协议端点、认证、字段、模型、上游特性、面板动作、通用网关行为）。
 
-生成基准：`config.json` 模板快照（共 79 个渠道 / 14 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
+生成基准：`config.json` 模板快照（共 82 个渠道 / 14 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
 
 ## 实现类型一览
 
 - **opencodezen**（1）：`src/providers/opencodezen.ts（+ src/opencode/cli/*）`
   - 上游特性（opencodezen / Zen 免费层）
-- **openai**（64）：`src/providers/openai.ts`
+- **openai**（67）：`src/providers/openai.ts`
   - 上游特性（通用 OpenAI 兼容渠道）
 - **cloudflare**（1）：`src/providers/cloudflare.ts`
   - 上游特性（Cloudflare Workers AI）
@@ -40,6 +40,7 @@
 | 渠道 | 类型 | 层级 | 上游 | 模型数 | 实例数 | 文档 |
 |---|---|---|---|---:|---:|---|
 | `agnes` | `openai` | free | https://apihub.agnes-ai.com/v1 | 1 | 3 | [README](./agnes/README.md) |
+| `aihorde` | `openai` | free | https://oai.aihorde.net/v1 | 7 | 1 | [README](./aihorde/README.md) |
 | `airforce` | `openai` | free | https://api.airforce/v1 | 2 | 1 | [README](./airforce/README.md) |
 | `alicode` | `openai` | paid | https://coding.dashscope.aliyuncs.com/v1 | 3 | 1 | [README](./alicode/README.md) |
 | `alicode-intl` | `openai` | paid | https://coding-intl.dashscope.aliyuncs.com/v1 | 3 | 1 | [README](./alicode-intl/README.md) |
@@ -68,6 +69,7 @@
 | `freeai` | `openai` | free | https://api.free.ai | 1 | 1 | [README](./freeai/README.md) |
 | `freebuff` | `freebuff` | free | https://www.codebuff.com | 11 | 0 | [README](./freebuff/README.md) |
 | `freecode` | `freecode` | free | https://api.freecode.sh | 1 | 0 | [README](./freecode/README.md) |
+| `freeinference` | `openai` | free | https://freeinference.org/v1 | 5 | 1 | [README](./freeinference/README.md) |
 | `freepi` | `freepi` |  | https://api.freepi.ai | 3 | 1 | [README](./freepi/README.md) |
 | `gemini` | `openai` | free | https://generativelanguage.googleapis.com/v1beta/openai | 3 | 1 | [README](./gemini/README.md) |
 | `gizmo` | `openai` | free | https://api.gizmoplatforms.com/api/v1 | 1 | 1 | [README](./gizmo/README.md) |
@@ -78,9 +80,10 @@
 | `kilo` | `openai` | free | https://api.kilo.ai/api/gateway | 8 | 1 | [README](./kilo/README.md) |
 | `kimchi` | `openai` | free | https://llm.kimchi.dev/openai/v1 | 2 | 1 | [README](./kimchi/README.md) |
 | `kimi` | `openai` |  | https://api.kimi.com/coding/v1 | 0 | 0 | [README](./kimi/README.md) |
-| `llm7` | `openai` | paid | https://api.llm7.io/v1 | 3 | 1 | [README](./llm7/README.md) |
+| `llm7` | `openai` | free | https://api.llm7.io/v1 | 3 | 1 | [README](./llm7/README.md) |
+| `llmkiwi` | `openai` | free | https://api.llm.kiwi/v1 | 5 | 1 | [README](./llmkiwi/README.md) |
 | `llmtr` | `openai` | free | https://llmtr.com/v1 | 1 | 1 | [README](./llmtr/README.md) |
-| `logfare` | `openai` | free | https://logfare.ai/v1 | 1 | 1 | [README](./logfare/README.md) |
+| `logfare` | `openai` | free | https://logfare.ai/v1 | 3 | 1 | [README](./logfare/README.md) |
 | `longcat` | `openai` | free | https://api.longcat.chat/v1 | 1 | 1 | [README](./longcat/README.md) |
 | `lucidity` | `openai` | free | https://composite.lucidity.sh/v1 | 1 | 1 | [README](./lucidity/README.md) |
 | `minimax` | `anthropic` | paid | https://api.minimax.io/anthropic/v1 | 3 | 1 | [README](./minimax/README.md) |
