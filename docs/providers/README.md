@@ -2,13 +2,13 @@
 
 > 每个模板/渠道在 `docs/providers/<渠道名>/README.md` 有独立文档（协议端点、认证、字段、模型、上游特性、面板动作、通用网关行为）。
 
-生成基准：`config.json` 模板快照（共 74 个渠道 / 14 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
+生成基准：`config.json` 模板快照（共 79 个渠道 / 14 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
 
 ## 实现类型一览
 
 - **opencodezen**（1）：`src/providers/opencodezen.ts（+ src/opencode/cli/*）`
   - 上游特性（opencodezen / Zen 免费层）
-- **openai**（61）：`src/providers/openai.ts`
+- **openai**（64）：`src/providers/openai.ts`
   - 上游特性（通用 OpenAI 兼容渠道）
 - **cloudflare**（1）：`src/providers/cloudflare.ts`
   - 上游特性（Cloudflare Workers AI）
@@ -49,7 +49,7 @@
 | `baidu` | `openai` | paid | https://qianfan.baidubce.com/v2 | 3 | 1 | [README](./baidu/README.md) |
 | `bazaarlink` | `openai` | free | https://bazaarlink.ai/api/v1 | 2 | 1 | [README](./bazaarlink/README.md) |
 | `blackbox` | `openai` | paid | https://api.blackbox.ai/v1 | 2 | 1 | [README](./blackbox/README.md) |
-| `blockrun` | `openai` | free | https://api.blockrun.ai/v1 | 1 | 1 | [README](./blockrun/README.md) |
+| `blockrun` | `openai` | free | https://blockrun.ai/api/v1 | 9 | 1 | [README](./blockrun/README.md) |
 | `bluesminds` | `openai` | paid | https://api.bluesminds.com/v1 | 2 | 1 | [README](./bluesminds/README.md) |
 | `byteplus` | `openai` | free | https://ark.ap-southeast.bytepluses.com/api/coding/v3 | 2 | 1 | [README](./byteplus/README.md) |
 | `cerebras` | `openai` | paid | https://api.cerebras.ai/v1 | 3 | 1 | [README](./cerebras/README.md) |
@@ -58,14 +58,16 @@
 | `cloudflare` | `cloudflare` | free | https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1 | 1 | 1 | [README](./cloudflare/README.md) |
 | `codebuddy` | `codebuddy` | free | https://copilot.tencent.com/v2 | 2 | 1 | [README](./codebuddy/README.md) |
 | `codex` | `codex` |  |  | 0 | 0 | [README](./codex/README.md) |
+| `cursor` | `cursor` |  | https://cursor.com | 2 | 0 | [README](./cursor/README.md) |
 | `dahl` | `openai` | paid | https://inference.dahl.global/v1 | 2 | 1 | [README](./dahl/README.md) |
 | `deveco` | `deveco` |  | https://cn.devecostudio.huawei.com | 1 | 1 | [README](./deveco/README.md) |
-| `freebuff` | `freebuff` | free | https://www.codebuff.com | 11 | 0 | [README](./freebuff/README.md) |
-| `freecode` | `freecode` | free | https://api.freecode.sh | 1 | 0 | [README](./freecode/README.md) |
 | `dreamprompting` | `openai` | free | https://dreamprompting.com/api/v1 | 1 | 1 | [README](./dreamprompting/README.md) |
+| `dumate` | `dumate` |  | https://dumate-svc.baidu.com | 7 | 0 | [README](./dumate/README.md) |
 | `electronhub` | `openai` | free | https://api.electronhub.ai/v1 | 1 | 1 | [README](./electronhub/README.md) |
 | `featherless` | `openai` | paid | https://api.featherless.ai/v1 | 2 | 1 | [README](./featherless/README.md) |
 | `freeai` | `openai` | free | https://api.free.ai | 1 | 1 | [README](./freeai/README.md) |
+| `freebuff` | `freebuff` | free | https://www.codebuff.com | 11 | 0 | [README](./freebuff/README.md) |
+| `freecode` | `freecode` | free | https://api.freecode.sh | 1 | 0 | [README](./freecode/README.md) |
 | `freepi` | `freepi` |  | https://api.freepi.ai | 3 | 1 | [README](./freepi/README.md) |
 | `gemini` | `openai` | free | https://generativelanguage.googleapis.com/v1beta/openai | 3 | 1 | [README](./gemini/README.md) |
 | `gizmo` | `openai` | free | https://api.gizmoplatforms.com/api/v1 | 1 | 1 | [README](./gizmo/README.md) |
@@ -73,7 +75,7 @@
 | `groq-paid` | `openai` | paid | https://api.groq.com/openai/v1 | 2 | 1 | [README](./groq-paid/README.md) |
 | `huggingface` | `openai` | paid | https://router.huggingface.co/v1 | 1 | 1 | [README](./huggingface/README.md) |
 | `inferbase` | `openai` | free | https://api.inferbase.ai/v1 | 1 | 1 | [README](./inferbase/README.md) |
-| `kilo` | `openai` | free | https://api.kilo.ai/api/gateway | 2 | 1 | [README](./kilo/README.md) |
+| `kilo` | `openai` | free | https://api.kilo.ai/api/gateway | 8 | 1 | [README](./kilo/README.md) |
 | `kimchi` | `openai` | free | https://llm.kimchi.dev/openai/v1 | 2 | 1 | [README](./kimchi/README.md) |
 | `kimi` | `openai` |  | https://api.kimi.com/coding/v1 | 0 | 0 | [README](./kimi/README.md) |
 | `llm7` | `openai` | paid | https://api.llm7.io/v1 | 3 | 1 | [README](./llm7/README.md) |
@@ -90,9 +92,12 @@
 | `nebius` | `openai` | paid | https://api.studio.nebius.ai/v1 | 1 | 1 | [README](./nebius/README.md) |
 | `nous` | `openai` |  | https://inference-api.nousresearch.com/v1 | 8 | 0 | [README](./nous/README.md) |
 | `nvidia` | `openai` | free | https://integrate.api.nvidia.com/v1 | 3 | 1 | [README](./nvidia/README.md) |
+| `opencode-go` | `openai` |  | https://opencode.ai/zen/go/v1 | 3 | 0 | [README](./opencode-go/README.md) |
+| `opencode-zen` | `openai` |  | https://opencode.ai/zen/v1 | 2 | 0 | [README](./opencode-zen/README.md) |
 | `opencodezen` | `opencodezen` | free | https://opencode.ai/inference/openai/v1 | 1 | 4 | [README](./opencodezen/README.md) |
 | `openrouter` | `openai` | free | https://openrouter.ai/api/v1 | 3 | 1 | [README](./openrouter/README.md) |
 | `plugsky` | `openai` | free | https://plugsky.com/v1 | 2 | 1 | [README](./plugsky/README.md) |
+| `pollinations` | `openai` | free | https://text.pollinations.ai/openai | 2 | 1 | [README](./pollinations/README.md) |
 | `poolside` | `openai` | free | https://inference.poolside.ai/v1 | 2 | 1 | [README](./poolside/README.md) |
 | `qianfan` | `openai` | free | https://qianfan.baidubce.com/v2 | 1 | 1 | [README](./qianfan/README.md) |
 | `qoder` | `qoder` | free | https://api3.qoder.sh | 5 | 1 | [README](./qoder/README.md) |
@@ -113,3 +118,4 @@
 | `waterfall` | `openai` | free | https://api.getwaterfall.org/v1 | 1 | 1 | [README](./waterfall/README.md) |
 | `xfyun` | `openai` | free | https://spark-api-open.xf-yun.com/v1 | 1 | 1 | [README](./xfyun/README.md) |
 | `zhipu` | `openai` | free | https://open.bigmodel.cn/api/paas/v4 | 3 | 1 | [README](./zhipu/README.md) |
+

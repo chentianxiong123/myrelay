@@ -7,21 +7,28 @@
 - 实现源码：`src/providers/openai.ts`
 - 上游地址：`https://api.kilo.ai/api/gateway`
 - 额度层级：`free`
-- 本地实例数：1（启用 0）
+- 本地实例数：1（启用 1）
+- 免密钥：是（noKeyRequired）
 - 申请密钥：https://kilo.ai
 
 ## 模型
 
 ```
 kilo-auto/free
-nvidia/nemotron-3-ultra-550b-a55b:free
+upstage/solar-mini-4-5-free
+~recursive/flint-latest:free
+recursive/flint-v1.1:free
+liquid/lfm-3-1.7b:free
+particle-ai/particle-1:free
+nvidia/nemotron-3.5-lightning:free
+reflection/beam-contributor
 ```
 
 ## 凭证字段
 
 | 字段 | 标签 | 必填 | 密钥 | 说明 |
 |---|---|---|---|---|
-| `apiKey` | API 密钥 | 是 | 是 |  |
+| `apiKey` | API 密钥（可选） | 否 | 是 | |
 
 ## 上游特性
 
@@ -31,7 +38,8 @@ nvidia/nemotron-3-ultra-550b-a55b:free
 - 请求体透传（只覆盖 model），上游响应流（JSON / SSE）原样透传；采集 `content-type` / `retry-after`（及常见 ratelimit reset 头）。
 - 无特殊协议转换/无自定义 TLS 指纹（直连走 Bun fetch，HTTP/SOCKS5 代理和 ipFamily 由 `src/net.ts` 统一处理；ECH 出口可用 `ech`）。
 - 失败归因交给 Router/Gateway：出口连通失败 → `exitHealth`；HTTP 错误（含 429）→ 按冷却规则/retry-after 冷却 `(实例,出口)` 或实例；支持池内换出口重试。
-- 各家差异主要体现在 `upstream`、`models`、`fields`（API key/PAT/Cookie/OAuth token）、`keyUrl`、`tier`、可选 `actions`（如成长/签到）；详情见本页配置表。
+
+- 说明：Kilo 网关匿名免费层：POST /chat/completions 免 key；kilo-auto/free 会自动路由到免费模型；同 IP 实测连续可用（约 200 req/h per IP）。
 
 ## 通用网关行为
 

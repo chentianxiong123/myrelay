@@ -340,10 +340,30 @@
     },
     "blockrun": {
       "type": "openai",
-      "upstream": "https://api.blockrun.ai/v1",
+      "upstream": "https://blockrun.ai/api/v1",
       "models": [
-        "free"
-      ]
+        "nvidia/nemotron-3-super-120b",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "poolside/laguna-xs-2.1",
+        "thinkingmachines/inkling-2-small",
+        "nvidia/nemotron-3.5-lightning",
+        "nvidia/nemotron-3-ultra-550b",
+        "nvidia/nemotron-3.5-bolt",
+        "nvidia/minimax-m3.1-flash",
+        "stepfun/step-5-preview"
+      ],
+      "tier": "free",
+      "noKeyRequired": true,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥（可选）",
+          "placeholder": "留空走匿名免费池",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "help": "BlockRun 匿名免费层：upstream 必须是 https://blockrun.ai/api/v1（api.blockrun.ai 要 key）。9 个 free 模型（billing_mode=free）；429 Free model capacity exhausted 是免费池瞬时容量占满，重试或换出口即可。官方称不公布限速/日额度；免费主机可能用 prompt 改进服务，勿发敏感数据。"
     },
     "septor": {
       "type": "openai",
@@ -432,8 +452,27 @@
       "upstream": "https://api.kilo.ai/api/gateway",
       "models": [
         "kilo-auto/free",
-        "nvidia/nemotron-3-ultra-550b-a55b:free"
-      ]
+        "upstage/solar-mini-4-5-free",
+        "~recursive/flint-latest:free",
+        "recursive/flint-v1.1:free",
+        "liquid/lfm-3-1.7b:free",
+        "particle-ai/particle-1:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "reflection/beam-contributor"
+      ],
+      "tier": "free",
+      "noKeyRequired": true,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥（可选）",
+          "placeholder": "留空走匿名免费层",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://kilo.ai",
+      "help": "Kilo 网关匿名免费层：POST /chat/completions 免 key；kilo-auto/free 会自动路由到免费模型；同 IP 实测连续可用（约 200 req/h per IP）。"
     },
     "siliconflow": {
       "type": "openai",
@@ -639,6 +678,27 @@
         }
       ],
       "help": "Freecode：设备 OAuth refresh token + P-256 DPoP + 六段设备指纹；上游只有 Anthropic Messages，本模板转成 OpenAI SSE；推理前先 get-session 登记设备；账号必须绑定固定出口，见 docs/providers/freecode/README.md。"
+    },
+    "pollinations": {
+      "type": "openai",
+      "upstream": "https://text.pollinations.ai/openai",
+      "models": [
+        "openai-fast",
+        "openai"
+      ],
+      "tier": "free",
+      "noKeyRequired": true,
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "API 密钥（可选）",
+          "placeholder": "留空走匿名免费层",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "keyUrl": "https://enter.pollinations.ai/",
+      "help": "Pollinations 文本匿名免费层：免费限速约 1 次/45 秒 per network（按出口 IP 记账，建议绑代理池轮换出口），超限返回 402 FREE_LIMIT；填 key 可解除。"
     }
   },
   "instances": [
@@ -897,6 +957,13 @@
       "template": "dumate",
       "name": "百度搭子 DuMate",
       "enabled": false
+    },
+    {
+      "id": "pollinations-1",
+      "template": "pollinations",
+      "name": "pollinations",
+      "enabled": false,
+      "apiKey": "YOUR_KEY"
     }
   ],
   "quotaRules": [

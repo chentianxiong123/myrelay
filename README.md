@@ -214,7 +214,7 @@ curl -N -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 ```
 opencodezen, cloudflare, codebuddy, qoder, openrouter, nvidia, groq, mistral,
 sambanova, dreamprompting, inferbase, logfare, waterfall, plugsky, gizmo, freeai,
-blockrun, septor, lucidity, simplellm, modelscope, zhipu, airforce, llmtr,
+blockrun, pollinations, septor, lucidity, simplellm, modelscope, zhipu, airforce, llmtr,
 electronhub, router9, gemini, agnes, bazaarlink, byteplus, kilo, kimchi, poolside,
 longcat, siliconflow, qianfan, volcengine, xfyun, alicode, alicode-intl,
 alims-intl, alitp-intl, baidu, nebius, dahl, featherless, chutes, tokenharbor,

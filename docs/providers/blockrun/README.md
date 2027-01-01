@@ -5,21 +5,31 @@
 ## 概览
 
 - 实现源码：`src/providers/openai.ts`
-- 上游地址：`https://api.blockrun.ai/v1`
+- 上游地址：`https://blockrun.ai/api/v1`
 - 额度层级：`free`
-- 本地实例数：1（启用 0）
+- 本地实例数：1（启用 1）
+- 免密钥：是（noKeyRequired）
+- 申请密钥：（匿名免 key）
 
 ## 模型
 
 ```
-free
+nvidia/nemotron-3-super-120b
+nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
+poolside/laguna-xs-2.1
+thinkingmachines/inkling-2-small
+nvidia/nemotron-3.5-lightning
+nvidia/nemotron-3-ultra-550b
+nvidia/nemotron-3.5-bolt
+nvidia/minimax-m3.1-flash
+stepfun/step-5-preview
 ```
 
 ## 凭证字段
 
 | 字段 | 标签 | 必填 | 密钥 | 说明 |
 |---|---|---|---|---|
-| `apiKey` | API 密钥 | 是 | 是 |  |
+| `apiKey` | API 密钥（可选） | 否 | 是 | |
 
 ## 上游特性
 
@@ -29,7 +39,8 @@ free
 - 请求体透传（只覆盖 model），上游响应流（JSON / SSE）原样透传；采集 `content-type` / `retry-after`（及常见 ratelimit reset 头）。
 - 无特殊协议转换/无自定义 TLS 指纹（直连走 Bun fetch，HTTP/SOCKS5 代理和 ipFamily 由 `src/net.ts` 统一处理；ECH 出口可用 `ech`）。
 - 失败归因交给 Router/Gateway：出口连通失败 → `exitHealth`；HTTP 错误（含 429）→ 按冷却规则/retry-after 冷却 `(实例,出口)` 或实例；支持池内换出口重试。
-- 各家差异主要体现在 `upstream`、`models`、`fields`（API key/PAT/Cookie/OAuth token）、`keyUrl`、`tier`、可选 `actions`（如成长/签到）；详情见本页配置表。
+
+- 说明：BlockRun 匿名免费层：upstream 必须是 https://blockrun.ai/api/v1（api.blockrun.ai 要 key）。9 个 free 模型（billing_mode=free）；429 Free model capacity exhausted 是免费池瞬时容量占满，重试或换出口即可。官方称不公布限速/日额度；免费主机可能用 prompt 改进服务，勿发敏感数据。
 
 ## 通用网关行为
 
