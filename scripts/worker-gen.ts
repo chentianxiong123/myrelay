@@ -16,7 +16,7 @@
  * 不会 reload mihomo —— 生成后请在 mihomo 侧手动重载。
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { projectRoot, readConfigFile } from "../src/config.ts";
 
 export interface WorkerGenOptions {
@@ -64,6 +64,27 @@ async function fetchProviders(controller: string, secret: string): Promise<Recor
   return (data?.providers ?? {}) as Record<string, any>;
 }
 
+/** 明显广告 / 引流 / 占位节点名（provider 层 exclude-filter 之外再兜一层） */
+const JUNK_NODE_RE =
+  /防范境外势力渗透|广告拦截|Telegram|t\.me|vpnjey|v2rayng|tik7net|Join\s*->|https?:\/\/|剩余流量|流量：|到期：|重置剩余|建议：|放丢失/i;
+
+export function isJunkNodeName(name: string): boolean {
+  return JUNK_NODE_RE.test(String(name ?? ""));
+}
+
+/** 节点身份（同 type/server/port/凭据/传输参数视为同一个节点，跨 provider 也去重） */
+export function nodeIdentity(n: any): string {
+  const server = String(n?.server ?? "").trim().toLowerCase();
+  const port = String(n?.port ?? "").trim();
+  const type = String(n?.type ?? "").trim().toLowerCase();
+  const cred = String(n?.uuid ?? n?.password ?? n?.auth ?? n?.auth_str ?? "").trim();
+  const network = String(n?.network ?? "").trim().toLowerCase();
+  const sni = String(n?.sni ?? n?.servername ?? n?.peer ?? "").trim().toLowerCase();
+  const wsPath = String(n?.["ws-opts"]?.path ?? n?.["grpc-opts"]?.["grpc-service-name"] ?? "").trim();
+  const host = String(n?.["ws-opts"]?.headers?.Host ?? n?.["ws-opts"]?.headers?.host ?? "").trim().toLowerCase();
+  return [type, server, port, cred, network, sni, wsPath, host].join("|");
+}
+
 /**
  * 生成 worker 配置并写盘（不 reload；调用方决定何时 reload）。
  * 幂等：会先删掉旧的 wN 组 / sub-rules.worker / worker listener。
@@ -75,15 +96,53 @@ export async function genWorker(opts: WorkerGenOptions): Promise<WorkerGenResult
   if (providers.size === 0) throw new Error("providers 为空");
 
   const all = await fetchProviders(opts.controller, opts.secret);
+  const cfg = Bun.YAML.parse(readFileSync(opts.configPath, "utf8")) as any;
+  const cfgDir = dirname(opts.configPath);
+  /** controller /providers/proxies 的 proxies 只有 name/type，没有 server/port/凭据；
+   *  身份去重必须回读 provider 缓存 yaml（path 相对 config 所在目录）。 */
+  const identityMaps = new Map<string, Map<string, string>>();
+  const identityOf = (provider: string, nodeName: string): string => {
+    let map = identityMaps.get(provider);
+    if (!map) {
+      map = new Map();
+      const rel = String(cfg?.["proxy-providers"]?.[provider]?.path ?? "");
+      if (rel) {
+        const file = isAbsolute(rel) ? rel : join(cfgDir, rel);
+        if (existsSync(file)) {
+          try {
+            const d = Bun.YAML.parse(readFileSync(file, "utf8")) as any;
+            for (const raw of (d?.proxies ?? [])) {
+              const n = String(raw?.name ?? "");
+              if (n) map.set(n, nodeIdentity(raw));
+            }
+          } catch { /* 缓存文件解析失败就退回按名字去重 */ }
+        }
+      }
+      identityMaps.set(provider, map);
+    }
+    return map.get(nodeName) ?? `${provider}|${nodeName}`;
+  };
   const nodes: Array<{ provider: string; name: string }> = [];
+  const seen = new Set<string>();
+  let skippedJunk = 0;
+  let skippedDup = 0;
   for (const [name, p] of Object.entries<any>(all)) {
     if (p?.vehicleType !== "HTTP") continue;
     if (!providers.has(name)) continue;
-    for (const n of (p.proxies ?? [])) nodes.push({ provider: name, name: String(n.name) });
+    for (const n of (p.proxies ?? [])) {
+      const nodeName = String(n?.name ?? "");
+      if (!nodeName) continue;
+      if (isJunkNodeName(nodeName)) { skippedJunk++; continue; }
+      const id = identityOf(name, nodeName);
+      if (seen.has(id)) { skippedDup++; continue; }
+      seen.add(id);
+      nodes.push({ provider: name, name: nodeName });
+    }
+  }
+  if (skippedJunk || skippedDup) {
+    console.log(`worker-gen 过滤：垃圾节点 ${skippedJunk} 个、重复节点 ${skippedDup} 个`);
   }
   if (nodes.length === 0) throw new Error("没有找到任何节点");
-
-  const cfg = Bun.YAML.parse(readFileSync(opts.configPath, "utf8")) as any;
 
   // 清理旧的生成物
   cfg["proxy-groups"] = (cfg["proxy-groups"] ?? []).filter((g: any) => !String(g?.name ?? "").startsWith("w"));
