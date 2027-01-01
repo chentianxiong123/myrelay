@@ -2,7 +2,7 @@
 
 > 每个模板/渠道在 `docs/providers/<渠道名>/README.md` 有独立文档（协议端点、认证、字段、模型、上游特性、面板动作、通用网关行为）。
 
-生成基准：`config.json` 模板快照（共 82 个渠道 / 14 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
+生成基准：`config.json` 模板快照（共 83 个渠道 / 15 种实现类型）。修改 `config.json` 的模板后请同步更新对应文档。
 
 ## 实现类型一览
 
@@ -35,6 +35,9 @@
 - **freecode**（1）：`src/providers/freecode.ts`
   - freecode.sh：DPoP + 六段设备指纹 + Anthropic Messages
 
+- **copilot**（1）：`src/providers/copilot.ts`
+  - GitHub Copilot：GitHub Device Flow + Copilot token 交换
+
 ## 全部渠道
 
 | 渠道 | 类型 | 层级 | 上游 | 模型数 | 实例数 | 文档 |
@@ -59,6 +62,7 @@
 | `cloudflare` | `cloudflare` | free | https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1 | 1 | 1 | [README](./cloudflare/README.md) |
 | `codebuddy` | `codebuddy` | free | https://copilot.tencent.com/v2 | 2 | 1 | [README](./codebuddy/README.md) |
 | `codex` | `codex` |  |  | 0 | 0 | [README](./codex/README.md) |
+| `copilot` | `copilot` | free |  | 6 | 1 | [README](./copilot/README.md) |
 | `cursor` | `cursor` |  | https://cursor.com | 2 | 0 | [README](./cursor/README.md) |
 | `dahl` | `openai` | paid | https://inference.dahl.global/v1 | 2 | 1 | [README](./dahl/README.md) |
 | `deveco` | `deveco` |  | https://cn.devecostudio.huawei.com | 1 | 1 | [README](./deveco/README.md) |

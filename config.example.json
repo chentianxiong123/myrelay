@@ -807,6 +807,30 @@
       ],
       "keyUrl": "https://aihorde.net",
       "help": "AI Horde：开源众包推理网络（志愿者 GPU）。OpenAI 兼容前端 oai.aihorde.net/v1；匿名 key 0000000000，最低队列优先级，注册用户靠 kudos 提优先级。无固定额度，受在线 worker 波动（503 no_eligible_worker 常见）。max_tokens 必须 >=16。"
+    },
+    "copilot": {
+      "type": "copilot",
+      "keyUrl": "https://github.com/features/copilot",
+      "fields": [
+        {
+          "key": "apiKey",
+          "label": "GitHub OAuth Token",
+          "placeholder": "点浏览器登录自动填入",
+          "required": true,
+          "secret": true,
+          "help": "点「浏览器登录」用 GitHub 账号授权（Device Flow），token 自动写回；GitHub Copilot 订阅/免费额度由 GitHub 账号决定"
+        }
+      ],
+      "models": [
+        "gpt-5.3-codex",
+        "gpt-5.6-luna",
+        "gpt-5.6-sol",
+        "claude-sonnet-4.6",
+        "claude-opus-4.6",
+        "claude-haiku-4.5"
+      ],
+      "tier": "free",
+      "help": "GitHub Copilot：GitHub Device Flow 登录拿 OAuth token，请求时向 api.github.com/copilot_internal/v2/token 换短期 Copilot token（内存缓存），再按 token 内 proxy-ep 推导的 base URL 走 OpenAI 兼容 /chat/completions 与 /embeddings。"
     }
   },
   "instances": [
@@ -1098,6 +1122,13 @@
       "id": "llmkiwi-1",
       "template": "llmkiwi",
       "name": "llmkiwi 1",
+      "enabled": false,
+      "apiKey": "YOUR_KEY"
+    },
+    {
+      "id": "copilot-1",
+      "template": "copilot",
+      "name": "copilot 1",
       "enabled": false,
       "apiKey": "YOUR_KEY"
     }

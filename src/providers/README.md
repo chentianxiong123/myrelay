@@ -1,6 +1,6 @@
 # providers 实现与渠道文档索引
 
-源码目录实现 14 种模板类型；每个上游渠道（`config.json` 的每个 template）的详细文档在
+源码目录实现 15 种模板类型；每个上游渠道（`config.json` 的每个 template）的详细文档在
 [`docs/providers/`](../../docs/providers/README.md)。
 
 | 实现类型 | 源码 | 说明 |
@@ -19,5 +19,6 @@
 | `deveco` | `deveco.ts` | 华为 DevEco Code 免费模型 |
 | `freebuff` | `freebuff.ts` | Freebuff/Codebuff：session/agent-run/Buffy/decide/mcp__ 工具伪装 |
 | `freecode` | `freecode.ts` | freecode.sh：DPoP + 六段设备指纹 + Anthropic Messages |
+| `copilot` | `copilot.ts` | GitHub Copilot：Device Flow + token 交换 + OpenAI 兼容 |
 
 公共辅助：`actions.ts`（渠道动作注册）、`oauth*.ts`（OAuth 登录/刷新）。

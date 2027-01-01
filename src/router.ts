@@ -17,6 +17,7 @@ import { FreepiTemplate } from "./providers/freepi.ts";
 import { DevecoTemplate } from "./providers/deveco.ts";
 import { FreebuffTemplate } from "./providers/freebuff.ts";
 import { FreecodeTemplate } from "./providers/freecode.ts";
+import { CopilotTemplate } from "./providers/copilot.ts";
 
 export interface Resolved {
   template: Template;
@@ -68,6 +69,7 @@ function makeTemplate(type: string, cfg: any): Template {
   if (type === "deveco") return new DevecoTemplate(cfg);
   if (type === "freebuff") return new FreebuffTemplate(cfg);
   if (type === "freecode") return new FreecodeTemplate(cfg);
+  if (type === "copilot") return new CopilotTemplate(cfg);
   throw new Error(`unknown template type: ${type}`);
 }
 

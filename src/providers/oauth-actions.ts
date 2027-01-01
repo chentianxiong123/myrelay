@@ -402,4 +402,9 @@ export const oauthActions = {
     oauth_poll: (body: Record<string, any>) => oauthPollAction("trae", body),
     oauth_cancel: (body: Record<string, any>) => oauthCancelAction("trae", body),
   },
+  copilot: {
+    oauth_start: (body: Record<string, any>) => oauthStartAction("copilot", body),
+    oauth_poll: (body: Record<string, any>) => oauthPollAction("copilot", body),
+    oauth_cancel: (body: Record<string, any>) => oauthCancelAction("copilot", body),
+  },
 };

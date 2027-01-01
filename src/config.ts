@@ -83,7 +83,7 @@ export function normalizeDailyTest(raw: unknown, base: ResolvedDailyTest = DEFAU
 
 export interface TemplateConfig {
   /** 模板类型：opencodezen / openai / cloudflare；未来 workbuddy / qoder */
-  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic" | "codex" | "trae" | "cursor" | "dumate" | "freepi" | "deveco" | "freebuff" | "freecode";
+  type: "opencodezen" | "openai" | "cloudflare" | "codebuddy" | "qoder" | "anthropic" | "codex" | "trae" | "cursor" | "dumate" | "freepi" | "deveco" | "freebuff" | "freecode" | "copilot";
   /**
    * 该上游需要哪些凭据字段（面板据此特化表单）。
    * 不给则默认只要 apiKey。例：cloudflare 要 accountId + apiKey；qoder 要 PAT。

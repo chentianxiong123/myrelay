@@ -132,6 +132,16 @@ export const DEVICE_CODE_PROVIDERS: Record<string, DeviceCodeProvider> = {
     tokenHeaders: { Accept: "application/json" },
     deviceHeaders: { Accept: "application/json" },
   },
+  copilot: {
+    id: "copilot",
+    flow: "device_code",
+    deviceUrl: GITHUB.deviceUrl,
+    tokenUrl: GITHUB.tokenUrl,
+    clientId: GITHUB.clientId,
+    scope: "read:user",
+    tokenHeaders: { Accept: "application/json" },
+    deviceHeaders: { Accept: "application/json" },
+  },
 };
 
 /** Kimi 的设备头（X-Msh-* 族，参考 buildKimiHeaders） */

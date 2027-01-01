@@ -220,7 +220,7 @@ longcat, siliconflow, qianfan, volcengine, xfyun, alicode, alicode-intl,
 alims-intl, alitp-intl, baidu, nebius, dahl, featherless, chutes, tokenharbor,
 tokenrouter, venice, llm7, blackbox, bluesminds, atria, mistral-paid, groq-paid,
 sambanova-paid, cerebras, together, volcengine-ark, huggingface, v1m, minimax,
-minimax-cn, trae, nous, minimax-code, kimi, codex, claude
+minimax-cn, trae, nous, minimax-code, kimi, codex, claude, copilot
 ```
 
 ### 供应商整体开关（含搜索供应商）
